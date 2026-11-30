@@ -19,6 +19,8 @@ import { SharePayLink, WithdrawRequest } from "./MeControls";
 import { NotifyPrompt } from "@/components/camp/notifications/NotifyPrompt";
 import { notifyPrefsAction, pushRemoveAction, pushSubscribeAction } from "../actions";
 import { PayForm } from "./PayForm";
+import { PaymentsPaused } from "@/components/camp/PaymentsPaused";
+import { getPaymentProvider } from "@/lib/camp/payment-switch";
 import { ResumePayment } from "./ResumePayment";
 import { SignOut } from "./SignOut";
 import { InboxBell } from "@/components/camp/inbox/InboxBell";
@@ -59,6 +61,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
   ]);
   const sleeps = roomTypes.find((t) => t.id === me.room_type_id)?.capacity;
   const balance = me.price_pesewas - me.paid_pesewas;
+  const paymentsOff = (await getPaymentProvider()) === "off";
   const share = me.price_pesewas > 0 ? me.paid_pesewas / me.price_pesewas : 1;
   const pending = payments.find((p) => p.status === "pending");
   const paid = payments.filter((p) => p.status === "success");
@@ -194,13 +197,19 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
               <Clock className="h-3.5 w-3.5" strokeWidth={1.7} aria-hidden="true" />
               Paid {formatCedis(me.paid_pesewas)} · due {formatDay(camp.payment_due_on)}
             </p>
-            <PayForm
-              slug={camp.slug}
-              balance={balance}
-              fees={camp}
-              dueOn={formatDate(camp.payment_due_on)}
-            />
-            <SharePayLink slug={camp.slug} />
+            {paymentsOff ? (
+              <PaymentsPaused />
+            ) : (
+              <>
+                <PayForm
+                  slug={camp.slug}
+                  balance={balance}
+                  fees={camp}
+                  dueOn={formatDate(camp.payment_due_on)}
+                />
+                <SharePayLink slug={camp.slug} />
+              </>
+            )}
           </section>
           <LockedPass balance={balance} />
         </>

@@ -4,6 +4,8 @@ import { getCamp, ID } from "@/lib/camp/camps";
 import { headlineClass } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../../access";
 import { PastorPay, type PayRow } from "./PastorPay";
+import { PaymentsPaused } from "@/components/camp/PaymentsPaused";
+import { getPaymentProvider } from "@/lib/camp/payment-switch";
 
 /** Pay: the Pastor finds people, ticks them and pays their balance in one go. Each one is told "Pastor has paid for you". */
 export default async function PayPage({ params }: { params: Promise<{ campId: string }> }) {
@@ -27,7 +29,7 @@ export default async function PayPage({ params }: { params: Promise<{ campId: st
           Tick the people you&apos;d like to pay for, then pay their balance in one go. Each person gets a notification and a text to say Pastor has paid for them.
         </p>
       </header>
-      <PastorPay campId={camp.id} rows={rows} />
+      {(await getPaymentProvider()) === "off" ? <PaymentsPaused /> : <PastorPay campId={camp.id} rows={rows} />}
     </div>
   );
 }

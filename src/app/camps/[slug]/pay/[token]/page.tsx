@@ -7,6 +7,8 @@ import { readToken } from "@/lib/camp/tokens";
 import { CampBackLink, CampBanner } from "@/components/camp/photos";
 import { formatDate, headlineClass } from "@/components/camp/ui";
 import { PayForSomeone } from "./PayForSomeone";
+import { PaymentsPaused } from "@/components/camp/PaymentsPaused";
+import { getPaymentProvider } from "@/lib/camp/payment-switch";
 
 export const metadata: Metadata = { title: "Pay for camp · Commune" };
 
@@ -52,7 +54,7 @@ export default async function PayLinkPage({ params }: { params: Promise<{ slug: 
                 <dd>{formatCedis(balance)}</dd>
               </div>
             </dl>
-            <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={camp} />
+            {(await getPaymentProvider()) === "off" ? <PaymentsPaused /> : <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={camp} />}
           </>
         )}
       </div>

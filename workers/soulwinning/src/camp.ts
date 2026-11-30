@@ -427,7 +427,21 @@ const customerFor = (reg: { id: string; email: string; full_name: string; phone:
 });
 
 /** Starts a payment. The Next server has already checked ownership. */
+/** Payments are switched off (maintenance) until the row says which provider takes them. */
+export const MAINTENANCE_MESSAGE =
+  "Payments are under maintenance. We're upgrading how you pay and will be back shortly. Please try again soon.";
+
+export async function paymentProvider(env: AppEnv): Promise<"off" | "moolre" | "expresspay"> {
+  const row = await env.APP_DB.prepare("SELECT provider FROM camp_payment_switch WHERE id = 1").first<{ provider: string }>();
+  return row?.provider === "moolre" || row?.provider === "expresspay" ? row.provider : "off";
+}
+
+async function assertPaymentsOn(env: AppEnv) {
+  if ((await paymentProvider(env)) === "off") throw new HttpError(503, MAINTENANCE_MESSAGE);
+}
+
 export async function payInit(request: Request, env: AppEnv) {
+  await assertPaymentsOn(env);
   const body = await readJson<{
     registration_id?: unknown;
     amount_pesewas?: unknown;
@@ -656,6 +670,7 @@ export async function expressPayNotice(request: Request, env: AppEnv) {
  * that everyone is in this camp. Each share is exactly that person's balance.
  */
 export async function bulkInit(request: Request, env: AppEnv) {
+  await assertPaymentsOn(env);
   const body = await readJson<{
     camp_id?: unknown;
     registration_ids?: unknown;

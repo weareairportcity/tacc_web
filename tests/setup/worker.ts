@@ -39,6 +39,12 @@ export function applyMigrations(persistTo: string) {
       env: { ...process.env, CI: "1" },
     });
   }
+  // The migration starts payments 'off' (maintenance); the payment tests need them on.
+  execFileSync("npx", ["wrangler", "d1", "execute", "tacc", "--local", "--persist-to", persistTo, "--command", "UPDATE camp_payment_switch SET provider = 'expresspay'"], {
+    cwd: WORKER_DIR,
+    stdio: "pipe",
+    env: { ...process.env, CI: "1" },
+  });
 }
 
 async function waitForWorker(child: ReturnType<typeof spawn>, log: () => string) {
