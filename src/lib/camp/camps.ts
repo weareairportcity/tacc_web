@@ -1,4 +1,4 @@
-import { batch, query } from "@/lib/cf";
+import { batch, query, querySoon } from "@/lib/cf";
 import { auditStatement } from "./audit";
 import { normalizePhone } from "./registrations";
 import { CAMP_PHOTOS, CAMP_STATUSES, CampError, type Camp, type CampInput, type CampPhoto } from "./types";
@@ -93,10 +93,14 @@ export async function getCamp(id: string): Promise<Camp | null> {
   return camp ?? null;
 }
 
-/** The public camp page's camp. Drafts aren't public. */
+/**
+ * The public camp page's camp. Drafts aren't public. Every attendee page and the app's start ask for
+ * it, so it may be up to 30 seconds old (a coordinator's change shows within that), and the Worker
+ * answers repeats without touching the database.
+ */
 export async function getCampBySlug(slug: string): Promise<Camp | null> {
   if (!/^[a-z0-9-]{1,60}$/.test(slug)) return null;
-  const [camp] = await query<Camp>("app", `SELECT ${COLUMNS} FROM camps WHERE slug = ? AND status <> 'draft'`, [slug]);
+  const [camp] = await querySoon<Camp>("app", `SELECT ${COLUMNS} FROM camps WHERE slug = ? AND status <> 'draft'`, [slug], 30);
   return camp ?? null;
 }
 

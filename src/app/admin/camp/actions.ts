@@ -146,7 +146,7 @@ export async function setPaymentProviderAction(provider: string) {
       { sql: "UPDATE camp_payment_switch SET provider = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_by = ? WHERE id = 1", params: [provider, staff.email] },
       auditStatement({ actor: staff.email, campId: null, action: "payment.provider_set", entity: "payment_switch", entityId: "1", before: { provider: before }, after: { provider } }),
     ]);
-    revalidatePath("/admin/camp");
+    revalidatePath("/admin/camp", "layout");
     return provider;
   });
 }

@@ -11,6 +11,8 @@ import { HelpPhone } from "./HelpPhone";
 import { ShirtRule } from "./ShirtRule";
 import { AppRules } from "./AppRules";
 import { SummaryPhone } from "./SummaryPhone";
+import { PaymentSwitch } from "../../PaymentSwitch";
+import { getPaymentProvider } from "@/lib/camp/payment-switch";
 
 function Section({ title, text, children }: { title: string; text: string; children: React.ReactNode }) {
   return (
@@ -33,7 +35,7 @@ export default async function CampSettingsPage({ params }: { params: Promise<{ c
   const { campId } = await params;
   if (!ID.test(campId)) notFound();
 
-  const [camp, phone] = await Promise.all([getCamp(campId), getStaffPhone(staff.email)]);
+  const [camp, phone, provider] = await Promise.all([getCamp(campId), getStaffPhone(staff.email), getPaymentProvider()]);
   if (!camp) notFound();
 
   return (
@@ -52,6 +54,9 @@ export default async function CampSettingsPage({ params }: { params: Promise<{ c
       </Section>
       <Section title="Help for attendees" text="Every attendee page shows Call and WhatsApp buttons to this number.">
         <HelpPhone campId={camp.id} phone={camp.help_phone} />
+      </Section>
+      <Section title="Payments" text="Who takes camp payments. This is one switch for every camp, and changes at once.">
+        <PaymentSwitch current={provider} />
       </Section>
       <Section title="T-shirts" text="Whether they pick a size at registration, and who can collect one when their pass is scanned.">
         <ShirtRule campId={camp.id} askSize={camp.shirts_on !== 0} on={!!camp.shirt_paid_only} />

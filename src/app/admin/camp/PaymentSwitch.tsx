@@ -19,11 +19,8 @@ export function PaymentSwitch({ current }: { current: PaymentProvider }) {
   const [error, setError] = useState("");
   const [pending, start] = useOneAtATime();
   return (
-    <section aria-label="Payments" className="flex flex-col gap-3 rounded-2xl border border-stone-border bg-white p-4">
-      <div className="flex flex-col gap-0.5">
-        <h2 className="text-[15px] font-medium">Payments</h2>
-        <p className="text-[13px] text-warm-gray">{OPTIONS.find((o) => o.value === value)?.hint}. Payments already started still finish.</p>
-      </div>
+    <div className="flex flex-col gap-3">
+      <p className="text-[13px] text-warm-gray">{OPTIONS.find((o) => o.value === value)?.hint}. Payments already started still finish.</p>
       <div role="radiogroup" aria-label="Payment provider" className="grid grid-cols-3 gap-1 rounded-full border border-stone-border bg-stone-canvas p-1">
         {OPTIONS.map((o) => (
           <label key={o.value} className={cn("cm-press flex h-11 cursor-pointer items-center justify-center rounded-full text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-cyan-signal", value === o.value && "bg-soot text-white")}>
@@ -52,6 +49,6 @@ export function PaymentSwitch({ current }: { current: PaymentProvider }) {
         ))}
       </div>
       <ErrorText>{error}</ErrorText>
-    </section>
+    </div>
   );
 }
