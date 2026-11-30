@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { STATUS_COLOR, STATUS_WORD } from "../ui";
 import { findPeopleAction } from "@/app/admin/camp/actions";
 import { openPersonHref } from "./PersonOnThisPage";
+import { BarItem, FloatingBar } from "./FloatingBar";
 
 /**
  * Commune's coordinator navigation: a rail on wide screens, a bottom bar on
@@ -136,32 +137,19 @@ export function BottomBar({ base, leader, pastor = false, medical = false, reque
   const items = medical ? MEDICAL_NAV : pastor ? PASTOR_NAV : leader ? LEADER_NAV : [...NAV.filter((n) => BAR.includes(n.path)), { path: "/more", label: "More", icon: Ellipsis }];
   const moreActive = !leader && !pastor && !medical && NAV.some((n) => !BAR.includes(n.path) && active(n.path));
   return (
-    <nav
-      aria-label="Coordinator"
-      className="fixed inset-x-0 bottom-0 z-40 flex border-t border-stone-border bg-white px-1.5 pb-[max(12px,env(safe-area-inset-bottom))] pt-1 lg:hidden"
-    >
-      {items.map(({ path, label, icon: Icon }) => {
-        const on = path === "/more" ? moreActive || active("/more") : active(path);
-        return (
-          <Link
-            key={path}
-            href={base + path}
-            aria-current={on ? "page" : undefined}
-            className={cn("relative flex flex-1 flex-col items-center gap-0.5 pb-1 pt-1.5 text-[11px]", on ? "font-semibold text-ink-black" : "font-medium text-warm-gray")}
-          >
-            <span className={cn("flex h-[30px] w-14 items-center justify-center rounded-full transition-colors", on && "bg-soot text-white")}>
-              <Icon className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
-            </span>
-            {label}
-            {((path === "/more" && requests + complaints > 0) || (path === "/complaints" && complaints > 0)) && (
-              <span className="absolute right-[calc(50%-22px)] top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-cyan-signal">
-                <span className="sr-only">{path === "/more" ? `${requests} requests waiting, ${complaints} unread complaints` : `${complaints} unread complaints`}</span>
-              </span>
-            )}
-          </Link>
-        );
-      })}
-    </nav>
+    <FloatingBar label="Coordinator" className="lg:hidden">
+      {items.map(({ path, label, icon }) => (
+        <BarItem
+          key={path}
+          href={base + path}
+          label={label}
+          icon={icon}
+          on={path === "/more" ? moreActive || active("/more") : active(path)}
+          dot={(path === "/more" && requests + complaints > 0) || (path === "/complaints" && complaints > 0)}
+          dotLabel={path === "/more" ? `${requests} requests waiting, ${complaints} unread complaints` : `${complaints} unread complaints`}
+        />
+      ))}
+    </FloatingBar>
   );
 }
 

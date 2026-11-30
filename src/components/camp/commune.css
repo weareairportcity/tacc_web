@@ -203,3 +203,8 @@ html:has(.cm-root), html:has(.cm-root) body {
 @media (display-mode: standalone) {
   .cm-root { padding-top: env(safe-area-inset-top); }
 }
+
+/* The floating bar sits at the bottom: the cookie notice rides above it. */
+@media (max-width: 1023px) {
+  body:has(.cm-floatbar) .cm-cookie-notice { bottom: calc(env(safe-area-inset-bottom) + 5.5rem); }
+}

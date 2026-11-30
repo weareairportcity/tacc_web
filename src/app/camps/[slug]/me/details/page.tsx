@@ -27,7 +27,7 @@ export default async function DetailsPage({ params }: { params: Promise<{ slug: 
           </>
         }
       >
-        Check these are right. Change anything, then press Save at the bottom.
+        Tap a section to check it or change it.
       </Intro>
       <DetailsForm
         slug={camp.slug}

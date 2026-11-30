@@ -7,6 +7,8 @@ import { listRoomTypes } from "@/lib/camp/rooms";
 import { getPrivateDetails, mustGiveDetails } from "@/lib/camp/profile";
 import { campAndAttendee } from "@/lib/camp/session";
 import { Choice, Intro, Note } from "@/components/camp/subpage";
+import { AttendeeBar } from "@/components/camp/shell/AttendeeBar";
+import { unreadCount } from "@/lib/camp/inbox";
 import { formatDay } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 import { AnyRoom, CreateGroup, LeaveGroup, RemoveMember, ShareLink } from "./RoommateControls";
@@ -37,6 +39,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
   const gender = me.gender === "male" ? "men" : "women";
   const sleeps = types.find((t) => t.id === me.room_type_id)?.capacity;
   const firstName = me.full_name.split(" ")[0];
+  const unread = await unreadCount(`attendee:${me.id}`);
 
   if (!group) {
     const closed = todayInGhana() > camp.roommate_deadline_on;
@@ -183,6 +186,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
           <LeaveGroup slug={camp.slug} isOwner={isOwner} />
         </section>
       )}
+      <AttendeeBar slug={camp.slug} roommates unread={unread} />
     </div>
   );
 }

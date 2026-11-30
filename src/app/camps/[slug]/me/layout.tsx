@@ -9,6 +9,8 @@ import { DetailsGate } from "./DetailsGate";
 import type { Metadata } from "next";
 import { appPass, campAndAttendee } from "@/lib/camp/session";
 import { AppGate, AppTracker } from "@/components/camp/notifications/AppGate";
+import { AttendeeBar } from "@/components/camp/shell/AttendeeBar";
+import { unreadCount } from "@/lib/camp/inbox";
 import { IPadMark } from "@/components/camp/notifications/IPadMark";
 import { IPAD_COOKIE, agentFor } from "@/lib/camp/ipad";
 import { appInstalledAction, notifyPrefsAction, pushRemoveAction, pushSubscribeAction, textsOnlyAction } from "../actions";
@@ -65,12 +67,14 @@ export default async function MeLayout({ children, params }: { children: React.R
       />
     ) : null;
   if (!mustSetUpApp(camp, me, info, agent)) {
+    const unread = await unreadCount(`attendee:${me.id}`);
     return (
       <>
         {tracker}
         {children}
         {askName}
         {askDetails}
+        {!askName && !askDetails && me.status !== "cancelled" && <AttendeeBar slug={camp.slug} roommates={me.status === "fully_paid"} unread={unread} />}
       </>
     );
   }
