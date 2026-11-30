@@ -23,7 +23,8 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Commune", statusBarStyle: "default" },
 };
 
-export const viewport: Viewport = { themeColor: "#fafaf9" };
+// Fits the phone exactly and doesn't pinch-zoom, like an app ("Bigger text" in the header is the way to enlarge).
+export const viewport: Viewport = { themeColor: "#fafaf9", width: "device-width", initialScale: 1, maximumScale: 1, userScalable: false, viewportFit: "cover" };
 
 export default function CampsLayout({ children }: { children: React.ReactNode }) {
   return (

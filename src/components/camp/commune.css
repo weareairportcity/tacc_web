@@ -181,3 +181,25 @@ html[data-cm-text="big"] .cm-root { zoom: 1.15; }
 
 /* The cookie notice steps aside while a side panel or sheet is open. */
 body:has(dialog[open]) .cm-cookie-notice { display: none; }
+
+/* App feel: nothing slides sideways, no double-tap or pinch zoom, no edge-swipe overscroll, no grey tap flash. */
+html:has(.cm-root), html:has(.cm-root) body {
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: pan-x pan-y;
+}
+.cm-root {
+  overflow-x: clip;
+  max-width: 100%;
+  -webkit-tap-highlight-color: transparent;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.cm-root img, .cm-root svg, .cm-root video { max-width: 100%; }
+.cm-root :where(a, button, summary) { touch-action: manipulation; }
+@media (display-mode: standalone) {
+  .cm-root { padding-top: env(safe-area-inset-top); }
+}

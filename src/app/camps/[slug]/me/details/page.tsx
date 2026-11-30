@@ -48,6 +48,15 @@ export default async function DetailsPage({ params }: { params: Promise<{ slug: 
         shirtsOn={camp.shirts_on !== 0}
         required={camp.details_required !== 0}
         paid={me.paid_pesewas}
+        notifications={
+      <section id="notifications" className="flex flex-col gap-3 rounded-[14px] border border-stone-border bg-white p-4 sm:p-5">
+        <h2 className="text-[17px] font-medium">Notifications</h2>
+        <NotifySettings
+          kinds={ATTENDEE_KINDS}
+          actions={{ save: pushSubscribeAction.bind(null, camp.slug), remove: pushRemoveAction, prefs: notifyPrefsAction.bind(null, camp.slug) }}
+        />
+      </section>
+        }
         gender={{
           now: me.gender,
           inGroup: !!group,
@@ -56,13 +65,6 @@ export default async function DetailsPage({ params }: { params: Promise<{ slug: 
           canChange: me.status !== "cancelled" && todayInGhana() <= camp.roommate_deadline_on,
         }}
       />
-      <section id="notifications" className="flex flex-col gap-3 rounded-[14px] border border-stone-border bg-white p-4 sm:p-5">
-        <h2 className="text-[17px] font-medium">Notifications</h2>
-        <NotifySettings
-          kinds={ATTENDEE_KINDS}
-          actions={{ save: pushSubscribeAction.bind(null, camp.slug), remove: pushRemoveAction, prefs: notifyPrefsAction.bind(null, camp.slug) }}
-        />
-      </section>
     </div>
   );
 }

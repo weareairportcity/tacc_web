@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCampBySlug } from "@/lib/camp/camps";
+import { getCamp, getCampBySlug } from "@/lib/camp/camps";
 import { formatCode, hashCode } from "@/lib/camp/codes";
 import { submitFeedback, type FeedbackInput } from "@/lib/camp/feedback";
 import { hasPayExperience, ratePayExperience } from "@/lib/camp/pay-experience";
@@ -10,7 +10,7 @@ import { cancelPayment, checkPayment, startPayment, startPaymentFor } from "@/li
 import type { PayMethod } from "@/lib/camp/money";
 import { allow, allowVisitor } from "@/lib/camp/rate-limit";
 import { createGroup, joinByCode, leaveGroup, removeMember } from "@/lib/camp/groups";
-import { AlreadyRegistered, findByCode, getRegistration, listPayments, register, resetCode } from "@/lib/camp/registrations";
+import { AlreadyRegistered, findByCode, getRegistration, listPayments, register, resetCode, todayInGhana } from "@/lib/camp/registrations";
 import { assertReadyDetails, cancelMine, deleteMyDetails, setAnyRoom, setFullName, updateArrival, updateProfile } from "@/lib/camp/profile";
 import type { ArrivalInput } from "@/lib/camp/arrival";
 import { createComplaint, MAX_COMPLAINT } from "@/lib/camp/complaints";
@@ -489,6 +489,8 @@ const COMPLAINT_PHOTO_MAX = 450 * 1024;
 /** A complaint in words, with an optional small JPEG. The coordinators and their leaders are told in the app. */
 export async function submitComplaintAction(slug: string, form: FormData) {
   return mine(slug, async (me) => {
+    const camp = await getCamp(me.camp_id);
+    if (camp && todayInGhana() < camp.starts_on) throw new CampError("Reporting opens when camp starts.");
     const text = String(form.get("body") ?? "");
     if (text.trim().length < 3) throw new CampError("Tell us what the problem is.");
     if (text.trim().length > MAX_COMPLAINT) throw new CampError(`Keep it to ${MAX_COMPLAINT} characters.`);
