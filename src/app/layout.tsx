@@ -47,7 +47,6 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    // Commune's "Bigger text" sets an attribute here before React loads (src/components/camp/BiggerText.tsx).
     <html
       lang="en"
       suppressHydrationWarning

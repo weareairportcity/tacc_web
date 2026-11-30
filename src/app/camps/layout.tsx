@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { CommuneLogo } from "@/components/camp/brand";
-import { BiggerText, biggerTextScript } from "@/components/camp/BiggerText";
 import { ServiceWorker } from "@/components/camp/ServiceWorker";
 import { AppKindMarker } from "@/components/camp/notifications/AppKindMarker";
 import { Collector } from "@/components/camp/Collector";
@@ -29,13 +28,11 @@ export const viewport: Viewport = { themeColor: "#fafaf9", width: "device-width"
 export default function CampsLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="cm-root min-h-screen bg-stone-canvas font-sans text-ink-black selection:bg-sky-wash">
-      <script dangerouslySetInnerHTML={{ __html: biggerTextScript }} />
-      <header className="mx-auto flex h-16 max-w-xl items-center justify-between px-5">
+      <header className="mx-auto flex h-16 max-w-xl items-center justify-center px-5">
         <Link href="/camps" className="flex items-center gap-2 text-[15px] font-medium text-ink-black">
           <CommuneLogo label={null} />
           commune
         </Link>
-        <BiggerText />
       </header>
       <AppKindMarker />
       <main className="mx-auto max-w-xl px-5 pb-16">{children}</main>
