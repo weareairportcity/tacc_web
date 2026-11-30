@@ -26,6 +26,7 @@ import { unreadCount } from "@/lib/camp/inbox";
 import { isFullName } from "@/lib/camp/names";
 import { PendingJoin } from "./PendingJoin";
 import { RoomHeadline } from "./RoomHeadline";
+import { BeforeCamp } from "./BeforeCamp";
 
 const PAYMENT_LABELS = { pending: "Processing", success: "Paid", failed: "Not completed" } as const;
 
@@ -66,6 +67,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
   const days = daysUntil(camp.starts_on);
   // Room numbers show from the night before camp, not before.
   const roomShown = days <= 1;
+  const revealOn = new Date(Date.parse(`${camp.starts_on}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const local = (p: string) => (/^233\d{9}$/.test(p) ? `0${p.slice(3)}` : p);
   const choosing = todayInGhana() <= camp.roommate_deadline_on;
   const others = group ? group.members.filter((m) => m.registration_id !== me.id).map((m) => m.full_name.split(" ")[0]) : [];
@@ -250,6 +252,20 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
               sub: `${formatCedis(me.price_pesewas)}${paid[0]?.paid_at ? ` · ${formatDay(paid[0].paid_at)}` : ""}`,
             },
             {
+              done: detailsDone,
+              title: camp.details_required ? (detailsDone ? "Emergency and health" : "Emergency contact and health") : "Emergency contact",
+              sub: details.emergency_name
+                ? `${details.emergency_name} · ${local(details.emergency_phone)}${camp.details_required && healthDone ? (details.health_none ? " · no health conditions" : " · health noted") : ""}`
+                : camp.details_required
+                  ? "Someone we can call if something happens at camp, and anything about your health."
+                  : "Someone we can call if something happens at camp.",
+              action: (
+                <Link href={`/camps/${camp.slug}/me/details`} className={`${primaryButtonClass} h-12 w-full text-[15px]`}>
+                  <UserRound className="h-[17px] w-[17px]" strokeWidth={1.7} aria-hidden="true" /> {camp.details_required ? "Add emergency and health" : "Add emergency contact"}
+                </Link>
+              ),
+            },
+            {
               done: roommatesDone,
               title: group || room ? "Roommates" : "Choose roommates",
               sub: room && !group
@@ -274,31 +290,13 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
                 </span>
               ),
             },
-            {
-              done: detailsDone,
-              title: camp.details_required ? (detailsDone ? "Emergency and health" : "Emergency contact and health") : "Emergency contact",
-              sub: details.emergency_name
-                ? `${details.emergency_name} · ${local(details.emergency_phone)}${camp.details_required && healthDone ? (details.health_none ? " · no health conditions" : " · health noted") : ""}`
-                : camp.details_required
-                  ? "Someone we can call if something happens at camp, and anything about your health."
-                  : "Someone we can call if something happens at camp.",
-              action: (
-                <Link href={`/camps/${camp.slug}/me/details`} className={`${primaryButtonClass} h-12 w-full text-[15px]`}>
-                  <UserRound className="h-[17px] w-[17px]" strokeWidth={1.7} aria-hidden="true" /> {camp.details_required ? "Add emergency and health" : "Add emergency contact"}
-                </Link>
-              ),
-            },
-            {
-              done: !!room && roomShown,
-              title: room && roomShown ? `Room ${room.label}` : "Your room",
-              sub:
-                room && roomShown
-                  ? room.roommates.length
-                    ? `With ${room.roommates.join(", ")}.`
-                    : `${room.room_type_name}.`
-                  : "Your room shows here the night before camp.",
-            },
           ]}
+          reveal={{
+            slug: camp.slug,
+            shown: roomShown,
+            on: formatDay(revealOn),
+            room: room ? { label: room.label, with: room.roommates, type: room.room_type_name } : null,
+          }}
         />
       )}
 
@@ -435,54 +433,6 @@ function LockedPass({ balance }: { balance: number }) {
         <span className="text-[15px] font-medium">Your check-in pass</span>
         <span className="text-[13px] leading-normal text-warm-gray">Unlocks when you&apos;ve paid in full. {formatCedis(balance)} to go.</span>
       </span>
-    </section>
-  );
-}
-
-type Item = { done: boolean; title: string; sub: string; action?: React.ReactNode };
-
-/** Steps before camp, joined by a line. The first one not done is "now" and shows its button. */
-function BeforeCamp({ items }: { items: Item[] }) {
-  const now = items.findIndex((i) => !i.done);
-  const done = items.filter((i) => i.done).length;
-  return (
-    <section aria-labelledby="before-camp" className="cm-rise rounded-2xl border border-stone-border bg-white p-5 shadow-seline-card" style={{ animationDelay: "120ms" }}>
-      <h2 id="before-camp" className={`${titleClass} flex items-baseline justify-between`}>
-        Before camp
-        <span className="font-sans text-[13px] text-warm-gray">
-          {done} of {items.length} done
-        </span>
-      </h2>
-      <div aria-hidden="true" className="mt-2.5 mb-5 h-1 overflow-hidden rounded-full bg-stone-border">
-        <div className="cm-grow h-full rounded-full bg-soot" style={{ width: `${Math.round((done / items.length) * 100)}%` }} />
-      </div>
-      <ol className="flex flex-col">
-        {items.map((item, i) => {
-          const state = item.done ? "done" : i === now ? "now" : "later";
-          const last = i === items.length - 1;
-          return (
-            <li key={item.title} aria-current={state === "now" ? "step" : undefined} className={cn("relative flex gap-3.5", !last && "pb-5")}>
-              {!last && <span aria-hidden="true" className={cn("absolute top-8 -bottom-1.5 left-[13px] w-0.5", state === "done" ? "bg-soot" : "bg-stone-border")} />}
-              {state === "done" ? (
-                <span className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-soot">
-                  <Check className="h-[15px] w-[15px] text-white" strokeWidth={2.6} aria-label="Done" />
-                </span>
-              ) : state === "now" ? (
-                <span className="cm-pulse flex h-7 w-7 flex-none items-center justify-center rounded-full border-2 border-cyan-signal bg-white">
-                  <span className="h-2.5 w-2.5 rounded-full bg-cyan-signal" />
-                </span>
-              ) : (
-                <span className="h-7 w-7 flex-none rounded-full border border-stone-muted bg-white" />
-              )}
-              <span className="flex flex-1 flex-col gap-[3px] pt-[3px]">
-                <span className={cn("text-[15px]", state === "now" ? "font-semibold" : "font-medium", state === "later" && "text-warm-gray")}>{item.title}</span>
-                <span className="text-[13px] leading-normal text-warm-gray">{item.sub}</span>
-                {state === "now" && item.action && <span className="mt-2.5">{item.action}</span>}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
     </section>
   );
 }
