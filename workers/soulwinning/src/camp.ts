@@ -104,6 +104,9 @@ export function rateFor(method: PayMethod, camp: { fee_bps: number; momo_fee_bps
 
 export type PayMethod = "card" | "momo";
 
+/** Moolre's fee passed on to the payer (src/lib/camp/money.ts has the reasoning). */
+export const MOOLRE_FEE_BPS = 200;
+
 const reference = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return `CAMP-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
@@ -526,15 +529,31 @@ export async function payOtp(request: Request, env: AppEnv) {
   return json({ reference: ref, authorization_url: landing(callbackUrl, ref) });
 }
 
+async function validSignature(secret: string, raw: string, header: string | null) {
+  const parts = Object.fromEntries((header ?? "").split(",").map((kv) => kv.trim().split("=") as [string, string]));
+  const t = Number(parts.t);
+  if (!parts.v1 || !Number.isFinite(t) || Math.abs(Date.now() / 1000 - t) > 300) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${t}.${raw}`)));
+  return timingSafeEqual(Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join(""), parts.v1);
+}
+
 /**
  * Moolre's callback. Its body is never believed: the reference in it only
  * makes us ask Moolre's status endpoint again, which is what credits a payment.
  * Always answers 200.
  */
 export async function moolreNotice(request: Request, env: AppEnv) {
+  const text = (await request.text()).slice(0, 16 * 1024);
+  // With the wallet's callback secret set, a callback must carry a valid X-Moolre-Signature
+  // (t=<unix>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">, within 5 minutes). Without it, the
+  // callback is only ever a nudge, since the status check is what credits.
+  if (env.MOOLRE_WEBHOOK_SECRET && !(await validSignature(env.MOOLRE_WEBHOOK_SECRET, text, request.headers.get("X-Moolre-Signature")))) {
+    return json({ error: "bad signature" }, { status: 401 });
+  }
   let ref = "";
   try {
-    const body = JSON.parse((await request.text()).slice(0, 16 * 1024)) as { data?: { externalref?: unknown } };
+    const body = JSON.parse(text) as { data?: { externalref?: unknown } };
     ref = String(body?.data?.externalref ?? "");
   } catch {
     // Not a body we can read.
@@ -599,7 +618,7 @@ export async function payInit(request: Request, env: AppEnv) {
   if (reg.status === "cancelled") throw new HttpError(409, "This registration has been cancelled.");
   if (reg.camp_status === "archived") throw new HttpError(409, "This camp is no longer taking payments.");
 
-  const fee = feeFor(amount, rateFor(method, reg));
+  const fee = feeFor(amount, provider === "moolre" ? MOOLRE_FEE_BPS : rateFor(method, reg));
 
   // An earlier checkout still open: settle it first, so two can't overpay.
   const { results: open0 } = await env.APP_DB.prepare(
@@ -845,7 +864,7 @@ export async function bulkInit(request: Request, env: AppEnv) {
 
   const amount = owing.reduce((sum, r) => sum + r.balance, 0);
   // Coordinators aren't asked how they'll pay, so the higher rate applies.
-  const fee = feeFor(amount, Math.max(camp.fee_bps, camp.momo_fee_bps));
+  const fee = feeFor(amount, provider === "moolre" ? MOOLRE_FEE_BPS : Math.max(camp.fee_bps, camp.momo_fee_bps));
   const bulkId = crypto.randomUUID();
   const ref = bulkReference();
   const results = await env.APP_DB.batch([

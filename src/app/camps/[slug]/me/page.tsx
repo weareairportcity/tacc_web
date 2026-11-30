@@ -19,6 +19,7 @@ import { SharePayLink, WithdrawRequest } from "./MeControls";
 import { NotifyPrompt } from "@/components/camp/notifications/NotifyPrompt";
 import { notifyPrefsAction, pushRemoveAction, pushSubscribeAction } from "../actions";
 import { PayForm } from "./PayForm";
+import { MOOLRE_FEES } from "@/lib/camp/money";
 import { PaymentsPaused } from "@/components/camp/PaymentsPaused";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
 import { ResumePayment } from "./ResumePayment";
@@ -205,7 +206,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
                 <PayForm
                   slug={camp.slug}
                   balance={balance}
-                  fees={camp}
+                  fees={provider === "moolre" ? MOOLRE_FEES : camp}
                   dueOn={formatDate(camp.payment_due_on)}
                   moolre={provider === "moolre"}
                   phone={me.phone}

@@ -34,6 +34,15 @@ export function feeFor(amountPesewas: number, feeBps: number): number {
 export type PayMethod = "card" | "momo";
 
 /**
+ * Moolre's collection fee, passed on to the payer: 1% (min GHS 0.50, cap GHS 10) plus a network
+ * fee of 0.5-1% (cap GHS 20), per moolre.com/pricing (30 Nov 2026), so 2% at most for camp
+ * amounts. One rate for MTN, Telecel and AirtelTigo. Must match MOOLRE_FEE_BPS in
+ * workers/soulwinning/src/camp.ts.
+ */
+export const MOOLRE_FEE_BPS = 200;
+export const MOOLRE_FEES = { fee_bps: MOOLRE_FEE_BPS, momo_fee_bps: MOOLRE_FEE_BPS };
+
+/**
  * The fee rate for how the payer says they'll pay. Must match rateFor in
  * workers/soulwinning/src/camp.ts.
  */

@@ -19,6 +19,8 @@ export type AppEnv = Env & {
   MOOLRE_KEY?: string;
   MOOLRE_ACCOUNT?: string;
   MOOLRE_API_URL?: string;
+  /** The wallet's callback secret: when set, Moolre callbacks must be signed. */
+  MOOLRE_WEBHOOK_SECRET?: string;
   /** Web Push keys (src/webpush.ts) and the contact sent with them. */
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;

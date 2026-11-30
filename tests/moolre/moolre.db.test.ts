@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { query } from "@/lib/cf";
 import { checkPayment, sendPaymentCode, startPayment } from "@/lib/camp/payments";
@@ -35,6 +36,8 @@ describe("Moolre", () => {
     const { id } = await registered();
     const checkout = await startPayment(id, 20000, CALLBACK, "momo", payer);
     expect(checkout.needs_otp).toBe(false);
+    // Moolre's 2% is on top, so the church receives the full instalment.
+    expect(checkout.fee_pesewas).toBe(409);
     expect(checkout.authorization_url).toBe(`${CALLBACK}?reference=${checkout.reference}`);
     expect(moolrePayments.get(checkout.reference)).toMatchObject({ phone: "0241234567", channel: "MTN" });
     expect(moolrePayments.get(checkout.reference)!.amount).toBe(`${Math.floor(checkout.charged_pesewas / 100)}.${String(checkout.charged_pesewas % 100).padStart(2, "0")}`);
@@ -69,8 +72,17 @@ describe("Moolre", () => {
     const { id } = await registered();
     const checkout = await startPayment(id, 20000, CALLBACK, "momo", payer);
     // A callback claiming success for a payment Moolre hasn't completed credits nothing.
-    const claim = (ref: string) =>
-      fetch(`${TEST_WORKER_URL}/v1/camp/moolre`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: 1, code: "P01", data: { txstatus: 1, externalref: ref } }) });
+    const signed = (body: string, secret = "fake-moolre-callback-secret", t = Math.floor(Date.now() / 1000)) => `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${body}`).digest("hex")}`;
+    const claim = (ref: string) => {
+      const body = JSON.stringify({ status: 1, code: "P01", data: { txstatus: 1, externalref: ref } });
+      return fetch(`${TEST_WORKER_URL}/v1/camp/moolre`, { method: "POST", headers: { "Content-Type": "application/json", "X-Moolre-Signature": signed(body) }, body });
+    };
+    // Unsigned, wrongly signed and stale callbacks are refused.
+    const body = JSON.stringify({ data: { externalref: checkout.reference } });
+    const post = (sig?: string) => fetch(`${TEST_WORKER_URL}/v1/camp/moolre`, { method: "POST", headers: sig ? { "X-Moolre-Signature": sig } : {}, body });
+    expect((await post()).status).toBe(401);
+    expect((await post(signed(body, "wrong-secret"))).status).toBe(401);
+    expect((await post(signed(body, undefined, Math.floor(Date.now() / 1000) - 3600))).status).toBe(401);
     expect((await claim(checkout.reference)).status).toBe(200);
     expect((await getRegistration(id))?.paid_pesewas).toBe(0);
     setMoolre(checkout.reference, { txstatus: 1 });
