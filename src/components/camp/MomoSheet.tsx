@@ -5,8 +5,18 @@ import { createPortal } from "react-dom";
 import { Smartphone } from "lucide-react";
 import { Busy } from "@/components/camp/brand";
 import { CHANNELS, guessChannel, type Channel, type Payer, type Started } from "@/lib/camp/momo";
-import { ErrorText, Field, inputClass, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
+import { ErrorText, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
+
+/** Ghana mobile numbers are 10 digits with the leading 0; Moolre's SMS code is 6 digits (seen on MTN). */
+const PHONE_DIGITS = 10;
+const CODE_DIGITS = 6;
+
+/** "+233 24 123 4567", "233241234567" or "0241234567" → "0241234567" (as far as it goes). */
+const localDigits = (input: string) => {
+  const d = input.replace(/\D/g, "");
+  return (d.startsWith("233") && d.length > 3 ? `0${d.slice(3)}` : d).slice(0, PHONE_DIGITS);
+};
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -51,7 +61,7 @@ export function useMomoFlow(defaultPhone = "") {
 }
 
 function MomoSheet({ flow, defaultPhone }: { flow: MomoFlow & { done: (r: Result<string>) => void }; defaultPhone: string }) {
-  const [phone, setPhone] = useState(defaultPhone);
+  const [phone, setPhone] = useState(localDigits(defaultPhone));
   const [channel, setChannel] = useState<Channel | null>(guessChannel(defaultPhone));
   const [step, setStep] = useState<"number" | "code">("number");
   const [reference, setReference] = useState("");
@@ -59,7 +69,7 @@ function MomoSheet({ flow, defaultPhone }: { flow: MomoFlow & { done: (r: Result
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const payer = channel ? { phone: phone.trim(), channel } : null;
+  const payer = channel ? { phone, channel } : null;
 
   const submit = async () => {
     if (!payer) return setError("Choose the mobile money network.");
@@ -98,7 +108,7 @@ function MomoSheet({ flow, defaultPhone }: { flow: MomoFlow & { done: (r: Result
             <p className="text-[14px] text-warm-gray">
               {step === "number"
                 ? `${flow.summary ? `${flow.summary}. ` : ""}A payment prompt goes to this phone. Approve it with your MoMo PIN.`
-                : `Your network sent a code to ${phone.trim()}. Type it here to send the prompt.`}
+                : `Your network sent a ${CODE_DIGITS}-digit code to ${phone}. Type it here to send the prompt.`}
             </p>
           </div>
         </div>
@@ -116,32 +126,33 @@ function MomoSheet({ flow, defaultPhone }: { flow: MomoFlow & { done: (r: Result
                 </label>
               ))}
             </div>
-            <Field label="Mobile money number">
-              <input
-                autoFocus
-                required
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                placeholder="0241234567"
-                className={`${inputClass} text-lg tabular-nums`}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-sm font-medium">Mobile money number</span>
+              <DigitBoxes
+                label="Mobile money number"
+                length={PHONE_DIGITS}
+                groups={[3, 6]}
+                normalize={localDigits}
                 value={phone}
-                onChange={(e) => {
-                  setPhone(e.target.value);
-                  const g = guessChannel(e.target.value);
+                autoComplete="tel-national"
+                disabled={busy}
+                onChange={(v) => {
+                  setPhone(v);
+                  const g = guessChannel(v);
                   if (g) setChannel(g);
                 }}
               />
-            </Field>
+            </div>
           </>
         ) : (
-          <Field label="Code">
-            <input autoFocus required inputMode="numeric" autoComplete="one-time-code" maxLength={12} className={`${inputClass} text-lg tabular-nums tracking-widest`} value={code} onChange={(e) => setCode(e.target.value)} />
-          </Field>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">Code</span>
+            <DigitBoxes label="SMS code" length={CODE_DIGITS} value={code} onChange={setCode} autoComplete="one-time-code" disabled={busy} />
+          </div>
         )}
 
         <ErrorText>{error}</ErrorText>
-        <button type="submit" disabled={busy || (step === "number" ? !phone.trim() : !code.trim())} aria-busy={busy} className={`${primaryButtonClass} h-[52px] w-full`}>
+        <button type="submit" disabled={busy || (step === "number" ? phone.length !== PHONE_DIGITS : code.length !== CODE_DIGITS)} aria-busy={busy} className={`${primaryButtonClass} h-[52px] w-full`}>
           <Busy pending={busy} text="Sending…">{step === "number" ? "Send the prompt" : "Confirm code"}</Busy>
         </button>
         <button type="button" disabled={busy} onClick={() => flow.done({ ok: false, error: "" })} className={`${secondaryButtonClass} h-11 w-full`}>
@@ -150,5 +161,70 @@ function MomoSheet({ flow, defaultPhone }: { flow: MomoFlow & { done: (r: Result
       </form>
     </div>,
     document.body,
+  );
+}
+
+/**
+ * One box per digit, over a single real input, so the phone's numbers-only keypad opens, paste works
+ * and an SMS code can be filled in from the message. The boxes only show what the input holds.
+ * `groups` are the positions after which a small gap is left (a phone number's 3-3-4).
+ */
+function DigitBoxes({
+  label,
+  length,
+  value,
+  onChange,
+  autoComplete,
+  groups = [],
+  disabled,
+  normalize,
+}: {
+  label: string;
+  length: number;
+  value: string;
+  onChange: (digits: string) => void;
+  autoComplete: string;
+  groups?: number[];
+  disabled?: boolean;
+  /** Turns what was typed or pasted into the digits to keep (a pasted +233 number becomes 0…). */
+  normalize?: (raw: string) => string;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <div className="relative">
+      <div className="flex justify-center" aria-hidden="true">
+        {Array.from({ length }, (_, i) => (
+          <span
+            key={i}
+            className={cn(
+              "mx-[2px] flex h-12 min-w-0 max-w-[40px] flex-1 items-center justify-center rounded-[8px] border bg-white text-xl tabular-nums",
+              groups.includes(i) && "ml-[10px]",
+              focused && i === Math.min(value.length, length - 1) ? "border-cyan-signal shadow-[0_0_0_1px_var(--color-cyan-signal,#3ba6f1)]" : "border-stone-muted",
+            )}
+          >
+            {value[i] ?? ""}
+          </span>
+        ))}
+      </div>
+      <input
+        autoFocus
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        autoComplete={autoComplete}
+        aria-label={`${label}, ${length} digits`}
+        disabled={disabled}
+        value={value}
+        onChange={(e) => onChange(normalize ? normalize(e.target.value) : e.target.value.replace(/\D/g, "").slice(0, length))}
+        onFocus={(e) => {
+          setFocused(true);
+          const end = e.currentTarget.value.length;
+          e.currentTarget.setSelectionRange(end, end);
+        }}
+        onBlur={() => setFocused(false)}
+        // Transparent but real: 16px stops iPhone zooming in, and the caret stays hidden under the boxes.
+        className="absolute inset-0 h-full w-full cursor-text bg-transparent text-[16px] text-transparent caret-transparent outline-none"
+      />
+    </div>
   );
 }
