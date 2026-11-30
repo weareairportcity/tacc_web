@@ -25,6 +25,7 @@ import { InboxBell } from "@/components/camp/inbox/InboxBell";
 import { unreadCount } from "@/lib/camp/inbox";
 import { isFullName } from "@/lib/camp/names";
 import { PendingJoin } from "./PendingJoin";
+import { RoomHeadline } from "./RoomHeadline";
 
 const PAYMENT_LABELS = { pending: "Processing", success: "Paid", failed: "Not completed" } as const;
 
@@ -63,19 +64,14 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
   const open = requests.filter((r) => r.status === "pending");
   const firstName = me.full_name.split(" ")[0];
   const days = daysUntil(camp.starts_on);
+  // Room numbers show from the night before camp, not before.
+  const roomShown = days <= 1;
+  const local = (p: string) => (/^233\d{9}$/.test(p) ? `0${p.slice(3)}` : p);
   const choosing = todayInGhana() <= camp.roommate_deadline_on;
   const others = group ? group.members.filter((m) => m.registration_id !== me.id).map((m) => m.full_name.split(" ")[0]) : [];
 
-  const headline = cancelled ? (
-    <>
-      Registration <span className="text-cyan-edge">cancelled</span>
-    </>
-  ) : fullyPaid ? (
-    room ? (
-      <>
-        You&apos;re in <span className="text-cyan-edge">{room.label}</span>
-      </>
-    ) : days > 0 ? (
+  const countdown =
+    days > 0 ? (
       <>
         {days} {days === 1 ? "day" : "days"} to <span className="text-cyan-edge">camp</span>
       </>
@@ -83,7 +79,13 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
       <>
         Camp is <span className="text-cyan-edge">here</span>
       </>
-    )
+    );
+  const headline = cancelled ? (
+    <>
+      Registration <span className="text-cyan-edge">cancelled</span>
+    </>
+  ) : fullyPaid ? (
+    room && roomShown ? <RoomHeadline room={room.label} days={days} /> : countdown
   ) : share >= 0.5 ? (
     <>
       You&apos;re <span className="text-cyan-edge">halfway</span> there
@@ -93,9 +95,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
       You&apos;re <span className="text-cyan-edge">on your way</span>
     </>
   ) : (
-    <>
-      Your place is <span className="text-cyan-edge">saved</span>
-    </>
+    countdown
   );
 
   const roommatesSub = group
@@ -115,20 +115,18 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
 
   return (
     <div className="flex flex-col gap-6 pt-2">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-2">
-          <p className="flex items-center gap-2 text-sm text-warm-gray">
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <p className="flex min-w-0 flex-1 items-center gap-2 text-sm text-warm-gray">
             <CampLogo camp={camp} size={24} />
-            <span>
-              Hi {firstName} · {camp.name}
-            </span>
+            <span className="min-w-0 truncate">Hi {firstName}</span>
           </p>
-          <h1 className={`cm-rise ${headlineClass}`}>{headline}</h1>
+          <span className="flex flex-none items-center gap-2">
+            <InboxBell href={`/camps/${camp.slug}/me/notifications`} unread={unread} />
+            <SignOut />
+          </span>
         </div>
-        <span className="flex items-center gap-2">
-          <InboxBell href={`/camps/${camp.slug}/me/notifications`} unread={unread} />
-          <SignOut />
-        </span>
+        <h1 className={`cm-rise ${headlineClass}`}>{headline}</h1>
       </div>
 
       {!answered && (
@@ -255,13 +253,15 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
               done: roommatesDone,
               title: group || room ? "Roommates" : "Choose roommates",
               sub: room && !group
-                ? `A coordinator placed you in ${room.label}.`
+                ? roomShown
+                  ? `A coordinator placed you in ${room.label}.`
+                  : "A coordinator has placed you."
                 : group
                 ? `With ${others.length ? others.join(", ") : "nobody yet"}. ${group.members.length} of ${group.capacity}${choosing && group.members.length < group.capacity ? `; friends can join until ${formatDay(camp.roommate_deadline_on)}` : ""}.`
                 : me.any_room
                   ? "Any room is fine. We'll place you."
                   : choosing
-                    ? `${sleeps ? `${me.room_type_name} rooms have ${sleeps} beds. ` : ""}Pick your roommates by ${formatDay(camp.roommate_deadline_on)}, or we'll place you.`
+                    ? `${sleeps ? `Your room has ${sleeps} beds. ` : ""}Pick your roommates by ${formatDay(camp.roommate_deadline_on)}, or we'll place you.`
                     : "The deadline has passed. We'll place you.",
               action: (
                 <span className="flex flex-col gap-2">
@@ -278,7 +278,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
               done: detailsDone,
               title: camp.details_required ? (detailsDone ? "Emergency and health" : "Emergency contact and health") : "Emergency contact",
               sub: details.emergency_name
-                ? `${details.emergency_name} · ${details.emergency_phone}${camp.details_required && healthDone ? (details.health_none ? " · no health conditions" : " · health noted") : ""}`
+                ? `${details.emergency_name} · ${local(details.emergency_phone)}${camp.details_required && healthDone ? (details.health_none ? " · no health conditions" : " · health noted") : ""}`
                 : camp.details_required
                   ? "Someone we can call if something happens at camp, and anything about your health."
                   : "Someone we can call if something happens at camp.",
@@ -289,13 +289,14 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
               ),
             },
             {
-              done: !!room,
-              title: room ? `Room ${room.label}` : "Get your room",
-              sub: room
-                ? room.roommates.length
-                  ? `With ${room.roommates.join(", ")}.`
-                  : `${room.room_type_name}.`
-                : `We'll text you your room after ${formatDay(camp.roommate_deadline_on)}.`,
+              done: !!room && roomShown,
+              title: room && roomShown ? `Room ${room.label}` : "Your room",
+              sub:
+                room && roomShown
+                  ? room.roommates.length
+                    ? `With ${room.roommates.join(", ")}.`
+                    : `${room.room_type_name}.`
+                  : "Your room shows here the night before camp.",
             },
           ]}
         />
