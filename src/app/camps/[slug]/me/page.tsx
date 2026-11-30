@@ -48,7 +48,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
   const cancelled = me.status === "cancelled";
   // After camp, people who arrived are asked how it went.
   const askFeedback = !cancelled && !!me.checked_in_at && feedbackOpen(camp);
-  const [payments, group, room, details, requests, qr, answered, roomTypes, unread] = await Promise.all([
+  const [payments, group, room, details, requests, qr, answered, roomTypes, unread, provider] = await Promise.all([
     listPayments(me.id),
     fullyPaid ? getGroupFor(me.id) : null,
     fullyPaid ? getMyRoom(me.id) : null,
@@ -58,10 +58,10 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
     askFeedback ? hasAnswered(camp.id, me.id) : true,
     fullyPaid ? listRoomTypes(camp.id) : [],
     unreadCount(`attendee:${me.id}`),
+    getPaymentProvider(),
   ]);
   const sleeps = roomTypes.find((t) => t.id === me.room_type_id)?.capacity;
   const balance = me.price_pesewas - me.paid_pesewas;
-  const provider = await getPaymentProvider();
   const paymentsOff = provider === "off";
   const share = me.price_pesewas > 0 ? me.paid_pesewas / me.price_pesewas : 1;
   const pending = payments.find((p) => p.status === "pending");
