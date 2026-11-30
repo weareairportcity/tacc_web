@@ -13,6 +13,12 @@ export type AppEnv = Env & {
   EXPRESSPAY_API_URL?: string;
   /** expressPay's post-url. */
   EXPRESSPAY_NOTIFY_URL?: string;
+  /** Moolre (src/moolre.ts): username, public key, wallet account number. Tests point MOOLRE_API_URL at a fake. */
+  MOOLRE_USER?: string;
+  MOOLRE_PUBKEY?: string;
+  MOOLRE_KEY?: string;
+  MOOLRE_ACCOUNT?: string;
+  MOOLRE_API_URL?: string;
   /** Web Push keys (src/webpush.ts) and the contact sent with them. */
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;

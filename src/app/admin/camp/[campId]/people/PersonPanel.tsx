@@ -27,7 +27,6 @@ import {
   messagePeopleAction,
   movePaymentAction,
   openPaymentsForAction,
-  payForPeopleAction,
   payLinkAction,
   refundPersonAction,
   undoCheckInAction,
@@ -35,6 +34,7 @@ import {
 } from "../../actions";
 import type { OpenPayment } from "@/lib/camp/payments";
 import { Blockers } from "../OpenPayments";
+import { useBulkPay } from "@/components/camp/useBulkPay";
 
 type Data = Extract<Awaited<ReturnType<typeof getPersonAction>>, { ok: true }>["data"];
 export type Mode = "view" | "edit" | "room" | "gender" | "refund" | "cancel" | "message" | "movepay";
@@ -50,6 +50,7 @@ export function PersonPanel({ campId, id, onClose, onChanged, startMode = "view"
   const [mode, setMode] = useState<Mode>(startMode);
   const [pending, start] = useOneAtATime();
   const [paying, setPaying] = useState(false);
+  const bulk = useBulkPay(campId);
   const [moving, setMoving] = useState<{ id: string; amount: number } | null>(null);
   const [blockers, setBlockers] = useState<{ me: string; payments: OpenPayment[] } | null>(null);
 
@@ -81,6 +82,8 @@ export function PersonPanel({ campId, id, onClose, onChanged, startMode = "view"
   const outstanding = p ? p.price_pesewas - p.paid_pesewas : 0;
 
   return (
+    <>
+    {bulk.sheet}
     <Sheet
       open={!!id}
       onClose={onClose}
@@ -192,7 +195,7 @@ export function PersonPanel({ campId, id, onClose, onChanged, startMode = "view"
                 setPaying(true);
                 setBlockers(null);
                 start(async () => {
-                  const r = await payForPeopleAction(campId, [data.person.id], "");
+                  const r = await bulk.pay([data.person.id], "");
                   if (!r.ok) {
                     setPaying(false);
                     setError(r.error);
@@ -363,6 +366,7 @@ export function PersonPanel({ campId, id, onClose, onChanged, startMode = "view"
         </>
       )}
     </Sheet>
+    </>
   );
 }
 

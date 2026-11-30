@@ -12,7 +12,7 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     // The stress simulations have their own config (tests/sim/vitest.sim.config.ts).
-    exclude: ["tests/sim/**", "node_modules/**"],
+    exclude: ["tests/sim/**", "tests/moolre/**", "node_modules/**"],
     globalSetup: ["tests/setup/worker.ts"],
     testTimeout: 30_000,
     hookTimeout: 120_000,

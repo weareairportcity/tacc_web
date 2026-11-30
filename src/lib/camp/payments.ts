@@ -1,5 +1,6 @@
 import { post, query } from "@/lib/cf";
 import { checkId } from "./camps";
+import type { Payer } from "./momo";
 import type { PayMethod } from "./money";
 import { CampError, type PaymentStatus } from "./types";
 
@@ -28,15 +29,33 @@ export type Checkout = {
   amount_pesewas: number;
   fee_pesewas: number;
   charged_pesewas: number;
+  /** Moolre only: an SMS code is needed before the prompt goes out. */
+  needs_otp?: boolean;
 };
 
+const payerFields = (payer?: Payer) => (payer ? { payer_phone: payer.phone, channel: payer.channel } : {});
+
+/** The SMS code Moolre asked for, sent with the same payment. */
+export function sendPaymentCode(input: { reference: string; otp: string; payer: Payer; callbackUrl: string; registrationId?: string; campId?: string }) {
+  return worker<{ reference: string; authorization_url: string }>("/v1/admin/camp/pay-otp", {
+    reference: input.reference,
+    otp: input.otp,
+    payer_phone: input.payer.phone,
+    channel: input.payer.channel,
+    callback_url: input.callbackUrl,
+    registration_id: input.registrationId,
+    camp_id: input.campId,
+  });
+}
+
 /** method: how the payer says they'll pay on expressPay's page; it sets the fee. */
-export function startPayment(registrationId: string, amountPesewas: number, callbackUrl: string, method: PayMethod = "card") {
+export function startPayment(registrationId: string, amountPesewas: number, callbackUrl: string, method: PayMethod = "card", payer?: Payer) {
   return worker<Checkout>("/v1/admin/camp/pay-init", {
     registration_id: registrationId,
     amount_pesewas: amountPesewas,
     callback_url: callbackUrl,
     method,
+    ...payerFields(payer),
   });
 }
 
@@ -46,13 +65,14 @@ export async function checkPayment(registrationId: string, reference: string): P
 }
 
 /** A payment link opened by someone else (a parent or sponsor), with their name. */
-export function startPaymentFor(registrationId: string, amountPesewas: number, callbackUrl: string, payerName: string, method: PayMethod) {
+export function startPaymentFor(registrationId: string, amountPesewas: number, callbackUrl: string, payerName: string, method: PayMethod, payer?: Payer) {
   return worker<Checkout>("/v1/admin/camp/pay-init", {
     registration_id: registrationId,
     amount_pesewas: amountPesewas,
     callback_url: callbackUrl,
     payer_name: payerName,
     method,
+    ...payerFields(payer),
   });
 }
 
@@ -65,6 +85,7 @@ export function startBulkPayment(input: {
   paidBy: string;
   note: string;
   callbackUrl: string;
+  payer?: Payer;
 }) {
   return worker<BulkCheckout>("/v1/admin/camp/bulk-init", {
     camp_id: input.campId,
@@ -72,6 +93,7 @@ export function startBulkPayment(input: {
     paid_by: input.paidBy,
     note: input.note,
     callback_url: input.callbackUrl,
+    ...payerFields(input.payer),
   });
 }
 

@@ -9,7 +9,7 @@ import { useToast } from "@/components/camp/toast";
 import { Legend, RegistrationStatus, StackedBar, inputClass, primaryButtonClass, statusParts } from "@/components/camp/ui";
 import { formatCedis } from "@/lib/camp/money";
 import { cn } from "@/lib/utils";
-import { payForPeopleAction } from "../../../../actions";
+import { useBulkPay } from "@/components/camp/useBulkPay";
 import { PersonPanel } from "../../PersonPanel";
 
 export type Member = { id: string; full_name: string; status: string; price: number; paid: number; room: string | null };
@@ -29,6 +29,7 @@ export function FellowshipMembers({ campId, leader, rows }: { campId: string; le
   const [show, setShow] = useState<string>("");
   const [person, setPerson] = useState<string | null>(null);
   const [pending, start] = useOneAtATime();
+  const bulk = useBulkPay(campId);
   const live = rows.filter((r) => r.status !== "cancelled");
   const count = (s: string) => live.filter((r) => r.status === s).length;
   const paid = live.reduce((n, r) => n + r.paid, 0);
@@ -38,6 +39,7 @@ export function FellowshipMembers({ campId, leader, rows }: { campId: string; le
 
   return (
     <div className="flex flex-col gap-4">
+      {bulk.sheet}
       <section aria-label="Summary" className="flex flex-col gap-3 rounded-2xl bg-white p-5 shadow-seline-hero">
         <p className="text-[17px] leading-snug">
           <strong className="font-display text-[36px] font-normal leading-none tracking-[-0.03em] tabular-nums">{live.length}</strong>
@@ -113,7 +115,7 @@ export function FellowshipMembers({ campId, leader, rows }: { campId: string; le
                 disabled={pending}
                 onClick={() =>
                   start(async () => {
-                    const r = await payForPeopleAction(campId, [p.id], "");
+                    const r = await bulk.pay([p.id], "");
                     if (!r.ok) return toast(r.error, { tone: "error" });
                     await leaveTo(r.data);
                   })

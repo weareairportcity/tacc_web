@@ -7,6 +7,9 @@ export const WORKER_DIR = new URL("../../workers/soulwinning/", import.meta.url)
 export const TEST_PROVIDER_PORT = 8792;
 export const TEST_EXPRESSPAY_MERCHANT = "000000000000";
 export const TEST_EXPRESSPAY_KEY = "fake-expresspay-key-for-local-tests";
+export const TEST_MOOLRE_USER = "test-user";
+export const TEST_MOOLRE_PUBKEY = "fake-moolre-public-key";
+export const TEST_MOOLRE_ACCOUNT = "1000000000001";
 export const TEST_ALERT_PHONE = "0200000001";
 export const TEST_CAMP_SECRET = "camp-test-secret-at-least-32-characters-long";
 // The coordinators' Telegram bot, against the same fake server (tests/setup/expresspay.ts).

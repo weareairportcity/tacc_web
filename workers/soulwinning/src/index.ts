@@ -1,5 +1,5 @@
 import { handleAdmin } from "./admin";
-import { expressPayNotice, reconcile } from "./camp";
+import { expressPayNotice, moolreNotice, reconcile } from "./camp";
 import { runScheduledSends } from "./camp-arrival";
 import { sendDailySummaries } from "./camp-summary";
 import { sendReminders } from "./notify";
@@ -58,6 +58,8 @@ async function route(request: Request, env: AppEnv): Promise<Response> {
   if (method === "POST" && path === "/v1/c/v") return postVisit(request, env);
   // expressPay's post-url (the notice that a payment finished).
   if ((method === "POST" || method === "GET") && path === "/v1/camp/ep") return expressPayNotice(request, env);
+  // Moolre's callback: only a nudge to ask Moolre again (src/camp.ts).
+  if (method === "POST" && path === "/v1/camp/moolre") return moolreNotice(request, env);
   // Telegram's webhook for the coordinators' bot (checked by its secret token header).
   if (method === "POST" && path === "/v1/tg/hook") return telegramHook(request, env);
 

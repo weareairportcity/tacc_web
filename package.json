@@ -11,7 +11,8 @@
     "tutorial:entry": "PLAYWRIGHT_BROWSERS_PATH=\"${PLAYWRIGHT_BROWSERS_PATH:-$HOME/Library/Caches/ms-playwright}\" playwright test soulwinning.tutorial",
     "tutorial:admin": "PLAYWRIGHT_BROWSERS_PATH=\"${PLAYWRIGHT_BROWSERS_PATH:-$HOME/Library/Caches/ms-playwright}\" playwright test soulwinning.admin-tutorial",
     "tutorial:group": "PLAYWRIGHT_BROWSERS_PATH=\"${PLAYWRIGHT_BROWSERS_PATH:-$HOME/Library/Caches/ms-playwright}\" playwright test soulwinning.group-tutorial",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:moolre": "vitest run --config tests/moolre/vitest.moolre.config.ts"
   },
   "dependencies": {
     "@react-email/components": "^1.0.12",

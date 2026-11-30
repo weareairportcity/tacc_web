@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   TEST_ADMIN_SECRET,
+  TEST_MOOLRE_ACCOUNT,
+  TEST_MOOLRE_PUBKEY,
+  TEST_MOOLRE_USER,
   TEST_PROVIDER_PORT,
   TEST_ALERT_PHONE,
   TEST_TELEGRAM_LINK_CODE,
@@ -73,6 +76,12 @@ export default async function setup() {
       `EXPRESSPAY_API_KEY=${TEST_EXPRESSPAY_KEY}`,
       `EXPRESSPAY_API_URL=http://127.0.0.1:${TEST_PROVIDER_PORT}/expresspay`,
       "EXPRESSPAY_NOTIFY_URL=https://worker.test/v1/camp/ep",
+      // A fake Moolre, too (tests/setup/expresspay.ts).
+      `MOOLRE_USER=${TEST_MOOLRE_USER}`,
+      `MOOLRE_PUBKEY=${TEST_MOOLRE_PUBKEY}`,
+      "MOOLRE_KEY=fake-moolre-private-key",
+      `MOOLRE_ACCOUNT=${TEST_MOOLRE_ACCOUNT}`,
+      `MOOLRE_API_URL=http://127.0.0.1:${TEST_PROVIDER_PORT}/moolre`,
       // Telegram and app notifications go to the same fake server.
       `TELEGRAM_BOT_TOKEN=${TEST_TELEGRAM_TOKEN}`,
       `TELEGRAM_WEBHOOK_SECRET=${TEST_TELEGRAM_SECRET}`,

@@ -61,7 +61,8 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
   ]);
   const sleeps = roomTypes.find((t) => t.id === me.room_type_id)?.capacity;
   const balance = me.price_pesewas - me.paid_pesewas;
-  const paymentsOff = (await getPaymentProvider()) === "off";
+  const provider = await getPaymentProvider();
+  const paymentsOff = provider === "off";
   const share = me.price_pesewas > 0 ? me.paid_pesewas / me.price_pesewas : 1;
   const pending = payments.find((p) => p.status === "pending");
   const paid = payments.filter((p) => p.status === "success");
@@ -206,6 +207,8 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
                   balance={balance}
                   fees={camp}
                   dueOn={formatDate(camp.payment_due_on)}
+                  moolre={provider === "moolre"}
+                  phone={me.phone}
                 />
                 <SharePayLink slug={camp.slug} />
               </>

@@ -3,7 +3,7 @@ import { telegramSetup } from "./telegram";
 import { sendDailySummaries } from "./camp-summary";
 import { leaderCodeCheck, leaderCodeNew, leaderCodeOff } from "./camp-leaders";
 import { arrivalSmsEndpoint } from "./camp-arrival";
-import { bulkCheck, payCancel, bulkInit, payCheck, payInit, postReconcile, providerCheck } from "./camp";
+import { bulkCheck, payCancel, bulkInit, payCheck, payInit, payOtp, postReconcile, providerCheck } from "./camp";
 import { recount } from "./db";
 import { deletePhotos, signPaths } from "./photos";
 import { runSms, sendSms } from "./sms";
@@ -190,6 +190,8 @@ export async function handleAdmin(request: Request, env: AppEnv, path: string) {
     }
     case "/v1/admin/camp/pay-init":
       return payInit(request, env);
+    case "/v1/admin/camp/pay-otp":
+      return payOtp(request, env);
     case "/v1/admin/camp/check":
       return payCheck(request, env);
     case "/v1/admin/camp/reconcile":

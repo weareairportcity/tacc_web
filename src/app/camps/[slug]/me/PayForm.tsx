@@ -9,16 +9,18 @@ import { Busy } from "@/components/camp/brand";
 import { HowToPayPicker, PaidThrough, useHowToPay, type Fees } from "@/components/camp/HowToPay";
 import { ErrorText, Field, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
-import { payAction } from "../actions";
+import { payAction, payOtpAction } from "../actions";
+import { useMomoFlow } from "@/components/camp/MomoSheet";
 
 /**
  * Pay all (the one big button), or "Pay part now" for an amount box. Most people never see
  * the box. They pick MoMo or card first, and see that way's exact fee before paying.
  */
-export function PayForm({ slug, balance, fees, dueOn }: { slug: string; balance: number; fees: Fees; dueOn: string }) {
+export function PayForm({ slug, balance, fees, dueOn, moolre = false, phone = "" }: { slug: string; balance: number; fees: Fees; dueOn: string; moolre?: boolean; phone?: string }) {
   const how = useHowToPay(fees);
+  const momo = useMomoFlow(phone);
   const feeBps = how.rate;
-  const busyText = "Opening expressPay…";
+  const busyText = moolre ? "Starting payment…" : "Opening expressPay…";
   const [part, setPart] = useState(false);
   const [amount, setAmount] = useState(pesewasToCedisInput(Math.round(balance / 2 / 100) * 100 || balance));
   const [error, setError] = useState("");
@@ -44,6 +46,16 @@ export function PayForm({ slug, balance, fees, dueOn }: { slug: string; balance:
   const pay = (value: string) =>
     startTransition(async () => {
       setError("");
+      if (moolre) {
+        // Mobile money only: the sheet asks which number and network the prompt goes to.
+        const r = await momo.run({
+          summary: formatCedis(cedisToPesewas(value)),
+          start: (payer) => payAction(slug, value, "momo", payer),
+          code: (payer, reference, code) => payOtpAction(slug, reference, code, payer),
+        });
+        if (!r.ok) return r.error ? setError(r.error) : undefined;
+        return leaveTo(r.data);
+      }
       const result = await payAction(slug, value, how.method);
       if (!result.ok) return setError(result.error);
       await leaveTo(result.data.url);
@@ -52,13 +64,14 @@ export function PayForm({ slug, balance, fees, dueOn }: { slug: string; balance:
   if (!part) {
     return (
       <div className="flex flex-col gap-3">
-        <HowToPayPicker state={how} disabled={pending} />
+        {momo.sheet}
+        {!moolre && <HowToPayPicker state={how} disabled={pending} />}
         <button type="button" disabled={pending} aria-busy={pending} onClick={() => pay(pesewasToCedisInput(balance))} className={`${primaryButtonClass} h-14 w-full text-[17px]`}>
           <Busy pending={pending} text={busyText}>Pay all {formatCedis(balance)}</Busy>
         </button>
         <p className="text-center text-[13px] text-warm-gray tabular-nums">
           {allFee > 0 ? `Plus ${formatCedis(allFee)} fee: ${formatCedis(balance + allFee)} in total. ` : ""}
-          <PaidThrough state={how} />.
+          {moolre ? "A MoMo prompt goes to your phone" : <PaidThrough state={how} />}.
         </p>
         <ErrorText>{error}</ErrorText>
         {balance >= 200 && (
@@ -67,7 +80,7 @@ export function PayForm({ slug, balance, fees, dueOn }: { slug: string; balance:
           </button>
         )}
         <p className="flex items-center justify-center gap-1.5 text-[13px] text-warm-gray">
-          <Lock className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" /> Secured by expressPay
+          <Lock className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" /> {moolre ? "Secured by Moolre" : "Secured by expressPay"}
         </p>
       </div>
     );
@@ -81,7 +94,8 @@ export function PayForm({ slug, balance, fees, dueOn }: { slug: string; balance:
       }}
       className="flex flex-col gap-3.5"
     >
-      <HowToPayPicker state={how} disabled={pending} />
+      {momo.sheet}
+      {!moolre && <HowToPayPicker state={how} disabled={pending} />}
       <Field label="How much now?" hint={`Up to ${formatCedis(balance)}. Pay the rest by ${dueOn}.`}>
         <span className="flex h-12 items-center gap-2 rounded-[6px] border border-stone-muted bg-white px-3.5 focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-cyan-signal">
           <span className="text-warm-gray">GHS</span>
@@ -133,7 +147,7 @@ export function PayForm({ slug, balance, fees, dueOn }: { slug: string; balance:
         Pay all instead
       </button>
       <p className="flex items-center justify-center gap-1.5 text-[13px] text-warm-gray">
-        <Lock className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" /> <PaidThrough state={how} /> · secured by expressPay
+        <Lock className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" /> {moolre ? "MoMo prompt" : <PaidThrough state={how} />} · secured by {moolre ? "Moolre" : "expressPay"}
       </p>
     </form>
   );

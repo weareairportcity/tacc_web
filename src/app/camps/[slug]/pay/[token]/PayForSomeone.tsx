@@ -8,10 +8,12 @@ import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import { Lock } from "lucide-react";
 import { cedisToPesewas, feeFor, formatCedis, pesewasToCedisInput } from "@/lib/camp/money";
 import { ErrorText, Field, inputClass, primaryButtonClass } from "@/components/camp/ui";
-import { payViaLinkAction } from "../../actions";
+import { payViaLinkAction, payViaLinkOtpAction } from "../../actions";
+import { useMomoFlow } from "@/components/camp/MomoSheet";
 
-export function PayForSomeone({ slug, token, balance, fees }: { slug: string; token: string; balance: number; fees: Fees }) {
+export function PayForSomeone({ slug, token, balance, fees, moolre = false }: { slug: string; token: string; balance: number; fees: Fees; moolre?: boolean }) {
   const how = useHowToPay(fees);
+  const momo = useMomoFlow();
   const feeBps = how.rate;
   const [amount, setAmount] = useState(pesewasToCedisInput(balance));
   const [name, setName] = useState("");
@@ -31,13 +33,23 @@ export function PayForSomeone({ slug, token, balance, fees }: { slug: string; to
         e.preventDefault();
         start(async () => {
           setError("");
+          if (moolre) {
+            const m = await momo.run({
+              summary: valid ? formatCedis(pesewas!) : undefined,
+              start: (payer) => payViaLinkAction(slug, token, amount, name, "momo", payer),
+              code: (payer, reference, code) => payViaLinkOtpAction(slug, token, reference, code, payer),
+            });
+            if (!m.ok) return m.error ? setError(m.error) : undefined;
+            return leaveTo(m.data);
+          }
           const r = await payViaLinkAction(slug, token, amount, name, how.method);
           if (!r.ok) return setError(r.error);
-          await leaveTo(r.data);
+          await leaveTo(r.data.url);
         });
       }}
     >
-      <HowToPayPicker state={how} disabled={pending} />
+      {momo.sheet}
+      {!moolre && <HowToPayPicker state={how} disabled={pending} />}
       <Field label="How much?" hint={valid ? `+ ${formatCedis(fee)} fee` : `Up to ${formatCedis(balance)}`}>
         <span className="relative flex">
           <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-warm-gray">GHS</span>
@@ -49,11 +61,11 @@ export function PayForSomeone({ slug, token, balance, fees }: { slug: string; to
       </Field>
       <ErrorText>{error}</ErrorText>
       <button type="submit" disabled={pending || !valid} aria-busy={pending} className={`${primaryButtonClass} h-[52px] w-full`}>
-        <Busy pending={pending} text="Opening expressPay…">{valid ? `Pay ${formatCedis(pesewas! + fee)}` : "Enter an amount"}</Busy>
+        <Busy pending={pending} text={moolre ? "Starting payment…" : "Opening expressPay…"}>{valid ? `Pay ${formatCedis(pesewas! + fee)}` : "Enter an amount"}</Busy>
       </button>
       <p className="flex items-center justify-center gap-1.5 text-center text-[13px] text-warm-gray">
         <Lock className="h-3.5 w-3.5 flex-none" strokeWidth={1.6} aria-hidden="true" />
-        <PaidThrough state={how} />
+        {moolre ? "A MoMo prompt goes to the phone you choose" : <PaidThrough state={how} />}
       </p>
     </form>
   );

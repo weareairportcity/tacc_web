@@ -21,6 +21,7 @@ export default async function PayLinkPage({ params }: { params: Promise<{ slug: 
   if (!camp || !reg || reg.camp_id !== camp.id) notFound();
   const first = reg.full_name.split(" ")[0];
   const balance = reg.price_pesewas - reg.paid_pesewas;
+  const provider = await getPaymentProvider();
 
   return (
     <div className="flex flex-col gap-3">
@@ -54,7 +55,7 @@ export default async function PayLinkPage({ params }: { params: Promise<{ slug: 
                 <dd>{formatCedis(balance)}</dd>
               </div>
             </dl>
-            {(await getPaymentProvider()) === "off" ? <PaymentsPaused /> : <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={camp} />}
+            {provider === "off" ? <PaymentsPaused /> : <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={camp} moolre={provider === "moolre"} />}
           </>
         )}
       </div>

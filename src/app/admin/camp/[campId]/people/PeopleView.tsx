@@ -17,7 +17,8 @@ import { cn } from "@/lib/utils";
 import { messageCost, type Delivery } from "@/lib/camp/message-cost";
 import { HowPick } from "@/components/camp/HowPick";
 import { coordinatorText, firstName, MAX_COORDINATOR_MESSAGE, smsParts } from "@/lib/camp/sms";
-import { deleteViewAction, leaderRemindAction, messagePeopleAction, openPaymentsForAction, payForPeopleAction, saveViewAction } from "../../actions";
+import { deleteViewAction, leaderRemindAction, messagePeopleAction, openPaymentsForAction, saveViewAction } from "../../actions";
+import { useBulkPay } from "@/components/camp/useBulkPay";
 import type { OpenPayment } from "@/lib/camp/payments";
 import { Blockers } from "../OpenPayments";
 import { PersonPanel } from "./PersonPanel";
@@ -838,6 +839,7 @@ function PaySheet({ open, onClose, campId, people }: { open: boolean; onClose: (
   const [error, setError] = useState("");
   const [blockers, setBlockers] = useState<{ me: string; payments: OpenPayment[] } | null>(null);
   const [pending, start] = useOneAtATime();
+  const bulk = useBulkPay(campId);
   const total = people.reduce((n, r) => n + outstandingOf(r), 0);
   return (
     <Sheet
@@ -854,7 +856,7 @@ function PaySheet({ open, onClose, campId, people }: { open: boolean; onClose: (
             start(async () => {
               setError("");
               setBlockers(null);
-              const r = await payForPeopleAction(campId, people.map((p) => p.id), note);
+              const r = await bulk.pay(people.map((p) => p.id), note);
               if (!r.ok) {
                 setError(r.error);
                 const open = await openPaymentsForAction(campId, people.map((p) => p.id));
@@ -866,10 +868,11 @@ function PaySheet({ open, onClose, campId, people }: { open: boolean; onClose: (
           }
           className={`${primaryButtonClass} h-[52px] w-full`}
         >
-          <Busy pending={pending} text="Opening expressPay…">{`Pay ${formatCedis(total)} + fee`}</Busy>
+          <Busy pending={pending} text="Starting payment…">{`Pay ${formatCedis(total)} + fee`}</Busy>
         </button>
       }
     >
+      {bulk.sheet}
       <ul className="flex flex-col text-[15px] tabular-nums">
         {people.map((p) => (
           <li key={p.id} className="flex min-h-11 items-center justify-between gap-3 border-t border-stone-border first:border-t-0">

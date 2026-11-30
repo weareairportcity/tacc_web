@@ -46,8 +46,8 @@ export function Processing({ slug, reference, camp, daysToCamp }: { slug: string
       <h1 className={`${titleClass} text-[26px]`}>Checking your payment</h1>
       <p className="max-w-xs text-[15px] leading-relaxed text-warm-gray">
         {waitedTooLong
-          ? "Still processing. Mobile money can take a while. You can close this page: your balance updates by itself once expressPay confirms."
-          : "Waiting for expressPay to confirm. If you paid by MoMo, approve the prompt on your phone."}
+          ? "Still processing. Mobile money can take a while. You can close this page: your balance updates by itself once the payment is confirmed."
+          : "Waiting for the payment to be confirmed. If you paid by MoMo, approve the prompt on your phone."}
       </p>
       <Link href={`/camps/${slug}/me`} className={`${secondaryButtonClass} h-12 px-6`}>
         Back to your registration

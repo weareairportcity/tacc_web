@@ -1,4 +1,5 @@
 import * as ep from "./expresspay";
+import * as mo from "./moolre";
 import { bulkPaymentReceived, paymentFailed, paymentProblem, paymentReceived } from "./notify";
 import { logCampSms, sendSms, smsParts } from "./sms";
 import { HttpError, UUID, json, nowIso, readJson, timingSafeEqual, type AppEnv } from "./util";
@@ -26,7 +27,13 @@ import { HttpError, UUID, json, nowIso, readJson, timingSafeEqual, type AppEnv }
  */
 
 const ACTOR = "expresspay";
-const PROVIDER = "expresspay";
+type Provider = "expresspay" | "moolre";
+const isProvider = (p: string): p is Provider => p === "expresspay" || p === "moolre";
+/** A MoMo prompt nobody approved is given up on after this long (a late approval is still credited). */
+const MOOLRE_PROMPT_MS = 5 * 60 * 1000;
+
+/** Asks the provider a payment was made with. */
+const ask = (env: AppEnv, provider: Provider, token: string) => (provider === "moolre" ? mo.status(env, token) : ep.query(env, token));
 const MIN_PESEWAS = 100;
 /** A checkout nobody finished is given up on after this long. */
 const ABANDON_AFTER_MS = 60 * 60 * 1000;
@@ -235,12 +242,12 @@ async function settle(env: AppEnv, p: Payment, giveUp = false): Promise<Payment[
     const now = await env.APP_DB.prepare("SELECT status FROM camp_payments WHERE id = ?").bind(p.id).first<{ status: Payment["status"] }>();
     return now?.status ?? p.status;
   }
-  if (p.provider !== PROVIDER) {
+  if (!isProvider(p.provider)) {
     if (p.status === "pending") await retirePaystack(env, "camp_payments", p.id);
     return p.status === "pending" ? "failed" : p.status;
   }
   const old = Date.now() - Date.parse(p.created_at) > ABANDON_AFTER_MS;
-  const a = p.provider_token ? await ep.query(env, p.provider_token) : null;
+  const a = p.provider_token ? await ask(env, p.provider, p.provider_token) : null;
 
   if (!a) {
     // No token (the checkout never started) or expressPay didn't answer.
@@ -271,10 +278,17 @@ async function settle(env: AppEnv, p: Payment, giveUp = false): Promise<Payment[
       }
       await touch(env, p);
       return p.status;
-    default:
-      // Waiting: MoMo still to be approved on the phone. Never given up on here.
+    default: {
+      // Waiting: MoMo still to be approved on the phone. expressPay's are never given up on here;
+      // a Moolre prompt is, after a few minutes (a late approval is still credited above).
+      const stale = p.provider === "moolre" && p.status === "pending" && Date.now() - Date.parse(p.created_at) > MOOLRE_PROMPT_MS;
+      if (stale) {
+        await markFailed(env, p, a.raw);
+        return "failed";
+      }
       await touch(env, p);
       return p.status;
+    }
   }
 }
 
@@ -307,14 +321,14 @@ async function settleBulk(env: AppEnv, bulk: Bulk, giveUp = false): Promise<Bulk
     for (const p of shares) await markFailed(env, p, raw);
     await setBulk(env, bulk, "failed", raw);
   };
-  if (bulk.provider !== PROVIDER) {
+  if (!isProvider(bulk.provider)) {
     if (bulk.status !== "pending") return bulk.status;
     for (const p of shares) await retirePaystack(env, "camp_payments", p.id);
     await retirePaystack(env, "camp_bulk_payments", bulk.id);
     return "failed";
   }
   const old = Date.now() - Date.parse(bulk.created_at) > ABANDON_AFTER_MS;
-  const a = bulk.provider_token ? await ep.query(env, bulk.provider_token) : null;
+  const a = bulk.provider_token ? await ask(env, bulk.provider, bulk.provider_token) : null;
 
   if (!a) {
     if (bulk.status === "pending" && !bulk.provider_token && (giveUp || old)) {
@@ -353,6 +367,10 @@ async function settleBulk(env: AppEnv, bulk: Bulk, giveUp = false): Promise<Bulk
       await env.APP_DB.prepare("UPDATE camp_bulk_payments SET checked_at = ? WHERE id = ?").bind(nowIso(), bulk.id).run();
       return bulk.status;
     default:
+      if (bulk.provider === "moolre" && bulk.status === "pending" && Date.now() - Date.parse(bulk.created_at) > MOOLRE_PROMPT_MS) {
+        await failShares(a.raw);
+        return "failed";
+      }
       await env.APP_DB.prepare("UPDATE camp_bulk_payments SET checked_at = ? WHERE id = ?").bind(nowIso(), bulk.id).run();
       return bulk.status;
   }
@@ -436,12 +454,106 @@ export async function paymentProvider(env: AppEnv): Promise<"off" | "moolre" | "
   return row?.provider === "moolre" || row?.provider === "expresspay" ? row.provider : "off";
 }
 
-async function assertPaymentsOn(env: AppEnv) {
-  if ((await paymentProvider(env)) === "off") throw new HttpError(503, MAINTENANCE_MESSAGE);
+async function assertPaymentsOn(env: AppEnv): Promise<Provider> {
+  const provider = await paymentProvider(env);
+  if (provider === "off") throw new HttpError(503, MAINTENANCE_MESSAGE);
+  return provider;
+}
+
+/** Whether the chosen provider has its keys. */
+const providerReady = (env: AppEnv, provider: Provider) => (provider === "moolre" ? mo.configured(env) : ep.configured(env));
+
+/** The MoMo number and network a Moolre payment is sent to. */
+function readPayer(body: { payer_phone?: unknown; channel?: unknown }) {
+  const phone = mo.localPhone(body.payer_phone);
+  const channel = typeof body.channel === "string" ? (body.channel.toUpperCase() as mo.Channel) : null;
+  if (!phone) throw new HttpError(400, "Enter the mobile money number to pay from, like 0241234567.");
+  if (!channel || !mo.CHANNELS.includes(channel)) throw new HttpError(400, "Choose the mobile money network.");
+  return { phone, channel };
+}
+
+/** Where the payer lands after the prompt is sent: the page that waits for the answer. */
+const landing = (callbackUrl: string, reference: string) => `${callbackUrl}${callbackUrl.includes("?") ? "&" : "?"}reference=${encodeURIComponent(reference)}`;
+
+/** Sends the MoMo prompt for a payment row already written. Asks for the SMS code first if Moolre wants one. */
+async function startMoolre(
+  env: AppEnv,
+  row: { table: "camp_payments" | "camp_bulk_payments"; id: string; reference: string; charged: number },
+  payer: { phone: string; channel: mo.Channel },
+  callbackUrl: string,
+  failShares?: string,
+) {
+  await env.APP_DB.prepare(`UPDATE ${row.table} SET provider_token = ? WHERE id = ?`).bind(row.reference, row.id).run();
+  const sent = await mo.collect(env, { externalRef: row.reference, phone: payer.phone, channel: payer.channel, amountPesewas: row.charged });
+  if (sent.state === "error") {
+    console.error("Moolre refused", row.reference, sent.message);
+    const now = nowIso();
+    await env.APP_DB.batch([
+      env.APP_DB.prepare(`UPDATE ${row.table} SET status = 'failed', flag = 'init_failed', checked_at = ?, raw_json = ? WHERE id = ?`).bind(now, JSON.stringify({ message: sent.message }), row.id),
+      ...(failShares ? [env.APP_DB.prepare("UPDATE camp_payments SET status = 'failed', flag = 'init_failed', checked_at = ? WHERE bulk_id = ?").bind(now, failShares)] : []),
+    ]);
+    throw new HttpError(502, "We couldn't send the payment prompt. Check the number and network, then try again.");
+  }
+  return { needs_otp: sent.state === "otp", authorization_url: landing(callbackUrl, row.reference) };
+}
+
+/**
+ * The SMS code Moolre asked for (TP14), sent again with the same reference. A wrong
+ * code leaves the payment waiting so the payer can type it again.
+ */
+export async function payOtp(request: Request, env: AppEnv) {
+  const provider = await assertPaymentsOn(env);
+  const body = await readJson<{ reference?: unknown; registration_id?: unknown; camp_id?: unknown; otp?: unknown; payer_phone?: unknown; channel?: unknown; callback_url?: unknown }>(request);
+  if (provider !== "moolre") throw new HttpError(400, "That payment doesn't use a code.");
+  const ref = typeof body.reference === "string" ? body.reference : "";
+  const otp = typeof body.otp === "string" ? body.otp.trim() : "";
+  const callbackUrl = typeof body.callback_url === "string" && /^https?:\/\//.test(body.callback_url) ? body.callback_url : null;
+  if (!ref || !callbackUrl || !/^[0-9A-Za-z]{3,12}$/.test(otp)) throw new HttpError(400, "Enter the code we texted you.");
+  const payer = readPayer(body);
+  const bulk = await bulkByReference(env, ref);
+  let charged: number;
+  if (bulk) {
+    if (bulk.camp_id !== body.camp_id || bulk.status !== "pending" || bulk.provider !== "moolre") throw new HttpError(404, "payment not found");
+    charged = bulk.charged_pesewas;
+  } else {
+    const p = await paymentByReference(env, ref);
+    if (!p || p.registration_id !== body.registration_id || p.bulk_id || p.status !== "pending" || p.provider !== "moolre") throw new HttpError(404, "payment not found");
+    charged = p.charged_pesewas;
+  }
+  const sent = await mo.collect(env, { externalRef: ref, phone: payer.phone, channel: payer.channel, amountPesewas: charged, otp });
+  if (sent.state === "error") throw new HttpError(400, "That code didn't work. Check the text we sent and try again.");
+  if (sent.state === "otp") throw new HttpError(400, "That code didn't work. Check the text we sent and try again.");
+  return json({ reference: ref, authorization_url: landing(callbackUrl, ref) });
+}
+
+/**
+ * Moolre's callback. Its body is never believed: the reference in it only
+ * makes us ask Moolre's status endpoint again, which is what credits a payment.
+ * Always answers 200.
+ */
+export async function moolreNotice(request: Request, env: AppEnv) {
+  let ref = "";
+  try {
+    const body = JSON.parse((await request.text()).slice(0, 16 * 1024)) as { data?: { externalref?: unknown } };
+    ref = String(body?.data?.externalref ?? "");
+  } catch {
+    // Not a body we can read.
+  }
+  if (/^CAMP-[0-9A-Z-]{6,40}$/.test(ref)) {
+    const p = await paymentByReference(env, ref);
+    if (p && !p.bulk_id && p.provider === "moolre") await settle(env, p);
+    else if (!p) {
+      const bulk = await bulkByReference(env, ref);
+      if (bulk && bulk.provider === "moolre") await settleBulk(env, bulk);
+    }
+    // A share of a bulk payment (CAMP-B…-1) settles through its bulk.
+    else if (p?.bulk_id && p.provider === "moolre") await settle(env, p);
+  }
+  return json({ ok: true });
 }
 
 export async function payInit(request: Request, env: AppEnv) {
-  await assertPaymentsOn(env);
+  const provider = await assertPaymentsOn(env);
   const body = await readJson<{
     registration_id?: unknown;
     amount_pesewas?: unknown;
@@ -449,6 +561,9 @@ export async function payInit(request: Request, env: AppEnv) {
     // Someone else paying through a pay link: their name.
     payer_name?: unknown;
     method?: unknown;
+    // Moolre: the MoMo number and network the prompt goes to.
+    payer_phone?: unknown;
+    channel?: unknown;
   }>(request);
   const payerName = typeof body.payer_name === "string" ? body.payer_name.trim().slice(0, 80) : "";
   const registrationId = typeof body.registration_id === "string" && UUID.test(body.registration_id) ? body.registration_id : null;
@@ -458,8 +573,10 @@ export async function payInit(request: Request, env: AppEnv) {
   if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < MIN_PESEWAS) {
     throw new HttpError(400, "The smallest payment is GHS 1.00.");
   }
-  if (!ep.configured(env)) throw new HttpError(503, "payments are not set up");
-  const method: PayMethod = body.method === "momo" ? "momo" : "card";
+  if (!providerReady(env, provider)) throw new HttpError(503, "payments are not set up");
+  // Moolre only does mobile money.
+  const method: PayMethod = provider === "moolre" || body.method === "momo" ? "momo" : "card";
+  const moolrePayer = provider === "moolre" ? readPayer(body) : null;
 
   const reg = await env.APP_DB.prepare(
     `SELECT r.id, r.email, r.full_name, r.phone, r.price_pesewas, r.status, c.fee_bps, c.momo_fee_bps, c.status AS camp_status, c.name AS camp_name
@@ -520,7 +637,7 @@ export async function payInit(request: Request, env: AppEnv) {
      WHERE NOT EXISTS (SELECT 1 FROM camp_payments WHERE registration_id = ? AND status = 'pending')
        AND ? <= (SELECT price_pesewas - paid_pesewas FROM camp_registrations WHERE id = ?)`,
   )
-    .bind(id, registrationId, ref, amount, fee, amount + fee, payerName, PROVIDER, method, registrationId, amount, registrationId)
+    .bind(id, registrationId, ref, amount, fee, amount + fee, payerName, provider, method, registrationId, amount, registrationId)
     .run();
   if (inserted.meta.changes !== 1) {
     const now = await env.APP_DB.prepare("SELECT price_pesewas - paid_pesewas AS balance FROM camp_registrations WHERE id = ?")
@@ -531,6 +648,10 @@ export async function payInit(request: Request, env: AppEnv) {
     throw new HttpError(409, "Your last payment is still processing. Wait for it to finish, then try again.");
   }
 
+  if (moolrePayer) {
+    const started = await startMoolre(env, { table: "camp_payments", id, reference: ref, charged: amount + fee }, moolrePayer, callbackUrl);
+    return json({ reference: ref, authorization_url: started.authorization_url, needs_otp: started.needs_otp, amount_pesewas: amount, fee_pesewas: fee, charged_pesewas: amount + fee });
+  }
   const url = await open(env, { table: "camp_payments", id, reference: ref, charged: amount + fee }, callbackUrl, customerFor(reg, payerName), undefined, madeEmail("r", reg.id));
   return json({ reference: ref, authorization_url: url, amount_pesewas: amount, fee_pesewas: fee, charged_pesewas: amount + fee } satisfies Started);
 }
@@ -596,11 +717,11 @@ export async function providerCheck(request: Request, env: AppEnv) {
   const refs = Array.isArray(references) ? [...new Set(references.filter((r): r is string => typeof r === "string" && /^CAMP-[0-9A-Z-]{6,40}$/.test(r)))] : [];
   if (refs.length === 0 || refs.length > 40) throw new HttpError(400, "send 1 to 40 references");
   const { results: rows } = await env.APP_DB.prepare(
-    `SELECT reference, provider_token FROM camp_payments WHERE reference IN (SELECT value FROM json_each(?1)) AND bulk_id IS NULL
-     UNION ALL SELECT reference, provider_token FROM camp_bulk_payments WHERE reference IN (SELECT value FROM json_each(?1))`,
+    `SELECT reference, provider_token, provider FROM camp_payments WHERE reference IN (SELECT value FROM json_each(?1)) AND bulk_id IS NULL
+     UNION ALL SELECT reference, provider_token, provider FROM camp_bulk_payments WHERE reference IN (SELECT value FROM json_each(?1))`,
   )
     .bind(JSON.stringify(refs))
-    .all<{ reference: string; provider_token: string | null }>();
+    .all<{ reference: string; provider_token: string | null; provider: string }>();
 
   type Seen = { reference: string; outcome: ep.Answer["outcome"] | "no_token" | "no_answer"; amount_pesewas: number | null; currency: string | null; text: string };
   const found: Seen[] = [];
@@ -609,11 +730,11 @@ export async function providerCheck(request: Request, env: AppEnv) {
   await Promise.all(
     Array.from({ length: 6 }, async () => {
       for (let row = queue.shift(); row; row = queue.shift()) {
-        if (!row.provider_token) {
+        if (!row.provider_token || !isProvider(row.provider)) {
           found.push({ reference: row.reference, outcome: "no_token", amount_pesewas: null, currency: null, text: "" });
           continue;
         }
-        const a = await ep.query(env, row.provider_token);
+        const a = await ask(env, row.provider, row.provider_token);
         found.push(
           a
             ? { reference: row.reference, outcome: a.outcome, amount_pesewas: a.amountPesewas, currency: a.currency, text: a.text }
@@ -670,13 +791,15 @@ export async function expressPayNotice(request: Request, env: AppEnv) {
  * that everyone is in this camp. Each share is exactly that person's balance.
  */
 export async function bulkInit(request: Request, env: AppEnv) {
-  await assertPaymentsOn(env);
+  const provider = await assertPaymentsOn(env);
   const body = await readJson<{
     camp_id?: unknown;
     registration_ids?: unknown;
     paid_by?: unknown;
     note?: unknown;
     callback_url?: unknown;
+    payer_phone?: unknown;
+    channel?: unknown;
   }>(request);
   const campId = typeof body.camp_id === "string" && UUID.test(body.camp_id) ? body.camp_id : null;
   const ids = Array.isArray(body.registration_ids) ? [...new Set(body.registration_ids.filter((x): x is string => typeof x === "string" && UUID.test(x)))] : [];
@@ -687,7 +810,8 @@ export async function bulkInit(request: Request, env: AppEnv) {
   if (ids.length === 0) throw new HttpError(400, "Choose at least one person.");
   if (ids.length > 100) throw new HttpError(400, "Pay for up to 100 people at a time.");
 
-  if (!ep.configured(env)) throw new HttpError(503, "payments are not set up");
+  if (!providerReady(env, provider)) throw new HttpError(503, "payments are not set up");
+  const moolrePayer = provider === "moolre" ? readPayer(body) : null;
   const camp = await env.APP_DB.prepare("SELECT fee_bps, momo_fee_bps, status, name FROM camps WHERE id = ?")
     .bind(campId)
     .first<{ fee_bps: number; momo_fee_bps: number; status: string; name: string }>();
@@ -728,14 +852,14 @@ export async function bulkInit(request: Request, env: AppEnv) {
     env.APP_DB.prepare(
       `INSERT INTO camp_bulk_payments (id, camp_id, reference, paid_by, note, amount_pesewas, fee_pesewas, charged_pesewas, provider)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(bulkId, campId, ref, paidBy, note, amount, fee, amount + fee, PROVIDER),
+    ).bind(bulkId, campId, ref, paidBy, note, amount, fee, amount + fee, provider),
     ...owing.map((r, i) =>
       env.APP_DB.prepare(
         `INSERT INTO camp_payments (id, registration_id, reference, amount_pesewas, fee_pesewas, charged_pesewas, bulk_id, payer_name, provider)
          SELECT ?, ?, ?, ?, 0, ?, ?, ?, ?
          WHERE NOT EXISTS (SELECT 1 FROM camp_payments WHERE registration_id = ? AND status = 'pending')
            AND ? = (SELECT price_pesewas - paid_pesewas FROM camp_registrations WHERE id = ? AND status <> 'cancelled')`,
-      ).bind(crypto.randomUUID(), r.id, `${ref}-${i + 1}`, r.balance, r.balance, bulkId, note || paidBy, PROVIDER, r.id, r.balance, r.id),
+      ).bind(crypto.randomUUID(), r.id, `${ref}-${i + 1}`, r.balance, r.balance, bulkId, note || paidBy, provider, r.id, r.balance, r.id),
     ),
   ]);
   if (results.slice(1).some((r) => r.meta.changes !== 1)) {
@@ -746,6 +870,10 @@ export async function bulkInit(request: Request, env: AppEnv) {
     throw new HttpError(409, "Someone's balance changed just now. Refresh and try again.");
   }
 
+  if (moolrePayer) {
+    const started = await startMoolre(env, { table: "camp_bulk_payments", id: bulkId, reference: ref, charged: amount + fee }, moolrePayer, callbackUrl, bulkId);
+    return json({ reference: ref, authorization_url: started.authorization_url, needs_otp: started.needs_otp, people: owing.length, amount_pesewas: amount, fee_pesewas: fee, charged_pesewas: amount + fee });
+  }
   const url = await open(
     env,
     { table: "camp_bulk_payments", id: bulkId, reference: ref, charged: amount + fee },

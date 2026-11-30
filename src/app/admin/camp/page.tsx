@@ -10,6 +10,8 @@ import { CAMP_STATUS_ICONS, formatDate, headlineClass, secondaryButtonClass } fr
 import { leaderName } from "@/lib/camp/leaders";
 import { NoAccess, pageStaff } from "./access";
 import { NewCamp } from "./NewCamp";
+import { PaymentSwitch } from "./PaymentSwitch";
+import { getPaymentProvider } from "@/lib/camp/payment-switch";
 import { teamGate } from "./TeamGate";
 
 /** What a coordinator reads about a camp's state, in words. */
@@ -66,6 +68,7 @@ export default async function CampAdminHome() {
         </div>
 
         {!leader && !pastor && <NewCamp />}
+        {staff.role !== "leader" && staff.role !== "pastor" && staff.role !== "medical" && <PaymentSwitch current={await getPaymentProvider()} />}
 
         {camps.length === 0 ? (
           <p className="rounded-[10px] border border-dashed border-stone-muted bg-white p-8 text-center text-sm text-warm-gray">

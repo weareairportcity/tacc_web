@@ -48,7 +48,9 @@ import { cancelRegistration, getRegistration, listPayments } from "@/lib/camp/re
 import { listRefunds } from "@/lib/camp/adjustments";
 import { arrivalCounts, arrivalPage, findArrivals, getArrival, markScan, personCard, scanRoster, syncScans, undoScan, type ArrivalTab, type ScanMode, type SyncedScan } from "@/lib/camp/checkin";
 import { getGroupFor } from "@/lib/camp/groups";
-import { cancelPayment, checkBulkPayment, listOpenPaymentsByReference, listOpenPaymentsFor, startBulkPayment } from "@/lib/camp/payments";
+import { cancelPayment, checkBulkPayment, listOpenPaymentsByReference, listOpenPaymentsFor, sendPaymentCode, startBulkPayment } from "@/lib/camp/payments";
+import { getPaymentProvider } from "@/lib/camp/payment-switch";
+import { MOMO_NEEDED, type Payer, type Started } from "@/lib/camp/momo";
 import { checkChunk, paymentsToCheck } from "@/lib/camp/reconciliation";
 import { getPrivateDetails, updateProfile } from "@/lib/camp/profile";
 import { approveRefund, approveRoomChange, declineRequest, listMyRequests } from "@/lib/camp/requests";
@@ -131,6 +133,21 @@ export async function saveCampAction(id: string | null, input: CampInput) {
       return existing;
     }
     return createCamp(staff.email, input);
+  });
+}
+
+/** Which provider takes camp payments, or off for maintenance. Everyone sees the change at once. */
+export async function setPaymentProviderAction(provider: string) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    if (provider !== "off" && provider !== "moolre" && provider !== "expresspay") throw new CampError("Unknown payment option.");
+    const before = await getPaymentProvider();
+    await batch("app", [
+      { sql: "UPDATE camp_payment_switch SET provider = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_by = ? WHERE id = 1", params: [provider, staff.email] },
+      auditStatement({ actor: staff.email, campId: null, action: "payment.provider_set", entity: "payment_switch", entityId: "1", before: { provider: before }, after: { provider } }),
+    ]);
+    revalidatePath("/admin/camp");
+    return provider;
   });
 }
 
@@ -563,10 +580,12 @@ export async function payLinkAction(campId: string, registrationId: string) {
  * One expressPay checkout for several people's balances. Returns where to
  * send the payer. Leaders pay for their own people only.
  */
-export async function payForPeopleAction(campId: string, registrationIds: string[], note: string) {
+export async function payForPeopleAction(campId: string, registrationIds: string[], note: string, payer?: Payer) {
   return run(async () => {
     const staff = await requireCampRole("coordinator", "leader", "pastor");
-    await once(staff.email, "payForPeopleAction", [campId, registrationIds, note]);
+    // Moolre sends a MoMo prompt, so it needs a number first. The pay sheet asks, then calls again.
+    if (!payer && (await getPaymentProvider()) === "moolre") throw new CampError(MOMO_NEEDED);
+    await once(staff.email, "payForPeopleAction", [campId, registrationIds, note, payer ?? null]);
     const camp = await getCamp(String(campId));
     if (!camp) throw new CampError("Unknown camp.");
     const ids = Array.isArray(registrationIds) ? registrationIds.map(String).slice(0, 100) : [];
@@ -578,12 +597,25 @@ export async function payForPeopleAction(campId: string, registrationIds: string
       paidBy: staff.email,
       note: String(note ?? ""),
       callbackUrl: `${await campOrigin()}${leader ? "/leaders" : "/admin/camp"}/${camp.id}/money/paid`,
+      payer,
     });
     await batch("app", [
       auditStatement({ actor: staff.email, campId: camp.id, action: "payment.bulk_start", entity: "bulk_payment", entityId: checkout.reference, after: { people: ids.length, amount: checkout.amount_pesewas } }),
     ]);
-    if (!checkout.authorization_url) throw new CampError("expressPay couldn't start the payment. Please try again.");
-    return checkout.authorization_url;
+    if (!checkout.authorization_url) throw new CampError("We couldn't start the payment. Please try again.");
+    return { url: checkout.authorization_url, needsOtp: Boolean(checkout.needs_otp), reference: checkout.reference } satisfies Started;
+  });
+}
+
+/** The SMS code Moolre asked for before sending a coordinator's MoMo prompt. */
+export async function payForPeopleOtpAction(campId: string, reference: string, otp: string, payer: Payer) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator", "leader", "pastor");
+    const camp = await getCamp(String(campId));
+    if (!camp) throw new CampError("Unknown camp.");
+    const leader = staff.role === "leader";
+    const back = `${await campOrigin()}${leader ? "/leaders" : "/admin/camp"}/${camp.id}/money/paid`;
+    return (await sendPaymentCode({ reference: String(reference), otp: String(otp), payer, callbackUrl: back, campId: camp.id })).authorization_url;
   });
 }
 

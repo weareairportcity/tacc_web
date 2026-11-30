@@ -7,7 +7,7 @@ import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import { ErrorText, RegistrationStatus, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { formatCedis } from "@/lib/camp/money";
 import { cn } from "@/lib/utils";
-import { payForPeopleAction } from "../../actions";
+import { useBulkPay } from "@/components/camp/useBulkPay";
 
 export type PayRow = { id: string; full_name: string; fellowship: string; status: string; price: number; paid: number };
 
@@ -23,6 +23,7 @@ export function PastorPay({ campId, rows }: { campId: string; rows: PayRow[] }) 
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const [pending, start] = useOneAtATime();
+  const bulk = useBulkPay(campId);
 
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -42,6 +43,7 @@ export function PastorPay({ campId, rows }: { campId: string; rows: PayRow[] }) 
 
   return (
     <div className="flex flex-col gap-4 pb-28">
+      {bulk.sheet}
       <label className="relative flex">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-warm-gray" strokeWidth={1.6} aria-hidden="true" />
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or fellowship" aria-label="Search people" className={`${inputClass} pl-10`} />
@@ -133,14 +135,14 @@ export function PastorPay({ campId, rows }: { campId: string; rows: PayRow[] }) 
               onClick={() =>
                 start(async () => {
                   setError("");
-                  const r = await payForPeopleAction(campId, chosen.map((p) => p.id), "");
+                  const r = await bulk.pay(chosen.map((p) => p.id), "");
                   if (!r.ok) return setError(r.error);
                   await leaveTo(r.data);
                 })
               }
               className={`${primaryButtonClass} h-[52px] w-full`}
             >
-              {pending ? "Opening expressPay…" : `Pay ${cedis(total)} for ${chosen.length} ${chosen.length === 1 ? "person" : "people"}`}
+              {pending ? "Starting payment…" : `Pay ${cedis(total)} for ${chosen.length} ${chosen.length === 1 ? "person" : "people"}`}
             </button>
             <button type="button" onClick={() => setPicked(new Set())} className="h-8 text-[13px] text-warm-gray">
               Clear

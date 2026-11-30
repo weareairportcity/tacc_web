@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { TEST_EXPRESSPAY_KEY, TEST_EXPRESSPAY_MERCHANT, TEST_PROVIDER_PORT, TEST_WORKER_URL } from "./constants";
+import { TEST_EXPRESSPAY_KEY, TEST_EXPRESSPAY_MERCHANT, TEST_MOOLRE_ACCOUNT, TEST_MOOLRE_PUBKEY, TEST_MOOLRE_USER, TEST_PROVIDER_PORT, TEST_WORKER_URL } from "./constants";
 
 /**
  * A stand-in for expressPay's Merchant API that the local Worker calls
@@ -27,6 +27,18 @@ type Order = {
 };
 
 export const orders = new Map<string, Order>();
+
+/** The fake Moolre's payments, by our reference (externalref). */
+export type MoolrePayment = { reference: string; amount: string; phone: string; channel: string; txstatus: 0 | 1 | 2; otpOk: boolean; calls: number };
+export const moolrePayments = new Map<string, MoolrePayment>();
+/** Phones Moolre asks to verify by SMS code first (TP14). The right code is MOOLRE_CODE. */
+export const moolreNeedsOtp = new Set<string>();
+export const MOOLRE_CODE = "123456";
+export const setMoolre = (reference: string, patch: Partial<MoolrePayment>) => {
+  const p = moolrePayments.get(reference);
+  if (!p) throw new Error(`fake Moolre has no ${reference}`);
+  moolrePayments.set(reference, { ...p, ...patch });
+};
 /** Texts the Worker sent through the fake mNotify. */
 export const smsSent: { recipient: string[]; message: string }[] = [];
 /** Telegram Bot API calls the Worker made: method and JSON body. */
@@ -107,6 +119,36 @@ export function startFakeExpressPay(): Promise<Server> {
         const method = req.url.split("/").pop() ?? "";
         telegramCalls.push({ method, body: body ? JSON.parse(body) : {} });
         return send(200, { ok: true, result: method === "getMe" ? { username: "commune_test_bot" } : method === "sendMessage" ? { message_id: telegramCalls.length } : true });
+      }
+      if (req.method === "POST" && req.url?.startsWith("/moolre/")) {
+        const path = req.url.slice("/moolre".length);
+        if (req.headers["x-api-user"] !== TEST_MOOLRE_USER || req.headers["x-api-pubkey"] !== TEST_MOOLRE_PUBKEY) return send(200, { status: 0, code: "AIN01", message: "Invalid credentials" });
+        const b = JSON.parse(body || "{}");
+        if (b.accountnumber !== TEST_MOOLRE_ACCOUNT) return send(200, { status: 0, code: "AIN02", message: "Unknown account" });
+        if (path === "/open/transact/payment") {
+          const ref = String(b.externalref ?? "");
+          const known = moolrePayments.get(ref);
+          if (!known) {
+            if (!["MTN", "TELECEL", "AT"].includes(b.channel) || !/^0\d{9}$/.test(b.payer) || !/^\d+\.\d{2}$/.test(b.amount)) return send(400, { status: "0", code: "TP01", message: "Invalid request" });
+            moolrePayments.set(ref, { reference: ref, amount: b.amount, phone: b.payer, channel: b.channel, txstatus: 0, otpOk: !moolreNeedsOtp.has(b.payer), calls: 0 });
+          } else if (!b.otpcode) {
+            return send(400, { status: "0", code: "TP13", message: "Duplicate externalref" });
+          }
+          const p = moolrePayments.get(ref)!;
+          p.calls++;
+          if (!p.otpOk) {
+            if (!b.otpcode) return send(200, { status: 1, code: "TP14", message: "Complete the verification sent by SMS", data: "all" });
+            if (b.otpcode !== MOOLRE_CODE) return send(200, { status: 0, code: "TP15", message: "Wrong code" });
+            p.otpOk = true;
+          }
+          return send(200, { status: 1, code: "TR099", message: "Prompt sent", data: crypto.randomUUID() });
+        }
+        if (path === "/open/transact/status") {
+          const p = moolrePayments.get(String(b.id ?? ""));
+          if (!p || !p.otpOk) return send(200, { status: 0, code: "TP05", message: "Transaction not found" });
+          return send(200, { status: 1, code: "SS01", message: "Transaction Successful", data: { txstatus: p.txstatus, amount: p.amount, externalref: p.reference, transactionid: `MO${p.reference.slice(-8)}`, ts: new Date().toISOString() } });
+        }
+        return send(404, {});
       }
       if (req.method !== "POST" || !req.url?.startsWith("/expresspay/")) return send(404, {});
       const f = new URLSearchParams(body);
