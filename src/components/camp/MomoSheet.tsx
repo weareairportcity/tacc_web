@@ -29,13 +29,20 @@ export function useMomoFlow(defaultPhone = "") {
   const run = useCallback(
     (flow: MomoFlow) =>
       new Promise<Result<string>>((resolve) =>
-        setOpen({
-          ...flow,
-          done: (r) => {
-            setOpen(null);
-            resolve(r);
-          },
-        }),
+        // Pay buttons call this from inside a transition, and React holds a transition's updates
+        // until it ends. The transition waits for this sheet, so opening it there never showed it
+        // ("Starting payment…" forever). A timer takes the update out of the transition.
+        setTimeout(
+          () =>
+            setOpen({
+              ...flow,
+              done: (r) => {
+                setOpen(null);
+                resolve(r);
+              },
+            }),
+          0,
+        ),
       ),
     [],
   );
