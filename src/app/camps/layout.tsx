@@ -6,6 +6,7 @@ import { AppKindMarker } from "@/components/camp/notifications/AppKindMarker";
 import { Collector } from "@/components/camp/Collector";
 import { CookieNotice } from "@/components/camp/CookieNotice";
 import { Seen } from "@/components/camp/Seen";
+import { launchImages } from "@/lib/camp/launch-devices";
 import "@/components/camp/commune.css";
 
 export const metadata: Metadata = {
@@ -19,7 +20,7 @@ export const metadata: Metadata = {
     ],
     apple: "/commune/apple-touch-icon.png",
   },
-  appleWebApp: { capable: true, title: "Commune", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Commune", statusBarStyle: "default", startupImage: launchImages },
 };
 
 // Fits the phone exactly and doesn't pinch-zoom, like an app ("Bigger text" in the header is the way to enlarge).
