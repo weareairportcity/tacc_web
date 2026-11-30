@@ -4,7 +4,7 @@ import { leaveTo } from "@/components/camp/leave";
 import { useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import { Lock } from "lucide-react";
-import { cedisToPesewas, feeFor, formatCedis, pesewasToCedisInput } from "@/lib/camp/money";
+import { cedisToPesewas, feeFor, moolreFeeFor, formatCedis, pesewasToCedisInput } from "@/lib/camp/money";
 import { Busy } from "@/components/camp/brand";
 import { HowToPayPicker, PaidThrough, useHowToPay, type Fees } from "@/components/camp/HowToPay";
 import { ErrorText, Field, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
@@ -33,8 +33,9 @@ export function PayForm({ slug, balance, fees, dueOn, moolre = false, phone = ""
     // shown as no total until it parses
   }
   const valid = pesewas !== null && pesewas >= 100 && pesewas <= balance;
-  const fee = valid ? feeFor(pesewas!, feeBps) : 0;
-  const allFee = feeFor(balance, feeBps);
+  const feeOf = (p: number) => (moolre ? moolreFeeFor(p) : feeFor(p, feeBps));
+  const fee = valid ? feeOf(pesewas!) : 0;
+  const allFee = feeOf(balance);
 
   // Quick picks for part: half, or all of it after all.
   const half = Math.round(balance / 2 / 100) * 100;

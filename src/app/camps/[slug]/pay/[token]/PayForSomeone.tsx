@@ -6,7 +6,7 @@ import { HowToPayPicker, PaidThrough, useHowToPay, type Fees } from "@/component
 import { useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import { Lock } from "lucide-react";
-import { cedisToPesewas, feeFor, formatCedis, pesewasToCedisInput } from "@/lib/camp/money";
+import { cedisToPesewas, feeFor, moolreFeeFor, formatCedis, pesewasToCedisInput } from "@/lib/camp/money";
 import { ErrorText, Field, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { payViaLinkAction, payViaLinkOtpAction } from "../../actions";
 import { useMomoFlow } from "@/components/camp/MomoSheet";
@@ -24,7 +24,7 @@ export function PayForSomeone({ slug, token, balance, fees, moolre = false }: { 
     pesewas = cedisToPesewas(amount);
   } catch {}
   const valid = pesewas !== null && pesewas >= 100 && pesewas <= balance;
-  const fee = valid ? feeFor(pesewas!, feeBps) : 0;
+  const fee = valid ? (moolre ? moolreFeeFor(pesewas!) : feeFor(pesewas!, feeBps)) : 0;
 
   return (
     <form

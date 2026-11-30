@@ -1,5 +1,6 @@
 import * as ep from "./expresspay";
 import * as mo from "./moolre";
+import { moolreFeeFor } from "./moolre-fee";
 import { bulkPaymentReceived, paymentFailed, paymentProblem, paymentReceived } from "./notify";
 import { logCampSms, sendSms, smsParts } from "./sms";
 import { HttpError, UUID, json, nowIso, readJson, timingSafeEqual, type AppEnv } from "./util";
@@ -104,8 +105,6 @@ export function rateFor(method: PayMethod, camp: { fee_bps: number; momo_fee_bps
 
 export type PayMethod = "card" | "momo";
 
-/** Moolre's fee passed on to the payer (src/lib/camp/money.ts has the reasoning). */
-export const MOOLRE_FEE_BPS = 200;
 
 const reference = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
@@ -618,7 +617,7 @@ export async function payInit(request: Request, env: AppEnv) {
   if (reg.status === "cancelled") throw new HttpError(409, "This registration has been cancelled.");
   if (reg.camp_status === "archived") throw new HttpError(409, "This camp is no longer taking payments.");
 
-  const fee = feeFor(amount, provider === "moolre" ? MOOLRE_FEE_BPS : rateFor(method, reg));
+  const fee = provider === "moolre" ? moolreFeeFor(amount) : feeFor(amount, rateFor(method, reg));
 
   // An earlier checkout still open: settle it first, so two can't overpay.
   const { results: open0 } = await env.APP_DB.prepare(
@@ -864,7 +863,7 @@ export async function bulkInit(request: Request, env: AppEnv) {
 
   const amount = owing.reduce((sum, r) => sum + r.balance, 0);
   // Coordinators aren't asked how they'll pay, so the higher rate applies.
-  const fee = feeFor(amount, provider === "moolre" ? MOOLRE_FEE_BPS : Math.max(camp.fee_bps, camp.momo_fee_bps));
+  const fee = provider === "moolre" ? moolreFeeFor(amount) : feeFor(amount, Math.max(camp.fee_bps, camp.momo_fee_bps));
   const bulkId = crypto.randomUUID();
   const ref = bulkReference();
   const results = await env.APP_DB.batch([

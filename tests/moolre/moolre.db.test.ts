@@ -2,6 +2,7 @@ import type { Server } from "node:http";
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { query } from "@/lib/cf";
+import { moolreFeeFor } from "@/lib/camp/money";
 import { checkPayment, sendPaymentCode, startPayment } from "@/lib/camp/payments";
 import { getRegistration } from "@/lib/camp/registrations";
 import { TEST_WORKER_URL } from "../setup/constants";
@@ -36,8 +37,9 @@ describe("Moolre", () => {
     const { id } = await registered();
     const checkout = await startPayment(id, 20000, CALLBACK, "momo", payer);
     expect(checkout.needs_otp).toBe(false);
-    // Moolre's 2% is on top, so the church receives the full instalment.
-    expect(checkout.fee_pesewas).toBe(409);
+    // Moolre's fee is on top, so the church receives the full instalment.
+    expect(checkout.fee_pesewas).toBe(moolreFeeFor(20000));
+    expect(checkout.fee_pesewas).toBe(410);
     expect(checkout.authorization_url).toBe(`${CALLBACK}?reference=${checkout.reference}`);
     expect(moolrePayments.get(checkout.reference)).toMatchObject({ phone: "0241234567", channel: "MTN" });
     expect(moolrePayments.get(checkout.reference)!.amount).toBe(`${Math.floor(checkout.charged_pesewas / 100)}.${String(checkout.charged_pesewas % 100).padStart(2, "0")}`);

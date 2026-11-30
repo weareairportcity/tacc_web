@@ -7,7 +7,6 @@ import { readToken } from "@/lib/camp/tokens";
 import { CampBackLink, CampBanner } from "@/components/camp/photos";
 import { formatDate, headlineClass } from "@/components/camp/ui";
 import { PayForSomeone } from "./PayForSomeone";
-import { MOOLRE_FEES } from "@/lib/camp/money";
 import { PaymentsPaused } from "@/components/camp/PaymentsPaused";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
 
@@ -56,7 +55,7 @@ export default async function PayLinkPage({ params }: { params: Promise<{ slug: 
                 <dd>{formatCedis(balance)}</dd>
               </div>
             </dl>
-            {provider === "off" ? <PaymentsPaused /> : <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={provider === "moolre" ? MOOLRE_FEES : camp} moolre={provider === "moolre"} />}
+            {provider === "off" ? <PaymentsPaused /> : <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={camp} moolre={provider === "moolre"} />}
           </>
         )}
       </div>
