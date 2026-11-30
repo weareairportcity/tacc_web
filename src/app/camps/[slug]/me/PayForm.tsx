@@ -71,7 +71,7 @@ export function PayForm({ slug, balance, fees, dueOn, moolre = false, phone = ""
           <Busy pending={pending} text={busyText}>Pay all {formatCedis(balance)}</Busy>
         </button>
         <p className="text-center text-[13px] text-warm-gray tabular-nums">
-          {allFee > 0 ? `Plus ${formatCedis(allFee)} fee: ${formatCedis(balance + allFee)} in total. ` : ""}
+          {allFee > 0 ? `${moolre ? "Moolre adds about" : "Plus"} ${formatCedis(allFee)} fee: ${moolre ? "about " : ""}${formatCedis(balance + allFee)} in total. ` : ""}
           {moolre ? "A MoMo prompt goes to your phone" : <PaidThrough state={how} />}.
         </p>
         <ErrorText>{error}</ErrorText>
