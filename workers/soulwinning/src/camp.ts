@@ -522,7 +522,9 @@ export async function payOtp(request: Request, env: AppEnv) {
     if (!p || p.registration_id !== body.registration_id || p.bulk_id || p.status !== "pending" || p.provider !== "moolre") throw new HttpError(404, "payment not found");
     charged = p.charged_pesewas;
   }
-  const sent = await mo.collect(env, { externalRef: ref, phone: payer.phone, channel: payer.channel, amountPesewas: charged, otp });
+  let sent = await mo.collect(env, { externalRef: ref, phone: payer.phone, channel: payer.channel, amountPesewas: charged, otp });
+  // Right code: the number is verified, and sending the payment again (no code) is what sends the prompt.
+  if (sent.state === "verified") sent = await mo.collect(env, { externalRef: ref, phone: payer.phone, channel: payer.channel, amountPesewas: charged });
   if (sent.state === "error") throw new HttpError(400, "That code didn't work. Check the text we sent and try again.");
   if (sent.state === "otp") throw new HttpError(400, "That code didn't work. Check the text we sent and try again.");
   return json({ reference: ref, authorization_url: landing(callbackUrl, ref) });

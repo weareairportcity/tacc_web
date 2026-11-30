@@ -54,7 +54,7 @@ async function call(env: AppEnv, path: string, body: Record<string, unknown>) {
 /** Codes Moolre documents as "not known yet": never treated as a failure. */
 const UNKNOWN = new Set(["PY01", "PY02", "TR01", "TR02", "TP11", "TP18", "APY10", "APY16", "ASL06", "IS30", "SYS500"]);
 
-export type Collect = { state: "sent" } | { state: "otp"; message: string } | { state: "error"; message: string };
+export type Collect = { state: "sent" } | { state: "otp"; message: string } | { state: "verified" } | { state: "error"; message: string };
 
 /**
  * Sends the MoMo prompt. `otp` is the SMS code, when Moolre asked for one (TP14)
@@ -80,6 +80,8 @@ export async function collect(
   const code = String(data.code ?? "");
   const message = typeof data.message === "string" ? data.message : "";
   if (status === 1 && code === "TP14") return { state: "otp", message };
+  // The code was right and the number is verified, but no prompt has gone out yet: the same request is sent again.
+  if (status === 1 && code === "TP17") return { state: "verified" };
   if (status === 1) return { state: "sent" };
   // The same reference sent twice: the first prompt is already out.
   if (code === "TP13") return { state: "sent" };

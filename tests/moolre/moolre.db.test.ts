@@ -60,6 +60,8 @@ describe("Moolre", () => {
     await expect(sendPaymentCode({ reference: checkout.reference, otp: "000000", payer: other, callbackUrl: CALLBACK, registrationId: id })).rejects.toThrow(/code didn't work/);
     const sent = await sendPaymentCode({ reference: checkout.reference, otp: MOOLRE_CODE, payer: other, callbackUrl: CALLBACK, registrationId: id });
     expect(sent.authorization_url).toBe(`${CALLBACK}?reference=${checkout.reference}`);
+    // The prompt went out only after the code, in a second request.
+    expect(moolrePayments.get(checkout.reference)?.prompted).toBe(true);
   });
 
   it("flags a payment whose amount isn't what was asked, and credits nothing", async () => {

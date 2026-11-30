@@ -29,7 +29,7 @@ type Order = {
 export const orders = new Map<string, Order>();
 
 /** The fake Moolre's payments, by our reference (externalref). */
-export type MoolrePayment = { reference: string; amount: string; phone: string; channel: string; txstatus: 0 | 1 | 2; otpOk: boolean; calls: number };
+export type MoolrePayment = { reference: string; amount: string; phone: string; channel: string; txstatus: 0 | 1 | 2; otpOk: boolean; calls: number; prompted?: boolean };
 export const moolrePayments = new Map<string, MoolrePayment>();
 /** Phones Moolre asks to verify by SMS code first (TP14). The right code is MOOLRE_CODE. */
 export const moolreNeedsOtp = new Set<string>();
@@ -131,8 +131,9 @@ export function startFakeExpressPay(): Promise<Server> {
           if (!known) {
             if (!["MTN", "TELECEL", "AT"].includes(b.channel) || !/^0\d{9}$/.test(b.payer) || !/^\d+\.\d{2}$/.test(b.amount)) return send(400, { status: "0", code: "TP01", message: "Invalid request" });
             moolrePayments.set(ref, { reference: ref, amount: b.amount, phone: b.payer, channel: b.channel, txstatus: 0, otpOk: !moolreNeedsOtp.has(b.payer), calls: 0 });
-          } else if (!b.otpcode) {
-            return send(400, { status: "0", code: "TP13", message: "Duplicate externalref" });
+          } else if (!b.otpcode && (known.prompted || !known.otpOk)) {
+            // Re-sending after the number was verified is how the prompt goes out; otherwise it's a repeat.
+            if (known.prompted) return send(400, { status: "0", code: "TP13", message: "Duplicate externalref" });
           }
           const p = moolrePayments.get(ref)!;
           p.calls++;
@@ -140,7 +141,10 @@ export function startFakeExpressPay(): Promise<Server> {
             if (!b.otpcode) return send(200, { status: 1, code: "TP14", message: "Complete the verification sent by SMS", data: "all" });
             if (b.otpcode !== MOOLRE_CODE) return send(200, { status: 0, code: "TP15", message: "Wrong code" });
             p.otpOk = true;
+            // Right code: verified only. The prompt goes out on the next request without a code (as the live API does).
+            return send(200, { status: 1, code: "TP17", message: "Phone no. Verification Successful." });
           }
+          p.prompted = true;
           return send(200, { status: 1, code: "TR099", message: "Prompt sent", data: crypto.randomUUID() });
         }
         if (path === "/open/transact/status") {
