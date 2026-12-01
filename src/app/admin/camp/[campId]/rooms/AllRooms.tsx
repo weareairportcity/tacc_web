@@ -268,6 +268,122 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
                 <BedBar capacity={editing.capacity} taken={editing.occupied} arrived={editing.occupants.filter((o) => o.checked_in).length} />
               </div>
             )}
+            {editing && editing.occupants.length > 0 && (
+              <section className="flex flex-col">
+                <h3 className="mb-1 text-[13px] font-semibold">In this room</h3>
+                {editing.occupants.map((o) => (
+                  <div key={o.registration_id} className="flex min-h-12 items-center gap-3 border-t border-stone-border text-sm">
+                    {/* The same person panel as People and Requests. */}
+                    <PersonLink id={o.registration_id} className="flex flex-1 items-center gap-1.5 underline-offset-[3px] hover:underline">
+                      <Arrived on={!!o.checked_in} />
+                      {o.full_name}
+                    </PersonLink>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() =>
+                        start(async () => {
+                          const r = await unassignAction(o.registration_id);
+                          if (!r.ok) return toast(r.error, { tone: "error" });
+                          toast(`${o.full_name.split(" ")[0]} taken out of ${editing.label}`, {
+                            action: {
+                              label: "Undo",
+                              run: () =>
+                                start(async () => {
+                                  const u = await assignPersonAction(editing.id, o.registration_id);
+                                  toast(u.ok ? "Undone" : u.error, { tone: u.ok ? "ok" : "error" });
+                                }),
+                            },
+                          });
+                        })
+                      }
+                      className="cm-press h-9 rounded-full border border-stone-border bg-white px-3.5 text-[13px] font-medium"
+                    >
+                      Take out
+                    </button>
+                  </div>
+                ))}
+              </section>
+            )}
+            {editing ? (
+              <details className="group rounded-[12px] border border-stone-border">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                  <span className="flex min-w-0 flex-col">
+                    Room details
+                    <span className="truncate text-[13px] font-normal text-warm-gray">
+                      {draft.label || editing.label} · {who(draft.gender)} · {draft.floor ? floorName(draft.floor) : "Floor not set"} · {bedsWord(draft.capacity)}
+                    </span>
+                  </span>
+                  <ChevronDown className="h-4 w-4 flex-none text-warm-gray transition-transform duration-200 group-open:rotate-180" strokeWidth={1.7} aria-hidden="true" />
+                </summary>
+                <div className="flex flex-col gap-5 border-t border-stone-border px-4 py-4">
+            <Field label="Name or number">
+                    <input autoFocus={!draft.id} className={inputClass} value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} placeholder="A03" />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Room type">
+                      <select
+                        className={inputClass}
+                        value={draft.room_type_id}
+                        onChange={(e) => setDraft({ ...draft, room_type_id: e.target.value, block_id: null, capacity: draft.id ? draft.capacity : roomTypes.find((t) => t.id === e.target.value)?.capacity ?? draft.capacity })}
+                      >
+                        {roomTypes.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="For">
+                      <select className={inputClass} value={draft.gender} onChange={(e) => setDraft({ ...draft, gender: e.target.value as Gender })}>
+                        <option value="female">Women</option>
+                        <option value="male">Men</option>
+                      </select>
+                    </Field>
+                  </div>
+                  {blocks.some((b) => b.room_type_id === draft.room_type_id) && (
+                    <Field label="Block">
+                      <select className={inputClass} value={draft.block_id ?? ""} onChange={(e) => setDraft({ ...draft, block_id: e.target.value || null })}>
+                        <option value="">No block</option>
+                        {blocks
+                          .filter((b) => b.room_type_id === draft.room_type_id)
+                          .map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                      </select>
+                    </Field>
+                  )}
+                  <Field label="Floor" hint="1 is the ground floor, which is men only.">
+                    <select className={inputClass} value={draft.floor ?? ""} onChange={(e) => setDraft({ ...draft, floor: e.target.value ? Number(e.target.value) : null })}>
+                      <option value="">Not set</option>
+                      {[1, 2, 3, 4, 5, 6].map((n) => (
+                        <option key={n} value={n}>
+                          {floorName(n)}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-sm font-medium" id="beds-label">
+                      Beds
+                    </span>
+                    <span className="flex flex-wrap items-center gap-3">
+                      <Stepper
+                        labelledBy="beds-label"
+                        value={draft.capacity}
+                        min={Math.max(1, editing?.occupied ?? 1)}
+                        max={100}
+                        onChange={(capacity) => setDraft({ ...draft, capacity })}
+                      />
+                      {editing && editing.occupied > 0 && <span className="text-[13px] text-warm-gray">Can&apos;t go below the {editing.occupied} already in it.</span>}
+                    </span>
+                  </div>
+                </div>
+              </details>
+            ) : (
+              <>
             <Field label="Name or number">
               <input autoFocus={!draft.id} className={inputClass} value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} placeholder="A03" />
             </Field>
@@ -324,49 +440,13 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
                 <Stepper
                   labelledBy="beds-label"
                   value={draft.capacity}
-                  min={Math.max(1, editing?.occupied ?? 1)}
+                  min={1}
                   max={100}
                   onChange={(capacity) => setDraft({ ...draft, capacity })}
                 />
-                {editing && editing.occupied > 0 && <span className="text-[13px] text-warm-gray">Can&apos;t go below the {editing.occupied} already in it.</span>}
               </span>
             </div>
-            {editing && editing.occupants.length > 0 && (
-              <section className="flex flex-col">
-                <h3 className="mb-1 text-[13px] font-semibold">In this room</h3>
-                {editing.occupants.map((o) => (
-                  <div key={o.registration_id} className="flex min-h-12 items-center gap-3 border-t border-stone-border text-sm">
-                    {/* The same person panel as People and Requests. */}
-                    <PersonLink id={o.registration_id} className="flex flex-1 items-center gap-1.5 underline-offset-[3px] hover:underline">
-                      <Arrived on={!!o.checked_in} />
-                      {o.full_name}
-                    </PersonLink>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() =>
-                        start(async () => {
-                          const r = await unassignAction(o.registration_id);
-                          if (!r.ok) return toast(r.error, { tone: "error" });
-                          toast(`${o.full_name.split(" ")[0]} taken out of ${editing.label}`, {
-                            action: {
-                              label: "Undo",
-                              run: () =>
-                                start(async () => {
-                                  const u = await assignPersonAction(editing.id, o.registration_id);
-                                  toast(u.ok ? "Undone" : u.error, { tone: u.ok ? "ok" : "error" });
-                                }),
-                            },
-                          });
-                        })
-                      }
-                      className="cm-press h-9 rounded-full border border-stone-border bg-white px-3.5 text-[13px] font-medium"
-                    >
-                      Take out
-                    </button>
-                  </div>
-                ))}
-              </section>
+              </>
             )}
             <ErrorText>{error}</ErrorText>
             {editing &&
