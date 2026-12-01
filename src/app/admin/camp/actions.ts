@@ -32,8 +32,11 @@ import {
   deleteRoom,
   deleteRoomType,
   getRoomType,
+  createRoomBlock,
+  deleteRoomBlock,
   importRooms,
   listRooms,
+  renameRoomBlock,
   listRoomTypes,
   setPlacesLeft,
   updateRoom,
@@ -253,6 +256,24 @@ export async function deleteRoomTypeAction(id: string) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
     await deleteRoomType(staff.email, id);
+    return null;
+  });
+}
+
+export async function saveRoomBlockAction(roomTypeId: string, id: string | null, name: string) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    await once(staff.email, "saveRoomBlockAction", [roomTypeId, id, name]);
+    if (nullable(id)) await renameRoomBlock(staff.email, id!, name);
+    else await createRoomBlock(staff.email, roomTypeId, name);
+    return null;
+  });
+}
+
+export async function deleteRoomBlockAction(id: string) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    await deleteRoomBlock(staff.email, id);
     return null;
   });
 }

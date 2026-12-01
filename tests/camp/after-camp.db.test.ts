@@ -7,7 +7,7 @@ import { leaderActor } from "@/lib/camp/leaders";
 import { idsInScope, listHistory } from "@/lib/camp/reports";
 import { makeToken } from "@/lib/camp/tokens";
 import type { Camp } from "@/lib/camp/types";
-import { ACTOR, openCamp, paidUp } from "./helpers";
+import { ACTOR, openCamp, paidUp, checkInOpens } from "./helpers";
 
 // Scans sent late from a phone with no signal, leaders paying only for their
 // own people, and after camp: thank-you texts and anonymous feedback.
@@ -25,6 +25,7 @@ describe("scans kept on a phone with no signal", () => {
 
   it("go up oldest first, each on its own, and turned-down ones say why", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const ama = await paidUp(camp, roomTypeId, { full_name: "Ama Qadash", fellowship: "Qadash" });
     const kofi = await paidUp(camp, roomTypeId, { full_name: "Kofi Qadash", fellowship: "Qadash" });
     const esi = await paidUp(camp, roomTypeId, { full_name: "Esi Chosen", fellowship: "Chosen" });
@@ -49,6 +50,7 @@ describe("scans kept on a phone with no signal", () => {
 
   it("the phone's list is the leader's own people, with no phones or health notes", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     await paidUp(camp, roomTypeId, { full_name: "Ama Qadash", fellowship: "Qadash" });
     await paidUp(camp, roomTypeId, { full_name: "Esi Chosen", fellowship: "Chosen" });
     const list = await scanRoster(camp.id, qadash);
@@ -61,6 +63,7 @@ describe("scans kept on a phone with no signal", () => {
 describe("leaders paying", () => {
   it("can only name their own people", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const ama = await paidUp(camp, roomTypeId, { fellowship: "Qadash" });
     const esi = await paidUp(camp, roomTypeId, { fellowship: "Chosen" });
     const other = await openCamp();
@@ -73,6 +76,7 @@ describe("leaders paying", () => {
 /** A camp that ended yesterday, with people who arrived and one who didn't. */
 async function endedCamp() {
   const { camp: open, roomTypeId } = await openCamp();
+  await checkInOpens(open.id);
   const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
   const came = await paidUp(open, roomTypeId, { full_name: "Ama Mensah" });
   const alsoCame = await paidUp(open, roomTypeId, { full_name: "Kofi Boateng" });
@@ -111,6 +115,7 @@ describe("after camp", () => {
 
   it("not before the last day of camp", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const ama = await paidUp(camp, roomTypeId);
     await markScan(ACTOR, camp.id, ama.id, "checkin");
     await expect(sendThanks(ACTOR, camp, "https://commune.test", async () => true)).rejects.toThrow("last day");
@@ -147,6 +152,7 @@ describe("after camp", () => {
 describe("T-shirts and payment", () => {
   it("only for people who've paid in full, unless Settings turns it off", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const { register } = await import("@/lib/camp/registrations");
     const { attendee } = await import("./helpers");
     const { setShirtPaidOnly } = await import("@/lib/camp/camps");

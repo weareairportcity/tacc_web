@@ -7,7 +7,7 @@ import { getFellowshipBreakdown, idsInScope, listPeopleForLeader, scopeFor } fro
 import { inScope, scopeSql } from "@/lib/camp/scope";
 import { CampError } from "@/lib/camp/types";
 import { FELLOWSHIPS, GROUPS, fellowshipsInGroup, groupForFellowship } from "@/lib/fellowships";
-import { ACTOR, openCamp, paidUp } from "./helpers";
+import { ACTOR, openCamp, paidUp, checkInOpens } from "./helpers";
 
 // Group Leaders (PFCC → group → fellowship): the group comes from the
 // fellowship name, each Group Leader has their own named code, and they see
@@ -62,6 +62,7 @@ describe("Group Leader codes", () => {
 
   it("sees, pays for and scans everyone in the group's fellowships, nobody else", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const ha = await paidUp(camp, roomTypeId, { full_name: "Ama Achiever", fellowship: "Higher Achievers" });
     const rabah = await paidUp(camp, roomTypeId, { full_name: "Esi Rabah", fellowship: "Rabah" });
     const chosen = await paidUp(camp, roomTypeId, { full_name: "Kofi Chosen", fellowship: "Chosen" });
@@ -83,6 +84,7 @@ describe("Group Leader codes", () => {
 describe("Notifications page (inbox)", () => {
   it("keeps every app notification for the coordinators, the person's leaders (group too) and the attendee, phone or not", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const ama = await paidUp(camp, roomTypeId, { full_name: "Ama Inbox", fellowship: "Enthroned" });
     const coordinator = `inbox-${Date.now()}@test.local`;
     await query("app", "INSERT INTO camp_staff (email, role) VALUES (?, 'coordinator')", [coordinator]);
@@ -153,6 +155,7 @@ describe("full names", () => {
     const { register } = await import("@/lib/camp/registrations");
     const { attendee } = await import("./helpers");
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     await expect(register(camp, attendee(roomTypeId, { full_name: "Ama" }))).rejects.toThrow("first name and surname");
   });
 });

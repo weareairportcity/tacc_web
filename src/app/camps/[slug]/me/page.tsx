@@ -91,7 +91,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
       Registration <span className="text-cyan-edge">cancelled</span>
     </>
   ) : fullyPaid ? (
-    room && roomShown ? <RoomHeadline room={room.label} days={days} /> : countdown
+    room && roomShown ? <RoomHeadline room={room.label} block={room.block_name} days={days} /> : countdown
   ) : share >= 0.5 ? (
     <>
       You&apos;re <span className="text-cyan-edge">halfway</span> there

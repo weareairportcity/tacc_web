@@ -298,9 +298,9 @@ export async function getPoolBoard(campId: string, roomTypeId: string, gender: G
   const [rooms, occupants, groupRows, people] = await Promise.all([
     query<RoomWithOccupants>(
       "app",
-      `SELECT x.id, x.camp_id, x.room_type_id, t.name AS room_type_name, x.label, x.gender, x.capacity,
+      `SELECT x.id, x.camp_id, x.room_type_id, t.name AS room_type_name, x.block_id, b.name AS block_name, x.label, x.gender, x.capacity,
          (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id) AS occupied
-       FROM camp_rooms x JOIN camp_room_types t ON t.id = x.room_type_id
+       FROM camp_rooms x JOIN camp_room_types t ON t.id = x.room_type_id LEFT JOIN camp_room_blocks b ON b.id = x.block_id
        WHERE x.camp_id = ? AND x.room_type_id = ? AND x.gender = ? ORDER BY x.label`,
       args,
     ),
@@ -371,12 +371,13 @@ export async function getPoolBoard(campId: string, roomTypeId: string, gender: G
 
 /** The attendee's own room and the first names of the people sharing it. */
 export async function getMyRoom(registrationId: string): Promise<MyRoom | null> {
-  const rows = await query<{ label: string; room_type_name: string; full_name: string | null }>(
+  const rows = await query<{ label: string; room_type_name: string; block_name: string | null; full_name: string | null }>(
     "app",
-    `SELECT x.label, t.name AS room_type_name, other.full_name
+    `SELECT x.label, t.name AS room_type_name, bl.name AS block_name, other.full_name
      FROM camp_room_assignments a
      JOIN camp_rooms x ON x.id = a.room_id
      JOIN camp_room_types t ON t.id = x.room_type_id
+     LEFT JOIN camp_room_blocks bl ON bl.id = x.block_id
      LEFT JOIN camp_room_assignments b ON b.room_id = a.room_id AND b.registration_id <> a.registration_id
      LEFT JOIN camp_registrations other ON other.id = b.registration_id
      WHERE a.registration_id = ? ORDER BY b.assigned_at`,
@@ -386,6 +387,7 @@ export async function getMyRoom(registrationId: string): Promise<MyRoom | null> 
   return {
     label: rows[0].label,
     room_type_name: rows[0].room_type_name,
+    block_name: rows[0].block_name,
     roommates: rows.filter((r) => r.full_name).map((r) => r.full_name!.split(" ")[0]),
   };
 }
@@ -397,9 +399,9 @@ export async function listRoomsWithOccupants(campId: string): Promise<RoomWithOc
   const [rooms, occupants] = await Promise.all([
     query<RoomWithOccupants>(
       "app",
-      `SELECT x.id, x.camp_id, x.room_type_id, t.name AS room_type_name, x.label, x.gender, x.capacity,
+      `SELECT x.id, x.camp_id, x.room_type_id, t.name AS room_type_name, x.block_id, b.name AS block_name, x.label, x.gender, x.capacity,
          (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id) AS occupied
-       FROM camp_rooms x JOIN camp_room_types t ON t.id = x.room_type_id
+       FROM camp_rooms x JOIN camp_room_types t ON t.id = x.room_type_id LEFT JOIN camp_room_blocks b ON b.id = x.block_id
        WHERE x.camp_id = ? ORDER BY x.label COLLATE NOCASE`,
       [campId],
     ),

@@ -5,15 +5,22 @@ import { markScan } from "@/lib/camp/checkin";
 import { createGroup, getGroupFor, joinByCode } from "@/lib/camp/groups";
 import { listKeyBearers } from "@/lib/camp/key-bearers";
 import { register } from "@/lib/camp/registrations";
-import { ACTOR, attendee, openCamp, paidUp } from "./helpers";
+import { createRooms } from "@/lib/camp/rooms";
+import { ACTOR, attendee, openCamp, paidUp, checkInOpens } from "./helpers";
 
-// Checking in gives a bed; rooms opened at check-in fill up to the room type's beds, then another opens.
+// Checking in gives a bed from the venue rooms, in room-number order.
+
+const venueRooms = async (campId: string, roomTypeId: string, gender: "male" | "female", labels: string[]) =>
+  createRooms(ACTOR, campId, labels.map((label) => ({ room_type_id: roomTypeId, label, gender, capacity: 4 })));
 
 describe("checking in", () => {
-  it("opens a room, fills it to the room type's beds, then opens the next, by gender", async () => {
+  it("fills each room in number order before the next, men from the lowest number, women from the highest", async () => {
     const { camp, roomTypeId } = await openCamp(); // Hostel: 4 beds a room
+    await checkInOpens(camp.id);
+    await venueRooms(camp.id, roomTypeId, "male", ["N3-100", "N3-92", "N3-93"]);
+    await venueRooms(camp.id, roomTypeId, "female", ["D1-448", "D1-449", "D1-450"]);
     const men = [];
-    for (let i = 1; i <= 5; i++) men.push(await paidUp(camp, roomTypeId, { full_name: `Man Number${i} Test`, gender: "male" }));
+    for (let i = 1; i <= 9; i++) men.push(await paidUp(camp, roomTypeId, { full_name: `Man Number${i} Test`, gender: "male" }));
     const woman = await paidUp(camp, roomTypeId, { full_name: "Woman Number Test", gender: "female" });
 
     const rooms: string[] = [];
@@ -24,18 +31,29 @@ describe("checking in", () => {
       rooms.push(r.room!.label!);
       expect(r.person.room_label).toBe(r.room!.label);
     }
-    expect(new Set(rooms.slice(0, 4)).size).toBe(1);
-    expect(rooms[4]).not.toBe(rooms[0]);
-    expect(rooms[0]).toMatch(/^M-/);
+    // Numbers compare as numbers (92, 93, 100), and a room fills before the next is touched.
+    expect(rooms).toEqual([...Array(4).fill("N3-92"), ...Array(4).fill("N3-93"), "N3-100"]);
     const w = await markScan(ACTOR, camp.id, woman.id, "checkin");
-    expect(w.room!.label).toMatch(/^W-/);
-    // Never more beds than the room type allows.
-    const counts = await query<{ n: number }>("app", "SELECT COUNT(*) AS n FROM camp_room_assignments a JOIN camp_rooms x ON x.id = a.room_id WHERE x.camp_id = ? GROUP BY x.id", [camp.id]);
-    expect(Math.max(...counts.map((c) => c.n))).toBeLessThanOrEqual(4);
+    expect(w.room!.label).toBe("D1-450");
+  });
+
+  it("opens no room of its own: when every room of their kind is full they are checked in with a warning", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
+    await venueRooms(camp.id, roomTypeId, "male", ["E2-551"]);
+    const people = [];
+    for (let i = 1; i <= 5; i++) people.push(await paidUp(camp, roomTypeId, { full_name: `Man Number${i} Test`, gender: "male" }));
+    for (const p of people.slice(0, 4)) await markScan(ACTOR, camp.id, p.id, "checkin");
+    const full = await markScan(ACTOR, camp.id, people[4].id, "checkin");
+    expect(full.room).toMatchObject({ label: null, placed: false });
+    expect(full.room?.warning).toMatch(/full/i);
+    const [{ n }] = await query<{ n: number }>("app", "SELECT COUNT(*) AS n FROM camp_rooms WHERE camp_id = ?", [camp.id]);
+    expect(n).toBe(1);
   });
 
   it("keeps the room someone already has (made, or joined by a friend's link) and doesn't tell them again", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const owner = await paidUp(camp, roomTypeId, { full_name: "Group Owner Test", gender: "male" });
     const friend = await paidUp(camp, roomTypeId, { full_name: "Group Friend Test", gender: "male" });
     await createGroup(owner);
@@ -49,6 +67,7 @@ describe("checking in", () => {
 
   it("refuses someone who hasn't paid in full", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const { id } = await register(camp, attendee(roomTypeId, { full_name: "Kojo Owing" }));
     await expect(markScan(ACTOR, camp.id, id, "checkin")).rejects.toThrow("is still outstanding");
     expect(await getMyRoom(id)).toBeNull();
@@ -58,10 +77,12 @@ describe("checking in", () => {
 describe("key bearers", () => {
   it("are whoever made the room, or the first person put in it", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const owner = await paidUp(camp, roomTypeId, { full_name: "Group Owner Test", gender: "male" });
     const friend = await paidUp(camp, roomTypeId, { full_name: "Group Friend Test", gender: "male" });
     await createGroup(owner);
     await joinByCode(friend, (await getGroupFor(owner.id))!.code);
+    await venueRooms(camp.id, roomTypeId, "female", ["D1-448"]);
     const first = await paidUp(camp, roomTypeId, { full_name: "First Arrival Test", gender: "female" });
     const second = await paidUp(camp, roomTypeId, { full_name: "Second Arrival Test", gender: "female" });
     await markScan(ACTOR, camp.id, first.id, "checkin");

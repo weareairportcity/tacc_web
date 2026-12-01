@@ -4,7 +4,7 @@ import { arrivalCounts, arrivalPage, checkIn, undoCheckIn } from "@/lib/camp/che
 import { allow } from "@/lib/camp/rate-limit";
 import { getDashboard, listPeople } from "@/lib/camp/reports";
 import { register } from "@/lib/camp/registrations";
-import { ACTOR, attendee, openCamp, paidUp, paidWithPayment } from "./helpers";
+import { ACTOR, attendee, openCamp, paidUp, paidWithPayment, checkInOpens } from "./helpers";
 
 // The changes that keep a 3,000-person camp inside Cloudflare's free daily limits
 // (migration 0018 and the Worker's /v1/admin/many) must not change what anyone sees.
@@ -31,6 +31,7 @@ describe("rate limits", () => {
 describe("stored totals", () => {
   it("keeps who's arrived as a running total, through check-in and undo", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const a = await paidUp(camp, roomTypeId);
     const b = await paidUp(camp, roomTypeId);
     // No row until the camp's first scan.

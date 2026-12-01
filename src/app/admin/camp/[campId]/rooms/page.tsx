@@ -4,7 +4,7 @@ import { getCampBoard, listRoomsWithOccupants } from "@/lib/camp/assignments";
 import { getCamp, ID } from "@/lib/camp/camps";
 import { listKeyBearers } from "@/lib/camp/key-bearers";
 import { listRoomSmsPending } from "@/lib/camp/room-sms";
-import { listRoomTypes } from "@/lib/camp/rooms";
+import { listRoomBlocks, listRoomTypes } from "@/lib/camp/rooms";
 import { headlineClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 import { NoAccess, pageStaff } from "../../access";
@@ -39,7 +39,7 @@ export default async function RoomsPage({
   const query = await searchParams;
   const tab: Tab = TABS.some(([t]) => t && t === query.tab) ? (query.tab as Tab) : "";
 
-  const [camp, roomTypes] = await Promise.all([getCamp(campId), listRoomTypes(campId)]);
+  const [camp, roomTypes, blocks] = await Promise.all([getCamp(campId), listRoomTypes(campId), listRoomBlocks(campId)]);
   if (!camp) notFound();
 
   const [lanes, smsPending] = tab
@@ -48,11 +48,11 @@ export default async function RoomsPage({
   const waiting = lanes.reduce((n, l) => n + l.waiting, 0);
 
   let body: React.ReactNode;
-  if (tab === "types") body = <RoomTypesTab campId={camp.id} roomTypes={roomTypes} />;
+  if (tab === "types") body = <RoomTypesTab campId={camp.id} roomTypes={roomTypes} blocks={blocks} />;
   else if (tab === "keys") {
     const k = await listKeyBearers(camp.id);
     body = <KeyBearers campId={camp.id} rows={k.rows} empty={k.empty} />;
-  } else if (tab === "all") body = <AllRooms campId={camp.id} rooms={await listRoomsWithOccupants(camp.id)} roomTypes={roomTypes} />;
+  } else if (tab === "all") body = <AllRooms campId={camp.id} rooms={await listRoomsWithOccupants(camp.id)} roomTypes={roomTypes} blocks={blocks} />;
   else
     body = (
       <AssignBoard

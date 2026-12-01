@@ -5,7 +5,7 @@ import { arrivalCounts, findArrivals, markScan, personCard, recentArrivals, undo
 import { leaderActor, leaderName, leaderScopes, newLeaderCode, turnOffLeaderCode } from "@/lib/camp/leaders";
 import { listHistory } from "@/lib/camp/reports";
 import { CampError } from "@/lib/camp/types";
-import { ACTOR, openCamp, paidUp, paidWithPayment } from "./helpers";
+import { ACTOR, openCamp, paidUp, paidWithPayment, checkInOpens } from "./helpers";
 
 // Leader codes (the Worker makes and checks them) and what a leader may do:
 // scan check-ins and T-shirts for their own fellowship or PFCC only, logged.
@@ -47,6 +47,7 @@ describe("leaders scanning", () => {
 
   it("check in and give T-shirts to their own people only, logged as the leader", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const mine = await paidUp(camp, roomTypeId, { full_name: "Ama Qadash", fellowship: "Qadash", shirt_size: "L" });
     const other = await paidUp(camp, roomTypeId, { full_name: "Esi Chosen", fellowship: "Chosen" });
     const actor = leaderActor("fellowship", "Qadash");
@@ -70,6 +71,7 @@ describe("leaders scanning", () => {
 
   it("never see health notes or roommates", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const mine = await paidWithPayment(camp, roomTypeId, { fellowship: "Qadash" });
     await query("app", "UPDATE camp_registrations SET health_notes = 'Asthma' WHERE id = ?", [mine.id]);
     const seen = (await markScan(leaderActor("fellowship", "Qadash"), camp.id, mine.id, "checkin", qadash)).person;
@@ -83,6 +85,7 @@ describe("leaders scanning", () => {
 describe("leaders messaging", () => {
   it("only sends in the app, and says so when notifications are off", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const mine = await paidUp(camp, roomTypeId, { full_name: "Ama Qadash", fellowship: "Qadash" });
     const card = await personCard(camp.id, mine.id, { kind: "fellowship", value: "Qadash" });
     expect(card.app).toBe("none");

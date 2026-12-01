@@ -53,10 +53,13 @@ describe("camp migrations", () => {
     const beforeComplaints = [...base, "camp_scheduled_sends"].sort();
     const beforeReads = [...beforeComplaints, "camp_complaints"].sort();
     const beforeSwitch = [...beforeReads, "camp_complaint_reads"].sort();
-    const expected = [...beforeSwitch, "camp_payment_switch"].sort();
+    const beforeBlocks = [...beforeSwitch, "camp_payment_switch"].sort();
+    const expected = [...beforeBlocks, "camp_room_blocks"].sort();
     await apply();
     expect(await tables()).toEqual(expected);
 
+    await down("0039_camp_room_blocks");
+    expect(await tables()).toEqual(beforeBlocks);
     await down("0038_camp_payment_switch");
     expect(await tables()).toEqual(beforeSwitch);
     await down("0037_camp_complaint_reads");

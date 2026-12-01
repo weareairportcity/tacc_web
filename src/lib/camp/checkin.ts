@@ -4,6 +4,7 @@ import { checkId } from "./camps";
 import { inScope as personInScope, scopeSql, type Scope } from "./scope";
 import { checkInRefusal, shirtRefusal } from "./shirts";
 import { roomOnCheckIn } from "./checkin-room";
+import { daysUntil } from "./registrations";
 import { APP_STATE_SQL, type AppState } from "./app-first";
 import { CampError, type RegistrationStatus } from "./types";
 
@@ -29,6 +30,7 @@ export type Arrival = {
   paid_pesewas: number;
   room_type_name: string;
   room_label: string | null;
+  room_block: string | null;
   roommates: string | null;
   health_notes: string;
   checked_in_at: string | null;
@@ -37,13 +39,14 @@ export type Arrival = {
 };
 
 const SELECT = `SELECT r.id, r.camp_id, r.full_name, r.fellowship, r.pfcc, r.status, r.price_pesewas, r.paid_pesewas, t.name AS room_type_name,
-    x.label AS room_label, r.health_notes, r.checked_in_at, r.shirt_size, r.shirt_given_at,
+    x.label AS room_label, bl.name AS room_block, r.health_notes, r.checked_in_at, r.shirt_size, r.shirt_given_at,
     (SELECT group_concat(o.full_name, ', ') FROM camp_room_assignments b JOIN camp_registrations o ON o.id = b.registration_id
        WHERE b.room_id = a.room_id AND b.registration_id <> r.id) AS roommates
   FROM camp_registrations r
   JOIN camp_room_types t ON t.id = r.room_type_id
   LEFT JOIN camp_room_assignments a ON a.registration_id = r.id
-  LEFT JOIN camp_rooms x ON x.id = a.room_id`;
+  LEFT JOIN camp_rooms x ON x.id = a.room_id
+  LEFT JOIN camp_room_blocks bl ON bl.id = x.block_id`;
 
 const ALL: Scope = { kind: "all" };
 
@@ -149,6 +152,11 @@ export async function markScan(actor: string, campId: string, registrationId: st
   if (person.status === "cancelled") throw new CampError(`${person.full_name}'s registration is cancelled.`);
   const done = mode === "checkin" ? person.checked_in_at : person.shirt_given_at;
   if (done) return { person: forViewer(person, scope), already: true, room: null };
+  // Check-in opens the night before camp.
+  if (mode === "checkin") {
+    const [camp] = await query<{ starts_on: string }>("app", "SELECT starts_on FROM camps WHERE id = ?", [campId]);
+    if (camp && daysUntil(camp.starts_on) > 1) throw new CampError("Check-in opens the night before camp.");
+  }
   // Only people who've paid in full check in (they're the ones who get a bed).
   if (mode === "checkin" && person.status !== "fully_paid") throw new CampError(checkInRefusal(person.full_name, person.price_pesewas - person.paid_pesewas));
   if (mode === "shirt" && person.status !== "fully_paid") {

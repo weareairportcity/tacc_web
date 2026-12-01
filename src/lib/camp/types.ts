@@ -82,11 +82,17 @@ export type RoomType = {
   taken_female?: number;
 };
 
+/** A block under a room type, like "David Yaw Anti Owusu Block". */
+export type RoomBlock = { id: string; camp_id: string; room_type_id: string; name: string };
+
 export type Room = {
   id: string;
   camp_id: string;
   room_type_id: string;
   room_type_name: string;
+  /** The block it sits in, if any. */
+  block_id: string | null;
+  block_name: string | null;
   label: string;
   gender: Gender;
   capacity: number;
@@ -94,7 +100,7 @@ export type Room = {
   occupied: number;
 };
 
-export type RoomInput = Pick<Room, "room_type_id" | "label" | "gender" | "capacity">;
+export type RoomInput = Pick<Room, "room_type_id" | "label" | "gender" | "capacity"> & { block_id?: string | null };
 
 export type Staff = {
   email: string;
@@ -306,4 +312,4 @@ export type WaitingGroup = {
 export type WaitingPerson = { id: string; full_name: string; fellowship: string; any_room: 0 | 1 };
 
 /** What an attendee sees once placed. */
-export type MyRoom = { label: string; room_type_name: string; roommates: string[] };
+export type MyRoom = { label: string; room_type_name: string; block_name: string | null; roommates: string[] };

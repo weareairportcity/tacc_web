@@ -4,7 +4,7 @@ import { ID, checkId } from "./camps";
 import { parseRoomCsv, type CsvError } from "./csv";
 import { autoRoomNumber, formatAutoRoomLabel } from "./fill";
 import { placesLeft, remainingBeds } from "@/components/camp/places";
-import { CampError, GENDERS, type Gender, type Room, type RoomInput, type RoomType } from "./types";
+import { CampError, GENDERS, type Gender, type Room, type RoomBlock, type RoomInput, type RoomType } from "./types";
 
 /**
  * Room types and rooms on D1. Unique names and labels are checked here for a
@@ -208,9 +208,58 @@ export async function setPlacesLeft(
 
 // ─── Rooms ───────────────────────────────────────────────────────────────────
 
-const ROOM_SELECT = `SELECT r.id, r.camp_id, r.room_type_id, t.name AS room_type_name, r.label, r.gender, r.capacity,
+const ROOM_SELECT = `SELECT r.id, r.camp_id, r.room_type_id, t.name AS room_type_name, r.block_id, b.name AS block_name, r.label, r.gender, r.capacity,
     (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = r.id) AS occupied
-  FROM camp_rooms r JOIN camp_room_types t ON t.id = r.room_type_id`;
+  FROM camp_rooms r JOIN camp_room_types t ON t.id = r.room_type_id LEFT JOIN camp_room_blocks b ON b.id = r.block_id`;
+
+// ─── Blocks (under a room type) ──────────────────────────────────────────────
+
+export async function listRoomBlocks(campId: string): Promise<RoomBlock[]> {
+  return query<RoomBlock>("app", "SELECT id, camp_id, room_type_id, name FROM camp_room_blocks WHERE camp_id = ? ORDER BY name COLLATE NOCASE", [checkId(campId, "camp")]);
+}
+
+function blockName(raw: string) {
+  const name = String(raw ?? "").trim();
+  if (!name) throw new CampError("Block name is required.");
+  if (name.length > 60) throw new CampError("Block name is too long.");
+  return name;
+}
+
+export async function createRoomBlock(actor: string, roomTypeId: string, rawName: string): Promise<string> {
+  const type = await getRoomType(checkId(roomTypeId, "room type"));
+  if (!type) throw new CampError("Unknown room type.");
+  const name = blockName(rawName);
+  const [clash] = await query<{ id: string }>("app", "SELECT id FROM camp_room_blocks WHERE room_type_id = ? AND lower(name) = lower(?)", [type.id, name]);
+  if (clash) throw new CampError(`"${name}" is already a block of ${type.name}.`);
+  const id = crypto.randomUUID();
+  await batch("app", [
+    { sql: "INSERT INTO camp_room_blocks (id, camp_id, room_type_id, name) VALUES (?, ?, ?, ?)", params: [id, type.camp_id, type.id, name] },
+    auditStatement({ actor, campId: type.camp_id, action: "room_block.create", entity: "room_block", entityId: id, after: { name, room_type: type.name } }),
+  ]);
+  return id;
+}
+
+export async function renameRoomBlock(actor: string, id: string, rawName: string) {
+  const [before] = await query<RoomBlock>("app", "SELECT id, camp_id, room_type_id, name FROM camp_room_blocks WHERE id = ?", [checkId(id, "block")]);
+  if (!before) throw new CampError("Unknown block.");
+  const name = blockName(rawName);
+  const [clash] = await query<{ id: string }>("app", "SELECT id FROM camp_room_blocks WHERE room_type_id = ? AND lower(name) = lower(?) AND id <> ?", [before.room_type_id, name, id]);
+  if (clash) throw new CampError(`"${name}" is already a block of this room type.`);
+  await batch("app", [
+    { sql: "UPDATE camp_room_blocks SET name = ? WHERE id = ?", params: [name, id] },
+    auditStatement({ actor, campId: before.camp_id, action: "room_block.rename", entity: "room_block", entityId: id, before, after: { name } }),
+  ]);
+}
+
+/** Its rooms stay; they just no longer sit in a block. */
+export async function deleteRoomBlock(actor: string, id: string) {
+  const [before] = await query<RoomBlock>("app", "SELECT id, camp_id, room_type_id, name FROM camp_room_blocks WHERE id = ?", [checkId(id, "block")]);
+  if (!before) throw new CampError("Unknown block.");
+  await batch("app", [
+    { sql: "DELETE FROM camp_room_blocks WHERE id = ?", params: [id] },
+    auditStatement({ actor, campId: before.camp_id, action: "room_block.delete", entity: "room_block", entityId: id, before }),
+  ]);
+}
 
 /** Turn leftover "Men · 6 in a room with AC 1" names into M-AC6-01. Venue numbers stay. */
 export async function shortenAutoRoomLabels(campId: string) {
@@ -251,6 +300,7 @@ async function validateRoom(campId: string, raw: RoomInput, exceptId?: string): 
     room_type_id: String(raw.room_type_id ?? ""),
     gender: raw.gender,
     capacity: Number(raw.capacity),
+    block_id: raw.block_id ? String(raw.block_id) : null,
   };
   const problems: string[] = [];
   if (!input.label) problems.push("Room label is required.");
@@ -261,6 +311,12 @@ async function validateRoom(campId: string, raw: RoomInput, exceptId?: string): 
   }
   const type = ID.test(input.room_type_id) ? await getRoomType(input.room_type_id) : null;
   if (!type || type.camp_id !== campId) problems.push("Choose a room type from this camp.");
+  if (input.block_id && type) {
+    const [block] = ID.test(input.block_id)
+      ? await query<{ room_type_id: string }>("app", "SELECT room_type_id FROM camp_room_blocks WHERE id = ?", [input.block_id])
+      : [];
+    if (!block || block.room_type_id !== type.id) problems.push("Choose a block of this room type.");
+  }
   if (problems.length) throw new CampError(problems.join(" "));
 
   const [clash] = await query<{ id: string }>(
@@ -293,8 +349,8 @@ export async function createRooms(actor: string, campId: string, raws: RoomInput
   const ids = inputs.map(() => crypto.randomUUID());
   await batch("app", [
     ...inputs.map((input, i) => ({
-      sql: "INSERT INTO camp_rooms (id, camp_id, room_type_id, label, gender, capacity) VALUES (?, ?, ?, ?, ?, ?)",
-      params: [ids[i], campId, input.room_type_id, input.label, input.gender, input.capacity],
+      sql: "INSERT INTO camp_rooms (id, camp_id, room_type_id, label, gender, capacity, block_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      params: [ids[i], campId, input.room_type_id, input.label, input.gender, input.capacity, input.block_id ?? null],
     })),
     ...inputs.map((input, i) => auditStatement({ actor, campId, action: "room.create", entity: "room", entityId: ids[i], after: input })),
   ]);
@@ -319,8 +375,8 @@ export async function updateRoom(actor: string, id: string, raw: RoomInput) {
   }
   await batch("app", [
     {
-      sql: "UPDATE camp_rooms SET room_type_id = ?, label = ?, gender = ?, capacity = ? WHERE id = ?",
-      params: [input.room_type_id, input.label, input.gender, input.capacity, id],
+      sql: "UPDATE camp_rooms SET room_type_id = ?, label = ?, gender = ?, capacity = ?, block_id = ? WHERE id = ?",
+      params: [input.room_type_id, input.label, input.gender, input.capacity, input.block_id ?? null, id],
     },
     auditStatement({ actor, campId: before.camp_id, action: "room.update", entity: "room", entityId: id, before, after: input }),
   ]);

@@ -74,6 +74,7 @@ export function PersonCardSheet({
         ["Room type", p.room_type_name],
         ["Roommates", leader ? (p.group_size ? `In a group of ${p.group_size}` : p.any_room ? "Any room" : "Not chosen yet") : (p.roommates ?? (p.group_size ? `In a group of ${p.group_size}` : p.any_room ? "Any room" : "Not chosen yet"))],
         ["Room", p.room_label ?? "Not placed"],
+        ...(p.room_block ? ([["Block", p.room_block]] as [string, React.ReactNode][]) : []),
         ["Paid", `${formatCedis(p.paid_pesewas)} of ${formatCedis(p.price_pesewas)}`],
         ["Arrived", p.checked_in_at ? when(p.checked_in_at) : "Not yet"],
         ["T-shirt", `${p.shirt_size || "No size"} · ${p.shirt_given_at ? "given" : "not given yet"}`],

@@ -28,6 +28,10 @@ export async function openCamp(overrides: Partial<CampInput> = {}) {
   return { camp: (await getCamp(id))!, roomTypeId };
 }
 
+/** Check-in opens the night before camp: move the camp's dates so it is open now. */
+export const checkInOpens = (campId: string) =>
+  query("app", "UPDATE camps SET starts_on = ?, ends_on = ? WHERE id = ?", [day(1), day(4), campId]);
+
 let phoneCounter = 0;
 /** A unique, valid Ghana number per call. */
 export const nextPhone = () => `024${String(Date.now() % 1_000_000).padStart(6, "0")}${phoneCounter++ % 10}`;

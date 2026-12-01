@@ -30,6 +30,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
             <div style={{ display: "flex", flexDirection: "column" }}>
               <span style={{ color: "#78716c", fontSize: 24 }}>Room</span>
               <span style={{ fontSize: 44 }}>{room?.label ?? "—"}</span>
+              {room?.block_name ? <span style={{ fontSize: 24, color: "#78716c" }}>{room.block_name}</span> : null}
             </div>
             <div style={{ display: "flex", flexDirection: "column" }}>
               <span style={{ color: "#78716c", fontSize: 24 }}>Type</span>

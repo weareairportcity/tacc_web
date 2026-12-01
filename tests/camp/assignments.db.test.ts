@@ -236,7 +236,7 @@ describe("what people see", () => {
     const { roomIds: [room], people: [a, b, c] } = await setup(3);
     expect(await getMyRoom(a.id)).toBeNull();
     for (const p of [a, b, c]) await assignPerson(ACTOR, room, p.id);
-    expect(await getMyRoom(a.id)).toEqual({ label: "A1", room_type_name: "Hostel", roommates: ["Person2", "Person3"] });
+    expect(await getMyRoom(a.id)).toEqual({ label: "A1", room_type_name: "Hostel", block_name: null, roommates: ["Person2", "Person3"] });
   });
 
   it("gives the coordinator pools, waiting groups and unmatched people", async () => {

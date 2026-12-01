@@ -1,24 +1,21 @@
 import { batch, query } from "@/lib/cf";
 import { COMMUNE_SENDER, sendSMS } from "@/lib/mnotify";
 import { assignPerson } from "./assignments";
-import { auditStatement } from "./audit";
 import { getCamp } from "./camps";
-import { nextRoomLabels } from "./fill";
 import { pushMany } from "./notify";
 import { getRegistration } from "./registrations";
-import { listRooms, getRoomType } from "./rooms";
 import { logCampSms } from "./sms-log";
 import { smsPartsOf } from "@/lib/sms-plain";
-import { CampError } from "./types";
 
 /**
  * Checking someone in gives them a bed. Someone already in a room (they made
  * one, or a friend's group link put them in one) just keeps it. Everyone else
- * goes into a room Commune opens for check-ins: the one still filling, or a
- * new one (named like M-FAN8-05) when it's full, always for their room type
- * and gender and never with more beds than the room type allows. Those rooms
- * are marked "source: checkin" in the audit log, so they're the only rooms
- * this fills.
+ * goes into the venue room for their room type and gender that comes first in
+ * room-number order and still has a free bed: a room fills before the next one
+ * is touched, and none is skipped. Men start at the lowest number and women at
+ * the highest, the same ends the rooms were set out from, so the two meet in
+ * the middle of a block. When every room of their kind is full, nothing is
+ * created: they're checked in with a warning and a coordinator places them.
  */
 
 type Open = { id: string; label: string };
@@ -32,50 +29,19 @@ async function placedRoom(registrationId: string) {
   return row?.label ?? null;
 }
 
-/** The check-in room still filling for this room type and gender: the fullest one with a free bed. */
-async function fillingRoom(campId: string, roomTypeId: string, gender: string): Promise<Open | null> {
-  const [row] = await query<Open>(
+const byNumber = (a: Open, b: Open) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" });
+
+/** The next room with a free bed for this room type and gender, in room-number order. */
+export async function fillingRoom(campId: string, roomTypeId: string, gender: string): Promise<Open | null> {
+  const rooms = await query<Open>(
     "app",
     `SELECT x.id, x.label FROM camp_rooms x
      WHERE x.camp_id = ? AND x.room_type_id = ? AND x.gender = ?
-       AND x.id IN (SELECT entity_id FROM camp_audit_log WHERE action = 'room.create' AND json_extract(after_json, '$.source') = 'checkin')
-       AND x.capacity > (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id)
-     ORDER BY (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id) DESC, x.label
-     LIMIT 1`,
+       AND x.capacity > (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id)`,
     [campId, roomTypeId, gender],
   );
-  return row ?? null;
-}
-
-async function openRoom(actor: string, person: { camp_id: string; room_type_id: string; gender: "male" | "female" }): Promise<Open> {
-  const type = await getRoomType(person.room_type_id);
-  if (!type) throw new CampError("Unknown room type.");
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const labels = (await listRooms(person.camp_id)).map((r) => r.label);
-    const [label] = nextRoomLabels(labels, person.gender, type.name, type.capacity, 1);
-    const id = crypto.randomUUID();
-    try {
-      await batch("app", [
-        {
-          sql: "INSERT INTO camp_rooms (id, camp_id, room_type_id, label, gender, capacity) VALUES (?, ?, ?, ?, ?, ?)",
-          params: [id, person.camp_id, type.id, label, person.gender, type.capacity],
-        },
-        auditStatement({
-          actor,
-          campId: person.camp_id,
-          action: "room.create",
-          entity: "room",
-          entityId: id,
-          after: { label, room_type_id: type.id, gender: person.gender, capacity: type.capacity, source: "checkin" },
-        }),
-      ]);
-      return { id, label };
-    } catch (err) {
-      // Someone else took that number at the same moment: take the next.
-      if (attempt === 2) throw err;
-    }
-  }
-  throw new CampError("Couldn't open a room.");
+  rooms.sort(byNumber);
+  return (gender === "female" ? rooms[rooms.length - 1] : rooms[0]) ?? null;
 }
 
 export const checkInRoomText = (first: string) =>
@@ -129,22 +95,15 @@ export async function roomOnCheckIn(actor: string, registrationId: string): Prom
     if (already) return { label: already, placed: false, warning: null };
     if (person.status !== "fully_paid") return { label: null, placed: false, warning: null };
 
-    let room = await fillingRoom(person.camp_id, person.room_type_id, person.gender);
-    let created = false;
     for (let attempt = 0; attempt < 3; attempt++) {
-      if (!room) {
-        room = await openRoom(actor, person);
-        created = true;
-      }
+      const room = await fillingRoom(person.camp_id, person.room_type_id, person.gender);
+      if (!room) return { label: null, placed: false, warning: "Checked in, but every room for this type is full. A coordinator can place them." };
       try {
         await assignPerson(actor, room.id, person.id);
         await tell({ id: person.id, camp_id: person.camp_id, full_name: person.full_name, phone: person.phone }, room.id);
         return { label: room.label, placed: true, warning: null };
       } catch (err) {
-        // It filled up meanwhile (another check-in at the same moment): try the next, or open another.
-        if (created) await query("app", "DELETE FROM camp_rooms WHERE id = ? AND NOT EXISTS (SELECT 1 FROM camp_room_assignments WHERE room_id = ?)", [room.id, room.id]).catch(() => undefined);
-        room = null;
-        created = false;
+        // It filled up meanwhile (another check-in at the same moment): look again for the first room with a bed.
         if (attempt === 2) throw err;
       }
     }

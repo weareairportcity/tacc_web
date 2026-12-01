@@ -11,7 +11,7 @@ import { assignGroup, assignPerson, unassign, unassignMany } from "@/lib/camp/as
 import { createRoom } from "@/lib/camp/rooms";
 import { CampError } from "@/lib/camp/types";
 import { getCamp, setAppSwitch, setShirtsOn } from "@/lib/camp/camps";
-import { ACTOR, attendee, openCamp, paidUp, paidWithPayment } from "./helpers";
+import { ACTOR, attendee, openCamp, paidUp, paidWithPayment, checkInOpens } from "./helpers";
 
 // Commune v2: what attendees manage themselves, check-in, the People filters,
 // History and saved views. Payments and requests are in payments.db.test.ts.
@@ -101,6 +101,7 @@ describe("profile", () => {
 describe("check-in", () => {
   it("signs the pass, checks in once, undoes, and counts", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const me = await paidUp(camp, roomTypeId, { full_name: "Kojo Badu" });
     const token = makeToken("checkin", me.id);
     expect(readToken("checkin", token)).toBe(me.id);
@@ -162,6 +163,7 @@ describe("assign and undo", () => {
 describe("History", () => {
   it("filters by kind and names the person", async () => {
     const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
     const me = await paidUp(camp, roomTypeId, { full_name: "Efua Log" });
     await checkIn(ACTOR, camp.id, me.id);
     const people = await listHistory(camp.id, { kind: "people" });

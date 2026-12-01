@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import { ChevronDown, ChevronRight, Minus, Plus, Search, Trash2, Upload } from "lucide-react";
 import type { CsvError } from "@/lib/camp/csv";
-import type { Gender, RoomType, RoomWithOccupants } from "@/lib/camp/types";
+import type { Gender, RoomBlock, RoomType, RoomWithOccupants } from "@/lib/camp/types";
 import { InlineConfirm, Sheet } from "@/components/camp/sheet";
 import { useToast } from "@/components/camp/toast";
 import { ErrorText, Field, inputClass, primaryButtonClass } from "@/components/camp/ui";
@@ -15,7 +15,7 @@ import { assignPersonAction, deleteRoomAction, importRoomsAction, saveRoomAction
 import { Arrived, BedBar } from "./Beds";
 import { PersonLink } from "@/components/camp/shell/PersonOnThisPage";
 
-type Draft = { id: string | null; label: string; room_type_id: string; gender: Gender; capacity: number };
+type Draft = { id: string | null; label: string; room_type_id: string; gender: Gender; capacity: number; block_id: string | null };
 
 const who = (g: Gender) => (g === "male" ? "Men" : "Women");
 const bedsWord = (n: number) => `${n} ${n === 1 ? "bed" : "beds"}`;
@@ -32,7 +32,7 @@ const segment = (on: boolean) =>
  * 100+ rooms stay scannable. Search finds a room or a person. A row opens the
  * room in a side panel to rename, resize, take people out or delete.
  */
-export function AllRooms({ campId, rooms, roomTypes }: { campId: string; rooms: RoomWithOccupants[]; roomTypes: RoomType[] }) {
+export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string; rooms: RoomWithOccupants[]; roomTypes: RoomType[]; blocks: RoomBlock[] }) {
   const toast = useToast();
   const [gender, setGender] = useState<"" | Gender>("");
   const [type, setType] = useState("");
@@ -61,6 +61,7 @@ export function AllRooms({ campId, rooms, roomTypes }: { campId: string; rooms: 
       if (!map.has(key)) map.set(key, { key, gender: r.gender, typeId: r.room_type_id, name: `${who(r.gender)} · ${r.room_type_name}`, rooms: [] });
       map.get(key)!.rooms.push(r);
     }
+    for (const g of map.values()) g.rooms.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" }));
     return [...map.values()].sort((a, b) => (a.gender === b.gender ? a.name.localeCompare(b.name) : a.gender === "female" ? -1 : 1));
   }, [shown]);
   const editing = draft?.id ? rooms.find((r) => r.id === draft.id) : null;
@@ -83,7 +84,7 @@ export function AllRooms({ campId, rooms, roomTypes }: { campId: string; rooms: 
 
   const newRoom = (g: "" | Gender = gender, t = type) => {
     const typeId = t || roomTypes[0].id;
-    setDraft({ id: null, label: "", room_type_id: typeId, gender: g || "female", capacity: roomTypes.find((x) => x.id === typeId)?.capacity ?? 4 });
+    setDraft({ id: null, label: "", room_type_id: typeId, gender: g || "female", capacity: roomTypes.find((x) => x.id === typeId)?.capacity ?? 4, block_id: null });
   };
   const close = () => {
     setDraft(null);
@@ -225,13 +226,22 @@ export function AllRooms({ campId, rooms, roomTypes }: { campId: string; rooms: 
                   <Plus className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" /> Add
                 </button>
               </div>
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,172px),1fr))] gap-3">
-                {g.rooms.map((r) => (
-                  <li key={r.id}>
-                    <FloorPlan room={r} onOpen={() => setDraft({ id: r.id, label: r.label, room_type_id: r.room_type_id, gender: r.gender, capacity: r.capacity })} />
-                  </li>
-                ))}
-              </ul>
+              {blockRuns(g.rooms).map((run) => (
+                <div key={run.id ?? "none"} className="flex flex-col gap-2">
+                  {run.name && (
+                    <h3 className="px-1 text-[13px] font-medium text-warm-gray">
+                      {run.name} <span className="font-normal">· {run.rooms.length} {run.rooms.length === 1 ? "room" : "rooms"}</span>
+                    </h3>
+                  )}
+                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,172px),1fr))] gap-3">
+                    {run.rooms.map((r) => (
+                      <li key={r.id}>
+                        <FloorPlan room={r} onOpen={() => setDraft({ id: r.id, label: r.label, room_type_id: r.room_type_id, gender: r.gender, capacity: r.capacity, block_id: r.block_id })} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
             </section>
           );
         })
@@ -241,7 +251,7 @@ export function AllRooms({ campId, rooms, roomTypes }: { campId: string; rooms: 
         open={!!draft}
         onClose={close}
         title={draft?.id ? editing?.label || draft.label || "Room" : "Add a room"}
-        subtitle={editing ? `${who(editing.gender)} · ${editing.room_type_name}` : undefined}
+        subtitle={editing ? `${who(editing.gender)} · ${editing.room_type_name}${editing.block_name ? ` · ${editing.block_name}` : ""}` : undefined}
         footer={
           !confirmDelete && (
             <>
@@ -280,7 +290,7 @@ export function AllRooms({ campId, rooms, roomTypes }: { campId: string; rooms: 
                 <select
                   className={inputClass}
                   value={draft.room_type_id}
-                  onChange={(e) => setDraft({ ...draft, room_type_id: e.target.value, capacity: draft.id ? draft.capacity : roomTypes.find((t) => t.id === e.target.value)?.capacity ?? draft.capacity })}
+                  onChange={(e) => setDraft({ ...draft, room_type_id: e.target.value, block_id: null, capacity: draft.id ? draft.capacity : roomTypes.find((t) => t.id === e.target.value)?.capacity ?? draft.capacity })}
                 >
                   {roomTypes.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -296,6 +306,20 @@ export function AllRooms({ campId, rooms, roomTypes }: { campId: string; rooms: 
                 </select>
               </Field>
             </div>
+            {blocks.some((b) => b.room_type_id === draft.room_type_id) && (
+              <Field label="Block">
+                <select className={inputClass} value={draft.block_id ?? ""} onChange={(e) => setDraft({ ...draft, block_id: e.target.value || null })}>
+                  <option value="">No block</option>
+                  {blocks
+                    .filter((b) => b.room_type_id === draft.room_type_id)
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+            )}
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-medium" id="beds-label">
                 Beds
@@ -378,6 +402,17 @@ export function AllRooms({ campId, rooms, roomTypes }: { campId: string; rooms: 
       <ImportRooms open={importing} onClose={() => setImporting(false)} campId={campId} roomTypes={roomTypes} />
     </div>
   );
+}
+
+/** Rooms split into runs by block, in the order blocks first appear; rooms with no block come last. */
+function blockRuns(rooms: RoomWithOccupants[]) {
+  const runs = new Map<string, { id: string | null; name: string | null; rooms: RoomWithOccupants[] }>();
+  for (const r of rooms) {
+    const key = r.block_id ?? "";
+    if (!runs.has(key)) runs.set(key, { id: r.block_id, name: r.block_name, rooms: [] });
+    runs.get(key)!.rooms.push(r);
+  }
+  return [...runs.values()].sort((a, b) => (a.id ? 0 : 1) - (b.id ? 0 : 1) || (a.name ?? "").localeCompare(b.name ?? ""));
 }
 
 /** Bed columns in a room's plan: beds line two walls like a real room; big dorms get three or four. */

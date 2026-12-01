@@ -5,13 +5,13 @@ import { useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import { CircleSlash, Infinity as InfinityIcon, Pencil, Plus, Trash2 } from "lucide-react";
 import { formatCedis, pesewasToCedisInput } from "@/lib/camp/money";
-import type { Gender, RoomType } from "@/lib/camp/types";
+import type { Gender, RoomBlock, RoomType } from "@/lib/camp/types";
 import { InlineConfirm, Sheet } from "@/components/camp/sheet";
 import { useToast } from "@/components/camp/toast";
 import { ErrorText, Field, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 import { placesLeft, remainingBeds } from "@/components/camp/places";
-import { deleteRoomTypeAction, saveRoomTypeAction, setPlacesLeftAction } from "../../actions";
+import { deleteRoomBlockAction, deleteRoomTypeAction, saveRoomBlockAction, saveRoomTypeAction, setPlacesLeftAction } from "../../actions";
 import { Stepper } from "./AllRooms";
 
 const ghost =
@@ -31,10 +31,11 @@ const venueOf = (left: number | null, total: number | null): Venue =>
  * beds a room, minus people who have fully paid). Remaining counts down as
  * people pay; at 0 it shows Full.
  */
-export function RoomTypesTab({ campId, roomTypes }: { campId: string; roomTypes: RoomType[] }) {
+export function RoomTypesTab({ campId, roomTypes, blocks }: { campId: string; roomTypes: RoomType[]; blocks: RoomBlock[] }) {
   const toast = useToast();
   const [places, setPlaces] = useState<{ type: RoomType; gender: Gender } | null>(null);
   const [edit, setEdit] = useState<{ id: string | null; name: string; price: string; capacity: number; subtext: string } | null>(null);
+  const [blockEdit, setBlockEdit] = useState<{ type: RoomType; id: string | null; name: string } | null>(null);
   const [pending, start] = useOneAtATime();
 
   /** Saves what the venue said, with Undo back to what it was. */
@@ -109,6 +110,40 @@ export function RoomTypesTab({ campId, roomTypes }: { campId: string; roomTypes:
                     <dd className="font-display text-[26px] leading-none tabular-nums">{t.capacity}</dd>
                   </div>
                 </dl>
+                <div className="flex flex-col gap-2 border-t border-stone-border px-5 py-3.5">
+                  <span className="flex items-center justify-between gap-3">
+                    <span className="text-[12px] text-warm-gray">Blocks</span>
+                    <button
+                      type="button"
+                      onClick={() => setBlockEdit({ type: t, id: null, name: "" })}
+                      aria-label={`Add a block to ${t.name}`}
+                      className="cm-press -mr-2 inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium text-cyan-deep hover:bg-cyan-tint"
+                    >
+                      <Plus className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" /> Add block
+                    </button>
+                  </span>
+                  {blocks.filter((b) => b.room_type_id === t.id).length === 0 ? (
+                    <p className="text-[13px] text-warm-gray">No blocks yet. Rooms of this type aren&apos;t grouped.</p>
+                  ) : (
+                    <ul className="flex flex-wrap gap-2">
+                      {blocks
+                        .filter((b) => b.room_type_id === t.id)
+                        .map((b) => (
+                          <li key={b.id}>
+                            <button
+                              type="button"
+                              onClick={() => setBlockEdit({ type: t, id: b.id, name: b.name })}
+                              aria-label={`Edit ${b.name}`}
+                              className="cm-press inline-flex h-9 items-center gap-1.5 rounded-full border border-stone-border bg-white px-3.5 text-[13px] font-medium hover:border-stone-muted"
+                            >
+                              {b.name}
+                              <Pencil className="h-3 w-3 text-ash-gray" strokeWidth={1.8} aria-hidden="true" />
+                            </button>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </div>
                 <ul className="mt-auto border-t border-stone-border">
                   {(["female", "male"] as const).map((g) => {
                     const n = remainingBeds(t, g);
@@ -167,6 +202,7 @@ export function RoomTypesTab({ campId, roomTypes }: { campId: string; roomTypes:
           onSave={(value, total, asRooms) => savePlaces(places.type, places.gender, value, total, asRooms)}
         />
       )}
+      {blockEdit && <BlockSheet key={`${blockEdit.type.id}.${blockEdit.id ?? "new"}`} draft={blockEdit} onClose={() => setBlockEdit(null)} />}
       {edit && <EditTypeSheet campId={campId} draft={edit} onClose={() => setEdit(null)} canDelete={!!edit.id} />}
     </div>
   );
@@ -364,6 +400,77 @@ function EditTypeSheet({ campId, draft: initial, onClose, canDelete }: { campId:
         ) : (
           <button type="button" onClick={() => setConfirm(true)} className="inline-flex min-h-10 items-center gap-1.5 self-start text-sm">
             <Trash2 className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" /> Delete room type
+          </button>
+        ))}
+    </Sheet>
+  );
+}
+
+function BlockSheet({ draft: initial, onClose }: { draft: { type: RoomType; id: string | null; name: string }; onClose: () => void }) {
+  const toast = useToast();
+  const [name, setName] = useState(initial.name);
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState("");
+  const [pending, start] = useOneAtATime();
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={initial.id ? initial.name : "Add a block"}
+      subtitle={initial.type.name}
+      footer={
+        !confirm && (
+          <>
+            <button type="button" onClick={onClose} className="cm-press h-12 rounded-full border border-stone-border bg-white px-5 text-sm font-medium">
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={pending || !name.trim()}
+              onClick={() =>
+                start(async () => {
+                  setError("");
+                  const r = await saveRoomBlockAction(initial.type.id, initial.id, name);
+                  if (!r.ok) return setError(r.error);
+                  toast(initial.id ? `${name.trim()} saved` : `${name.trim()} added`);
+                  onClose();
+                })
+              }
+              className={`${primaryButtonClass} flex-1`}
+            >
+              <Busy pending={pending} text="Saving…">{initial.id ? "Save" : "Add block"}</Busy>
+            </button>
+          </>
+        )
+      }
+    >
+      <Field label="Block name" hint="Shown with the room number, like “David Yaw Anti Owusu Block”.">
+        <input autoFocus className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="David Yaw Anti Owusu Block" />
+      </Field>
+      <ErrorText>{error}</ErrorText>
+      {initial.id &&
+        (confirm ? (
+          <InlineConfirm
+            question={`Delete ${initial.name}?`}
+            detail="Its rooms stay. They just aren't in a block any more."
+            confirmLabel="Yes, delete"
+            pending={pending}
+            onCancel={() => setConfirm(false)}
+            onConfirm={() =>
+              start(async () => {
+                const r = await deleteRoomBlockAction(initial.id!);
+                if (!r.ok) {
+                  setConfirm(false);
+                  return setError(r.error);
+                }
+                toast(`${initial.name} deleted`);
+                onClose();
+              })
+            }
+          />
+        ) : (
+          <button type="button" onClick={() => setConfirm(true)} className="inline-flex min-h-10 items-center gap-1.5 self-start text-sm">
+            <Trash2 className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" /> Delete block
           </button>
         ))}
     </Sheet>

@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { arrivalCounts, arrivalLists } from "@/lib/camp/checkin";
 import { getCamp, ID } from "@/lib/camp/camps";
 import { scopeFor } from "@/lib/camp/reports";
+import { daysUntil } from "@/lib/camp/registrations";
+import { formatDay } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../../access";
 import { CheckIn } from "./CheckIn";
 
@@ -11,7 +13,13 @@ import { CheckIn } from "./CheckIn";
  * app works too; on Android the page can scan by itself. Leaders see and
  * scan their own fellowship or PFCC only.
  */
-export default async function CheckInPage({ params, searchParams }: { params: Promise<{ campId: string }>; searchParams: Promise<{ mode?: string }> }) {
+export default async function CheckInPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ campId: string }>;
+  searchParams: Promise<{ mode?: string }>;
+}) {
   const staff = await pageStaff("coordinator", "leader");
   if (!staff) return <NoAccess />;
   const { campId } = await params;
@@ -26,14 +34,30 @@ export default async function CheckInPage({ params, searchParams }: { params: Pr
     arrivalLists(campId, "shirt", scope),
   ]);
   if (!camp) notFound();
+  const closed = daysUntil(camp.starts_on) > 1;
+  const opens = new Date(Date.parse(`${camp.starts_on}T00:00:00Z`) - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
   return (
-    <CheckIn
-      campId={camp.id}
-      counts={counts}
-      lists={{ checkin: arrivals, shirt: shirts }}
-      initialMode={mode === "shirt" ? "shirt" : null}
-      leader={staff.role === "leader"}
-      shirtPaidOnly={!!camp.shirt_paid_only}
-    />
+    <>
+      {closed && (
+        <p
+          role="status"
+          className="mb-4 rounded-[12px] border border-stone-border bg-white px-4 py-3 text-[14px] leading-relaxed"
+        >
+          <strong className="font-medium">Check-in isn&apos;t open yet.</strong>{" "}
+          It opens the night before camp, {formatDay(opens)}. T-shirts can be
+          handed out any time.
+        </p>
+      )}
+      <CheckIn
+        campId={camp.id}
+        counts={counts}
+        lists={{ checkin: arrivals, shirt: shirts }}
+        initialMode={mode === "shirt" ? "shirt" : null}
+        leader={staff.role === "leader"}
+        shirtPaidOnly={!!camp.shirt_paid_only}
+      />
+    </>
   );
 }
