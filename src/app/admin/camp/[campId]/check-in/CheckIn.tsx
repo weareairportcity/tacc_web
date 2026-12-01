@@ -855,6 +855,7 @@ function ResultCard({
           <div className="rounded-[10px] bg-stone-canvas p-3">
             <dt className="text-xs text-warm-gray">Room</dt>
             <dd className="font-display text-[22px]">{p.room_label ?? "None yet"}</dd>
+                {p.room_block ? <dd className="text-xs leading-snug text-warm-gray">{p.room_block}</dd> : null}
           </div>
           <div className="rounded-[10px] bg-stone-canvas p-3">
             <dt className="text-xs text-warm-gray">{leader ? "Fellowship" : "With"}</dt>
