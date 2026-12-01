@@ -10,15 +10,18 @@ import { smsPartsOf } from "@/lib/sms-plain";
 /**
  * Checking someone in gives them a bed. Someone already in a room (they made
  * one, or a friend's group link put them in one) just keeps it. Everyone else
- * goes into the venue room for their room type and gender that comes first in
- * room-number order and still has a free bed: a room fills before the next one
- * is touched, and none is skipped. Men start at the lowest number and women at
- * the highest, the same ends the rooms were set out from, so the two meet in
- * the middle of a block. When every room of their kind is full, nothing is
- * created: they're checked in with a warning and a coordinator places them.
+ * goes into the venue room for their room type and gender that comes first
+ * and still has a free bed: a room fills before the next one is touched, and
+ * none is skipped. The ground floor is men's, so men go there first, then up
+ * the floors; women start on the 2nd floor and go up, and only use the
+ * ground floor once their own floors are full. Inside a floor it is room
+ * number order, except that women on the ground floor take the highest
+ * numbers first, so the two meet in the middle. When every room of their kind is
+ * full, nothing is created: they're checked in with a warning and a
+ * coordinator places them.
  */
 
-type Open = { id: string; label: string };
+type Open = { id: string; label: string; floor: number | null };
 
 async function placedRoom(registrationId: string) {
   const [row] = await query<{ label: string }>(
@@ -29,19 +32,28 @@ async function placedRoom(registrationId: string) {
   return row?.label ?? null;
 }
 
-const byNumber = (a: Open, b: Open) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" });
+const num = (a: Open, b: Open) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" });
 
-/** The next room with a free bed for this room type and gender, in room-number order. */
+/** Order rooms are filled in, as a sort rank: lower is first. */
+function fillOrder(gender: string, a: Open, b: Open) {
+  const rank = (r: Open) => (gender === "female" ? (r.floor === 1 ? 100 : (r.floor ?? 50)) : (r.floor ?? 50));
+  const diff = rank(a) - rank(b);
+  if (diff) return diff;
+  // Women on the ground floor start from the far end; everyone else from the lowest number.
+  return gender === "female" && a.floor === 1 ? num(b, a) : num(a, b);
+}
+
+/** The next room with a free bed for this room type and gender, in the order above. */
 export async function fillingRoom(campId: string, roomTypeId: string, gender: string): Promise<Open | null> {
   const rooms = await query<Open>(
     "app",
-    `SELECT x.id, x.label FROM camp_rooms x
+    `SELECT x.id, x.label, x.floor FROM camp_rooms x
      WHERE x.camp_id = ? AND x.room_type_id = ? AND x.gender = ?
        AND x.capacity > (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id)`,
     [campId, roomTypeId, gender],
   );
-  rooms.sort(byNumber);
-  return (gender === "female" ? rooms[rooms.length - 1] : rooms[0]) ?? null;
+  rooms.sort((a, b) => fillOrder(gender, a, b));
+  return rooms[0] ?? null;
 }
 
 export const checkInRoomText = (first: string) =>

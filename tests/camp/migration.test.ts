@@ -58,6 +58,8 @@ describe("camp migrations", () => {
     await apply();
     expect(await tables()).toEqual(expected);
 
+    await down("0040_camp_room_floor");
+    expect(await tables()).toEqual(expected);
     await down("0039_camp_room_blocks");
     expect(await tables()).toEqual(beforeBlocks);
     await down("0038_camp_payment_switch");

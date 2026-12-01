@@ -10,31 +10,37 @@ import { ACTOR, attendee, openCamp, paidUp, checkInOpens } from "./helpers";
 
 // Checking in gives a bed from the venue rooms, in room-number order.
 
-const venueRooms = async (campId: string, roomTypeId: string, gender: "male" | "female", labels: string[]) =>
-  createRooms(ACTOR, campId, labels.map((label) => ({ room_type_id: roomTypeId, label, gender, capacity: 4 })));
+const venueRooms = async (campId: string, roomTypeId: string, gender: "male" | "female", labels: string[], floor: number | null = null) =>
+  createRooms(ACTOR, campId, labels.map((label) => ({ room_type_id: roomTypeId, label, gender, capacity: 4, floor })));
 
 describe("checking in", () => {
-  it("fills each room in number order before the next, men from the lowest number, women from the highest", async () => {
+  it("fills rooms floor by floor in number order: men from the ground floor up, women from the 2nd floor up and onto the ground floor last", async () => {
     const { camp, roomTypeId } = await openCamp(); // Hostel: 4 beds a room
     await checkInOpens(camp.id);
-    await venueRooms(camp.id, roomTypeId, "male", ["N3-100", "N3-92", "N3-93"]);
-    await venueRooms(camp.id, roomTypeId, "female", ["D1-448", "D1-449", "D1-450"]);
-    const men = [];
+    await venueRooms(camp.id, roomTypeId, "male", ["D1-448", "D1-449"], 1);
+    await venueRooms(camp.id, roomTypeId, "male", ["N4-123"], 4);
+    await venueRooms(camp.id, roomTypeId, "female", ["D2-473", "D2-472"], 2);
+    await venueRooms(camp.id, roomTypeId, "female", ["D1-470", "D1-471"], 1);
+    const men: Awaited<ReturnType<typeof paidUp>>[] = [];
     for (let i = 1; i <= 9; i++) men.push(await paidUp(camp, roomTypeId, { full_name: `Man Number${i} Test`, gender: "male" }));
-    const woman = await paidUp(camp, roomTypeId, { full_name: "Woman Number Test", gender: "female" });
+    const women: typeof men = [];
+    for (let i = 1; i <= 9; i++) women.push(await paidUp(camp, roomTypeId, { full_name: `Woman Number${i} Test`, gender: "female" }));
 
-    const rooms: string[] = [];
-    for (const m of men) {
-      const r = await markScan(ACTOR, camp.id, m.id, "checkin");
-      expect(r.already).toBe(false);
-      expect(r.room?.placed).toBe(true);
-      rooms.push(r.room!.label!);
-      expect(r.person.room_label).toBe(r.room!.label);
-    }
-    // Numbers compare as numbers (92, 93, 100), and a room fills before the next is touched.
-    expect(rooms).toEqual([...Array(4).fill("N3-92"), ...Array(4).fill("N3-93"), "N3-100"]);
-    const w = await markScan(ACTOR, camp.id, woman.id, "checkin");
-    expect(w.room!.label).toBe("D1-450");
+    const place = async (people: typeof men) => {
+      const rooms: string[] = [];
+      for (const p of people) {
+        const r = await markScan(ACTOR, camp.id, p.id, "checkin");
+        expect(r.already).toBe(false);
+        expect(r.room?.placed).toBe(true);
+        rooms.push(r.room!.label!);
+        expect(r.person.room_label).toBe(r.room!.label);
+      }
+      return rooms;
+    };
+    // A room fills before the next is touched; men go ground floor first, then the 4th.
+    expect(await place(men)).toEqual([...Array(4).fill("D1-448"), ...Array(4).fill("D1-449"), "N4-123"]);
+    // Women fill the 2nd floor in number order, then the ground floor from its highest number.
+    expect(await place(women)).toEqual([...Array(4).fill("D2-472"), ...Array(4).fill("D2-473"), "D1-471"]);
   });
 
   it("opens no room of its own: when every room of their kind is full they are checked in with a warning", async () => {

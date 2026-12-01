@@ -208,7 +208,7 @@ export async function setPlacesLeft(
 
 // ─── Rooms ───────────────────────────────────────────────────────────────────
 
-const ROOM_SELECT = `SELECT r.id, r.camp_id, r.room_type_id, t.name AS room_type_name, r.block_id, b.name AS block_name, r.label, r.gender, r.capacity,
+const ROOM_SELECT = `SELECT r.id, r.camp_id, r.room_type_id, t.name AS room_type_name, r.block_id, b.name AS block_name, r.floor, r.label, r.gender, r.capacity,
     (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = r.id) AS occupied
   FROM camp_rooms r JOIN camp_room_types t ON t.id = r.room_type_id LEFT JOIN camp_room_blocks b ON b.id = r.block_id`;
 
@@ -301,9 +301,11 @@ async function validateRoom(campId: string, raw: RoomInput, exceptId?: string): 
     gender: raw.gender,
     capacity: Number(raw.capacity),
     block_id: raw.block_id ? String(raw.block_id) : null,
+    floor: raw.floor == null || (raw.floor as unknown) === "" ? null : Number(raw.floor),
   };
   const problems: string[] = [];
   if (!input.label) problems.push("Room label is required.");
+  if (input.floor !== null && (!Number.isInteger(input.floor) || input.floor < 1 || input.floor > 20)) problems.push("Floor must be a whole number from 1 (ground floor) to 20.");
   if (input.label.length > 60) problems.push("Room label is too long.");
   if (!GENDERS.includes(input.gender)) problems.push("Choose male or female.");
   if (!Number.isInteger(input.capacity) || input.capacity < 1 || input.capacity > 100) {
@@ -349,8 +351,8 @@ export async function createRooms(actor: string, campId: string, raws: RoomInput
   const ids = inputs.map(() => crypto.randomUUID());
   await batch("app", [
     ...inputs.map((input, i) => ({
-      sql: "INSERT INTO camp_rooms (id, camp_id, room_type_id, label, gender, capacity, block_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      params: [ids[i], campId, input.room_type_id, input.label, input.gender, input.capacity, input.block_id ?? null],
+      sql: "INSERT INTO camp_rooms (id, camp_id, room_type_id, label, gender, capacity, block_id, floor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      params: [ids[i], campId, input.room_type_id, input.label, input.gender, input.capacity, input.block_id ?? null, input.floor ?? null],
     })),
     ...inputs.map((input, i) => auditStatement({ actor, campId, action: "room.create", entity: "room", entityId: ids[i], after: input })),
   ]);
@@ -375,8 +377,8 @@ export async function updateRoom(actor: string, id: string, raw: RoomInput) {
   }
   await batch("app", [
     {
-      sql: "UPDATE camp_rooms SET room_type_id = ?, label = ?, gender = ?, capacity = ?, block_id = ? WHERE id = ?",
-      params: [input.room_type_id, input.label, input.gender, input.capacity, input.block_id ?? null, id],
+      sql: "UPDATE camp_rooms SET room_type_id = ?, label = ?, gender = ?, capacity = ?, block_id = ?, floor = ? WHERE id = ?",
+      params: [input.room_type_id, input.label, input.gender, input.capacity, input.block_id ?? null, input.floor ?? null, id],
     },
     auditStatement({ actor, campId: before.camp_id, action: "room.update", entity: "room", entityId: id, before, after: input }),
   ]);

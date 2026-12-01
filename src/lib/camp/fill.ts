@@ -172,6 +172,7 @@ function fakeRooms(n: number, capacity: number): RoomWithOccupants[] {
     room_type_name: "",
     block_id: null,
     block_name: null,
+    floor: null,
     label: `__new-${i}`,
     gender: "female" as const,
     capacity,

@@ -93,6 +93,8 @@ export type Room = {
   /** The block it sits in, if any. */
   block_id: string | null;
   block_name: string | null;
+  /** Floor the venue lists it on; 1 is the ground floor. null when not set. */
+  floor: number | null;
   label: string;
   gender: Gender;
   capacity: number;
@@ -100,7 +102,7 @@ export type Room = {
   occupied: number;
 };
 
-export type RoomInput = Pick<Room, "room_type_id" | "label" | "gender" | "capacity"> & { block_id?: string | null };
+export type RoomInput = Pick<Room, "room_type_id" | "label" | "gender" | "capacity"> & { block_id?: string | null; floor?: number | null };
 
 export type Staff = {
   email: string;
