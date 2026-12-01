@@ -62,9 +62,11 @@ describe("checking in", () => {
     await checkInOpens(camp.id);
     const owner = await paidUp(camp, roomTypeId, { full_name: "Group Owner Test", gender: "male" });
     const friend = await paidUp(camp, roomTypeId, { full_name: "Group Friend Test", gender: "male" });
+    await venueRooms(camp.id, roomTypeId, "male", ["D1-448"], 1);
     await createGroup(owner);
     await joinByCode(friend, (await getGroupFor(owner.id))!.code);
     const room = (await getMyRoom(owner.id))!.label;
+    expect(room).toBe("D1-448");
     for (const p of [owner, friend]) {
       const r = await markScan(ACTOR, camp.id, p.id, "checkin");
       expect(r.room).toMatchObject({ label: room, placed: false });
@@ -81,11 +83,12 @@ describe("checking in", () => {
 });
 
 describe("key bearers", () => {
-  it("are whoever made the room, or the first person put in it", async () => {
+  it("are the first person put in each room (or whoever made it)", async () => {
     const { camp, roomTypeId } = await openCamp();
     await checkInOpens(camp.id);
     const owner = await paidUp(camp, roomTypeId, { full_name: "Group Owner Test", gender: "male" });
     const friend = await paidUp(camp, roomTypeId, { full_name: "Group Friend Test", gender: "male" });
+    await venueRooms(camp.id, roomTypeId, "male", ["D1-449"], 1);
     await createGroup(owner);
     await joinByCode(friend, (await getGroupFor(owner.id))!.code);
     await venueRooms(camp.id, roomTypeId, "female", ["D1-448"]);
@@ -96,7 +99,8 @@ describe("key bearers", () => {
 
     const { rows } = await listKeyBearers(camp.id);
     const byName = Object.fromEntries(rows.map((r) => [r.bearer.full_name, r.why]));
-    expect(byName).toEqual({ "Group Owner Test": "made", "First Arrival Test": "first" });
+    // Groups no longer make their own rooms, so the owner is simply the first person put in theirs.
+    expect(byName).toEqual({ "Group Owner Test": "first", "First Arrival Test": "first" });
     expect(rows).toHaveLength(2);
   });
 });

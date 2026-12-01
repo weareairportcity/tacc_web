@@ -4,6 +4,7 @@ import { assignPerson } from "./assignments";
 import { getCamp } from "./camps";
 import { pushMany } from "./notify";
 import { getRegistration } from "./registrations";
+import { fillOrder } from "./room-order";
 import { logCampSms } from "./sms-log";
 import { smsPartsOf } from "@/lib/sms-plain";
 
@@ -30,17 +31,6 @@ async function placedRoom(registrationId: string) {
     [registrationId],
   );
   return row?.label ?? null;
-}
-
-const num = (a: Open, b: Open) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" });
-
-/** Order rooms are filled in, as a sort rank: lower is first. */
-function fillOrder(gender: string, a: Open, b: Open) {
-  const rank = (r: Open) => (gender === "female" ? (r.floor === 1 ? 100 : (r.floor ?? 50)) : (r.floor ?? 50));
-  const diff = rank(a) - rank(b);
-  if (diff) return diff;
-  // Women on the ground floor start from the far end; everyone else from the lowest number.
-  return gender === "female" && a.floor === 1 ? num(b, a) : num(a, b);
 }
 
 /** The next room with a free bed for this room type and gender, in the order above. */

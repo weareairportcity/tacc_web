@@ -2,10 +2,11 @@ import { batch, query } from "@/lib/cf";
 import { auditStatement } from "./audit";
 import { checkId } from "./camps";
 import { GROUP_CODE_LENGTH, generateGroupCode, normalizeCode } from "./codes";
-import { isAutoRoomLabel, nextRoomLabels } from "./fill";
+import { isAutoRoomLabel } from "./fill";
 import { allow } from "./rate-limit";
 import { todayInGhana } from "./registrations";
-import { createRooms, getRoomType, listRooms } from "./rooms";
+import { getRoomType } from "./rooms";
+import { fillOrder } from "./room-order";
 import { CampError, type Group, type GroupMember, type GroupState, type Registration } from "./types";
 
 /**
@@ -148,15 +149,25 @@ async function emptyAutoRoomStatements(roomId: string | null) {
   return [deleteEmptyRoomStatement(roomId)];
 }
 
-async function openRoomFor(me: Registration): Promise<{ id: string; label: string; capacity: number }> {
+/**
+ * A new group's room: the first empty venue room for their room type and sex, in the order rooms are used
+ * (see room-order.ts), with at least as many beds as the room type so the whole group fits. When there is
+ * none (the camp has no rooms yet, or none of that kind is empty) the group starts without a room and a
+ * coordinator places it. A group never makes up a room of its own.
+ */
+async function emptyVenueRoomFor(me: Registration): Promise<{ id: string; label: string; capacity: number } | null> {
   const type = await getRoomType(me.room_type_id);
   if (!type) throw new CampError("Unknown room type.");
-  const labels = (await listRooms(me.camp_id)).map((r) => r.label);
-  const [label] = nextRoomLabels(labels, me.gender, type.name, type.capacity, 1);
-  const [id] = await createRooms(actorOf(me), me.camp_id, [
-    { room_type_id: type.id, label, gender: me.gender, capacity: type.capacity },
-  ]);
-  return { id, label, capacity: type.capacity };
+  const empty = await query<{ id: string; label: string; capacity: number; floor: number | null; gender: "male" | "female"; name: string }>(
+    "app",
+    `SELECT x.id, x.label, x.capacity, x.floor, x.gender, t.name
+     FROM camp_rooms x JOIN camp_room_types t ON t.id = x.room_type_id
+     WHERE x.camp_id = ? AND x.room_type_id = ? AND x.gender = ? AND x.capacity >= ?
+       AND NOT EXISTS (SELECT 1 FROM camp_room_assignments a WHERE a.room_id = x.id)`,
+    [me.camp_id, type.id, me.gender, type.capacity],
+  );
+  const venue = empty.filter((r) => !isAutoRoomLabel(r.label, r.gender, r.name, r.capacity)).sort((x, y) => fillOrder(me.gender, x, y))[0];
+  return venue ? { id: venue.id, label: venue.label, capacity: venue.capacity } : null;
 }
 
 /** Starts a group with `me` as its owner and only member. Returns the group id. Opens their room. */
@@ -169,9 +180,9 @@ export async function createGroup(me: Registration): Promise<string> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const id = crypto.randomUUID();
     const code = generateGroupCode();
-    let room: { id: string; label: string; capacity: number } | undefined;
+    let room: { id: string; label: string; capacity: number } | null = null;
     try {
-      room = await openRoomFor(me);
+      room = await emptyVenueRoomFor(me);
       const results = await batch("app", [
         {
           sql: `INSERT INTO camp_groups (id, camp_id, room_type_id, gender, code, owner_registration_id)
@@ -188,31 +199,31 @@ export async function createGroup(me: Registration): Promise<string> {
           action: "group.create",
           entity: "group",
           entityId: id,
-          after: { code, room_type_id: me.room_type_id, gender: me.gender, room_id: room.id },
+          after: { code, room_type_id: me.room_type_id, gender: me.gender, room_id: room?.id ?? null },
           ifChanged: true,
         }),
         {
           sql: "INSERT INTO camp_group_members (group_id, registration_id) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM camp_groups WHERE id = ?)",
           params: [id, me.id, id],
         },
-        assignToRoomStatement(actorOf(me), room.id, me.id),
-        auditStatement({
-          actor: actorOf(me),
-          campId: me.camp_id,
-          action: "room.assign",
-          entity: "room",
-          entityId: room.id,
-          after: { registration_id: me.id, group_id: id },
-          ifChanged: true,
-        }),
+        ...(room
+          ? [
+              assignToRoomStatement(actorOf(me), room.id, me.id),
+              auditStatement({
+                actor: actorOf(me),
+                campId: me.camp_id,
+                action: "room.assign",
+                entity: "room",
+                entityId: room.id,
+                after: { registration_id: me.id, group_id: id },
+                ifChanged: true,
+              }),
+            ]
+          : []),
       ]);
-      if (!results[0].results.length) {
-        await batch("app", [deleteEmptyRoomStatement(room.id)]);
-        throw new CampError("You're already in a group. Leave it first.");
-      }
+      if (!results[0].results.length) throw new CampError("You're already in a group. Leave it first.");
       return id;
     } catch (err) {
-      if (room) await batch("app", [deleteEmptyRoomStatement(room.id)]).catch(() => null);
       last = err;
       if (err instanceof CampError) throw err;
       if (!String(err instanceof Error ? err.message : err).includes("UNIQUE")) throw err;
@@ -256,17 +267,8 @@ async function explainJoin(me: Registration, groupId: string): Promise<CampError
 }
 
 async function join(me: Registration, groupId: string) {
-  let roomId = await roomIdForGroup(groupId);
-  if (!roomId) {
-    try {
-      roomId = (await openRoomFor(me)).id;
-    } catch (err) {
-      if (err instanceof CampError) throw err;
-      if (!String(err instanceof Error ? err.message : err).includes("UNIQUE")) throw err;
-      roomId = await roomIdForGroup(groupId);
-    }
-  }
-  if (!roomId) throw new CampError("That group doesn't have a room yet. Ask them to send the link again.");
+  // The group's room, if it has one. A group a coordinator hasn't placed yet has none: they just join it.
+  const roomId = await roomIdForGroup(groupId);
   const results = await batch("app", [
     joinStatement(groupId, me.id),
     auditStatement({
@@ -278,16 +280,20 @@ async function join(me: Registration, groupId: string) {
       after: { registration_id: me.id, room_id: roomId },
       ifChanged: true,
     }),
-    assignToRoomStatement(actorOf(me), roomId, me.id),
-    auditStatement({
-      actor: actorOf(me),
-      campId: me.camp_id,
-      action: "room.assign",
-      entity: "room",
-      entityId: roomId,
-      after: { registration_id: me.id, group_id: groupId },
-      ifChanged: true,
-    }),
+    ...(roomId
+      ? [
+          assignToRoomStatement(actorOf(me), roomId, me.id),
+          auditStatement({
+            actor: actorOf(me),
+            campId: me.camp_id,
+            action: "room.assign",
+            entity: "room",
+            entityId: roomId,
+            after: { registration_id: me.id, group_id: groupId },
+            ifChanged: true,
+          }),
+        ]
+      : []),
   ]);
   if (!results[0].results.length) throw await explainJoin(me, groupId);
 }

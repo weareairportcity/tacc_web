@@ -247,16 +247,16 @@ describe("what people see", () => {
     await paidUp(camp, roomTypeId, { gender: "male" });
 
     expect(await listPools(camp.id)).toEqual([
-      { room_type_id: roomTypeId, room_type_name: "Hostel", gender: "female", fully_paid: 6, assigned: 3, beds: 12 },
+      { room_type_id: roomTypeId, room_type_name: "Hostel", gender: "female", fully_paid: 6, assigned: 3, beds: 8 },
       { room_type_id: roomTypeId, room_type_name: "Hostel", gender: "male", fully_paid: 1, assigned: 0, beds: 0 },
     ]);
     const board = await getPoolBoard(camp.id, roomTypeId, "female");
     expect(board.groups).toEqual([]);
     expect(board.people.map((p) => p.id).sort()).toEqual(unmatched.map((p) => p.id).sort());
+    // The group took the first empty venue room (A1) instead of making its own, and the placed person joined it.
     expect(board.rooms.map((r) => [r.label, Number(r.occupied)])).toEqual([
-      ["A1", 1],
+      ["A1", 3],
       ["A2", 0],
-      ["W-HST4-01", 2],
     ]);
   });
 });
@@ -275,13 +275,14 @@ describe("creating rooms for Place everyone", () => {
     const [owner, a] = people;
     await groupOf(owner, [a]);
     const waiting = await getPoolBoard(camp.id, roomTypeId, "female");
-    expect(extraRoomsNeeded(waiting, 4)).toBe(1);
+    // The group waits without a room of its own, and the three others need one more.
+    expect(extraRoomsNeeded(waiting, 4)).toBe(2);
     const labels = nextRoomLabels(
       waiting.rooms.map((r) => r.label),
       "female",
       "Hostel",
       4,
-      1,
+      2,
     );
     await createRooms(
       ACTOR,

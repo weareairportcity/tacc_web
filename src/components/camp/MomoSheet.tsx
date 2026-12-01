@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Smartphone } from "lucide-react";
 import { Busy } from "@/components/camp/brand";
+import { ModalCard } from "@/components/camp/ModalCard";
 import { CHANNELS, guessChannel, type Channel, type Payer, type Started } from "@/lib/camp/momo";
 import { ErrorText, inputClass, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
@@ -95,8 +95,8 @@ function MomoSheet({ flow, defaultPhone }: { flow: MomoFlow & { done: (r: Result
     }
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Pay with mobile money">
+  return (
+    <ModalCard label="Pay with mobile money" onCancel={() => flow.done({ ok: false, error: "" })}>
       <form
         className="flex w-full max-w-[420px] flex-col gap-4 rounded-t-[20px] bg-white p-5 sm:rounded-[20px]"
         onSubmit={(e) => {
@@ -167,8 +167,7 @@ function MomoSheet({ flow, defaultPhone }: { flow: MomoFlow & { done: (r: Result
           Cancel
         </button>
       </form>
-    </div>,
-    document.body,
+    </ModalCard>
   );
 }
 

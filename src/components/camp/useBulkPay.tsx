@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Busy } from "@/components/camp/brand";
+import { ModalCard } from "@/components/camp/ModalCard";
 import { useMomoFlow } from "@/components/camp/MomoSheet";
 import { ErrorText, inputClass, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
 import { MOMO_NEEDED } from "@/lib/camp/momo";
@@ -92,8 +92,8 @@ function HowMuchSheet({ who, done }: { who: PayWho[]; done: (c: Chosen) => void 
     done({ amounts: Object.fromEntries(who.map((p, i) => [p.id, parsed[i]!])) });
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="How much to pay">
+  return (
+    <ModalCard label="How much to pay" onCancel={() => done(null)}>
       <form
         className="flex max-h-[90vh] w-full max-w-[460px] flex-col gap-4 overflow-y-auto rounded-t-[20px] bg-white p-5 sm:rounded-[20px]"
         onSubmit={(e) => {
@@ -160,7 +160,6 @@ function HowMuchSheet({ who, done }: { who: PayWho[]; done: (c: Chosen) => void 
           Cancel
         </button>
       </form>
-    </div>,
-    document.body,
+    </ModalCard>
   );
 }

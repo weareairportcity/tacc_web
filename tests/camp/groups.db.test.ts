@@ -3,7 +3,7 @@ import { query } from "@/lib/cf";
 import { formatGroupCode } from "@/lib/camp/codes";
 import { getMyRoom } from "@/lib/camp/assignments";
 import { createGroup, getGroupFor, joinByCode, leaveGroup, removeMember } from "@/lib/camp/groups";
-import { listRooms } from "@/lib/camp/rooms";
+import { createRooms, listRooms } from "@/lib/camp/rooms";
 import { cancelRegistration, getRegistration, register } from "@/lib/camp/registrations";
 import { createRoomType } from "@/lib/camp/rooms";
 import type { Camp, Registration } from "@/lib/camp/types";
@@ -41,17 +41,17 @@ describe("creating a group", () => {
     await expect(createGroup(ama)).rejects.toThrow("already in a group");
   });
 
-  it("opens a room coordinators can see, and puts joiners in it", async () => {
+  it("starts without a room when the camp has none, and joiners join it; a coordinator places them", async () => {
     const { camp, people: [ama, esi] } = await campWith(2);
     await createGroup(ama);
-    const rooms = await listRooms(camp.id);
-    expect(rooms.map((r) => [r.label, Number(r.occupied), r.gender])).toEqual([["W-HST4-01", 1, "female"]]);
-    expect(await getMyRoom(ama.id)).toMatchObject({ label: "W-HST4-01" });
+    // No rooms yet, and a group never makes one up.
+    expect(await listRooms(camp.id)).toEqual([]);
+    expect(await getMyRoom(ama.id)).toBeNull();
     await joinByCode(esi, await codeOf(ama));
-    expect(Number((await listRooms(camp.id))[0].occupied)).toBe(2);
-    expect(await getMyRoom(esi.id)).toMatchObject({ label: "W-HST4-01" });
+    expect((await getGroupFor(esi.id))?.members).toHaveLength(2);
+    expect(await getMyRoom(esi.id)).toBeNull();
     await leaveGroup(esi);
-    expect(Number((await listRooms(camp.id))[0].occupied)).toBe(1);
+    expect((await getGroupFor(ama.id))?.members).toHaveLength(1);
     await leaveGroup(ama);
     expect(await listRooms(camp.id)).toEqual([]);
   });
@@ -288,5 +288,30 @@ describe("cancelling a registration", () => {
 
     await pastDeadline(camp);
     expect((await cancelRegistration(ACTOR, b.id)).warning).toMatch(/closed by the deadline.*1 of 4/);
+  });
+});
+
+describe("a new group's room, once the venue rooms are in", () => {
+  it("uses the first empty venue room for their type and sex instead of making M-...-01, and keeps it when the group empties", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    await createRooms(ACTOR, camp.id, [
+      { room_type_id: roomTypeId, label: "D1-448", gender: "male", capacity: 4, floor: 1 },
+      { room_type_id: roomTypeId, label: "D1-449", gender: "male", capacity: 4, floor: 1 },
+      { room_type_id: roomTypeId, label: "D2-472", gender: "female", capacity: 4, floor: 2 },
+    ]);
+    const a = await paidUp(camp, roomTypeId, { full_name: "Group Owner Test", gender: "male" });
+    const b = await paidUp(camp, roomTypeId, { full_name: "Group Second Test", gender: "male" });
+    const w = await paidUp(camp, roomTypeId, { full_name: "Group Woman Test", gender: "female" });
+    await createGroup(a);
+    await createGroup(b); // a second, separate group
+    await createGroup(w);
+    const rooms = await listRooms(camp.id);
+    expect(rooms.map((r) => r.label).sort()).toEqual(["D1-448", "D1-449", "D2-472"]);
+    expect((await getMyRoom(a.id))!.label).toBe("D1-448");
+    expect((await getMyRoom(b.id))!.label).toBe("D1-449");
+    expect((await getMyRoom(w.id))!.label).toBe("D2-472");
+    // Leaving doesn't delete a venue room.
+    await leaveGroup(a);
+    expect((await listRooms(camp.id)).map((r) => r.label)).toContain("D1-448");
   });
 });
