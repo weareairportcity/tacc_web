@@ -1,4 +1,5 @@
 import { query, querySoon } from "@/lib/cf";
+import { CONTACT_PHONE_SQL } from "./contact";
 import { APP_STATE_SQL, type AppState } from "./app-first";
 import { CHURCHES, FELLOWSHIPS, PFCCS, groupForFellowship } from "@/lib/fellowships";
 import { scopeSql, type Scope } from "./scope";
@@ -133,7 +134,7 @@ function filterSql(filters: PeopleFilters, { phoneSearch }: { phoneSearch: boole
   if (filters.q) {
     const digits = filters.q.replace(/\D/g, "").replace(/^0/, "");
     if (phoneSearch && digits.length >= 3) {
-      where.push("(r.full_name LIKE ? ESCAPE '\\' OR r.phone LIKE ?)");
+      where.push(`(r.full_name LIKE ? ESCAPE '\\' OR ${CONTACT_PHONE_SQL} LIKE ?)`);
       params.push(LIKE(filters.q), `%${digits}%`);
     } else {
       where.push("r.full_name LIKE ? ESCAPE '\\'");
@@ -227,7 +228,7 @@ export async function listPeople(campId: string, filters: PeopleFilters): Promis
   const where = filterSql(filters, { phoneSearch: true });
   const rows = await query<Omit<PersonRow, "roommate"> & GroupColumns>(
     "app",
-    `SELECT r.id, r.created_at, r.full_name, r.phone, r.email, r.gender, r.fellowship, r.pfcc, r.church,
+    `SELECT r.id, r.created_at, r.full_name, ${CONTACT_PHONE_SQL} AS phone, r.email, r.gender, r.fellowship, r.pfcc, r.church,
        t.name AS room_type_name, r.status, r.price_pesewas, r.paid_pesewas,
        g.code AS group_code, c.roommate_deadline_on AS deadline, x.label AS room_label,
        r.flagged_payments AS flagged, r.shirt_size, r.any_room, r.checked_in_at, ${LAST_PAID} AS last_paid_at,
@@ -271,7 +272,7 @@ export async function listPeopleForLeader(staff: Staff, campId: string, filters:
   const where = filterSql(filters, { phoneSearch: false });
   const rows = await query<{ id: string; full_name: string; phone: string; fellowship: string; pfcc: string; status: RegistrationStatus; price_pesewas: number; paid_pesewas: number; has_room: number; last_paid_at: string | null; app: AppState } & GroupColumns>(
     "app",
-    `SELECT r.id, r.full_name, r.phone, r.fellowship, r.pfcc, r.status, r.price_pesewas, r.paid_pesewas, a.room_id IS NOT NULL AS has_room,
+    `SELECT r.id, r.full_name, ${CONTACT_PHONE_SQL} AS phone, r.fellowship, r.pfcc, r.status, r.price_pesewas, r.paid_pesewas, a.room_id IS NOT NULL AS has_room,
        g.code AS group_code, c.roommate_deadline_on AS deadline, ${LAST_PAID} AS last_paid_at, ${APP_STATE_SQL} AS app
      ${PEOPLE_FROM}
      WHERE r.camp_id = ?${scope.sql}${where.sql}

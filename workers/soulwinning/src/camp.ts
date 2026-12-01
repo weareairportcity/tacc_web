@@ -30,7 +30,7 @@ const ACTOR = "expresspay";
 type Provider = "expresspay" | "moolre";
 const isProvider = (p: string): p is Provider => p === "expresspay" || p === "moolre";
 /** A MoMo prompt nobody approved is given up on after this long (a late approval is still credited). */
-const MOOLRE_PROMPT_MS = 5 * 60 * 1000;
+const MOOLRE_PROMPT_MS = 60 * 1000;
 
 /** Asks the provider a payment was made with. */
 const ask = (env: AppEnv, provider: Provider, token: string) => (provider === "moolre" ? mo.status(env, token) : ep.query(env, token));
@@ -598,7 +598,7 @@ export async function payInit(request: Request, env: AppEnv) {
   const moolrePayer = provider === "moolre" ? readPayer(body) : null;
 
   const reg = await env.APP_DB.prepare(
-    `SELECT r.id, r.email, r.full_name, r.phone, r.price_pesewas, r.status, c.fee_bps, c.momo_fee_bps, c.status AS camp_status, c.name AS camp_name
+    `SELECT r.id, r.email, r.full_name, (CASE WHEN r.phone LIKE 'child:%' THEN r.guardian_phone ELSE r.phone END) AS phone, r.price_pesewas, r.status, c.fee_bps, c.momo_fee_bps, c.status AS camp_status, c.name AS camp_name
      FROM camp_registrations r JOIN camps c ON c.id = r.camp_id WHERE r.id = ?`,
   )
     .bind(registrationId)
@@ -639,10 +639,14 @@ export async function payInit(request: Request, env: AppEnv) {
   }
   for (const p of open0 ?? []) {
     if ((await settle(env, p, true)) === "pending") {
+      // A Moolre prompt is given up on after MOOLRE_PROMPT_MS, so say how long is left instead of "try again".
+      const left = Math.max(5, Math.ceil((MOOLRE_PROMPT_MS - (Date.now() - Date.parse(p.created_at))) / 1000));
       throw new HttpError(
         409,
         p.method === "momo"
-          ? "Your last MoMo payment is still waiting. Approve or decline it on your phone, then try again."
+          ? p.provider === "moolre"
+            ? `Your last MoMo prompt is still waiting. Approve it on your phone, or wait about ${left} seconds and send a new one.`
+            : "Your last MoMo payment is still waiting. Approve or decline it on your phone, then try again."
           : "Your last payment is still processing. Wait for it to finish, then try again.",
       );
     }
@@ -820,7 +824,10 @@ export async function bulkInit(request: Request, env: AppEnv) {
     callback_url?: unknown;
     payer_phone?: unknown;
     channel?: unknown;
+    /** Part payments: pesewas per registration id. A person left out pays their whole balance. */
+    amounts?: unknown;
   }>(request);
+  const partAmounts = body.amounts && typeof body.amounts === "object" && !Array.isArray(body.amounts) ? (body.amounts as Record<string, unknown>) : null;
   const campId = typeof body.camp_id === "string" && UUID.test(body.camp_id) ? body.camp_id : null;
   const ids = Array.isArray(body.registration_ids) ? [...new Set(body.registration_ids.filter((x): x is string => typeof x === "string" && UUID.test(x)))] : [];
   const paidBy = typeof body.paid_by === "string" ? body.paid_by.slice(0, 254) : "";
@@ -863,7 +870,16 @@ export async function bulkInit(request: Request, env: AppEnv) {
     }
   }
 
-  const amount = owing.reduce((sum, r) => sum + r.balance, 0);
+  // Each share is the person's whole balance, or the part the payer chose (never more than the balance).
+  const shareOf = (r: { id: string; full_name: string; balance: number }) => {
+    const want = partAmounts?.[r.id];
+    if (want === undefined) return r.balance;
+    if (typeof want !== "number" || !Number.isSafeInteger(want) || want < MIN_PESEWAS) throw new HttpError(400, "The smallest payment is GHS 1.00.");
+    if (want > r.balance) throw new HttpError(400, `${r.full_name} only has ${(r.balance / 100).toFixed(2)} left to pay.`);
+    return want;
+  };
+  const shares = owing.map((r) => ({ ...r, share: shareOf(r) }));
+  const amount = shares.reduce((sum, r) => sum + r.share, 0);
   // Coordinators aren't asked how they'll pay, so the higher rate applies.
   const fee = provider === "moolre" ? 0 : feeFor(amount, Math.max(camp.fee_bps, camp.momo_fee_bps));
   const bulkId = crypto.randomUUID();
@@ -873,13 +889,13 @@ export async function bulkInit(request: Request, env: AppEnv) {
       `INSERT INTO camp_bulk_payments (id, camp_id, reference, paid_by, note, amount_pesewas, fee_pesewas, charged_pesewas, provider)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(bulkId, campId, ref, paidBy, note, amount, fee, amount + fee, provider),
-    ...owing.map((r, i) =>
+    ...shares.map((r, i) =>
       env.APP_DB.prepare(
         `INSERT INTO camp_payments (id, registration_id, reference, amount_pesewas, fee_pesewas, charged_pesewas, bulk_id, payer_name, provider)
          SELECT ?, ?, ?, ?, 0, ?, ?, ?, ?
          WHERE NOT EXISTS (SELECT 1 FROM camp_payments WHERE registration_id = ? AND status = 'pending')
-           AND ? = (SELECT price_pesewas - paid_pesewas FROM camp_registrations WHERE id = ? AND status <> 'cancelled')`,
-      ).bind(crypto.randomUUID(), r.id, `${ref}-${i + 1}`, r.balance, r.balance, bulkId, note || paidBy, provider, r.id, r.balance, r.id),
+           AND ? <= (SELECT price_pesewas - paid_pesewas FROM camp_registrations WHERE id = ? AND status <> 'cancelled')`,
+      ).bind(crypto.randomUUID(), r.id, `${ref}-${i + 1}`, r.share, r.share, bulkId, note || paidBy, provider, r.id, r.share, r.id),
     ),
   ]);
   if (results.slice(1).some((r) => r.meta.changes !== 1)) {

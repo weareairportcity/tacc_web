@@ -1,4 +1,5 @@
 import { query } from "@/lib/cf";
+import { CONTACT_PHONE_SQL } from "./contact";
 import { COMMUNE_SENDER, sendSMS } from "@/lib/mnotify";
 import { smsPartsOf } from "@/lib/sms-plain";
 import { APP_STATE_SQL } from "./app-first";
@@ -36,7 +37,7 @@ export async function sendArrivalReminders(campId: string, o: { only?: string | 
   const link = `${o.origin.replace(/\/+$/, "")}/${camp.slug}/me`;
   const rows = await query<Row>(
     "app",
-    `SELECT r.id, r.full_name, r.phone, ${APP_STATE_SQL} AS app,
+    `SELECT r.id, r.full_name, ${CONTACT_PHONE_SQL} AS phone, ${APP_STATE_SQL} AS app,
        CASE WHEN r.arrival_day = '' OR r.arrival_time = '' OR r.transport = '' THEN 1 ELSE 0 END AS arrival,
        CASE WHEN ?2 = 1 AND NOT (r.emergency_name <> '' AND r.emergency_phone <> '' AND (r.health_none = 1 OR r.health_notes <> '')) THEN 1 ELSE 0 END AS details
      FROM camp_registrations r

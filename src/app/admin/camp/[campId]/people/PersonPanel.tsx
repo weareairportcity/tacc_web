@@ -195,7 +195,7 @@ export function PersonPanel({ campId, id, onClose, onChanged, startMode = "view"
                 setPaying(true);
                 setBlockers(null);
                 start(async () => {
-                  const r = await bulk.pay([data.person.id], "");
+                  const r = await bulk.pay([data.person.id], "", [{ id: data.person.id, name: data.person.full_name, owed: outstanding }]);
                   if (!r.ok) {
                     setPaying(false);
                     setError(r.error);

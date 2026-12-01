@@ -110,11 +110,11 @@ describe("sign-in codes", () => {
 
   it("can be replaced by phone, which retires the old code", async () => {
     const { camp, id, code } = await registered({ phone: "0245550404" });
-    const reset = await resetCode(camp.id, "+233 24 555 0404");
-    expect(reset).toMatchObject({ id, phone: "233245550404" });
+    const [reset] = await resetCode(camp.id, "+233 24 555 0404");
+    expect(reset).toMatchObject({ id, phone: "233245550404", child: false });
     expect(await findByCode(camp.id, code)).toBeNull();
-    expect((await findByCode(camp.id, reset!.code))?.id).toBe(id);
-    expect(await resetCode(camp.id, "0209999999")).toBeNull();
+    expect((await findByCode(camp.id, reset.code))?.id).toBe(id);
+    expect(await resetCode(camp.id, "0209999999")).toEqual([]);
   });
 });
 

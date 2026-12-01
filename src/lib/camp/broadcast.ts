@@ -4,6 +4,7 @@ import { smsPartsOf } from "@/lib/sms-plain";
 import { APP_STATE_SQL, type AppState } from "./app-first";
 import { auditStatement } from "./audit";
 import { checkId } from "./camps";
+import { CONTACT_PHONE_SQL } from "./contact";
 import { pushMany } from "./notify";
 import { coordinatorText, firstName, MAX_COORDINATOR_MESSAGE } from "./sms";
 import { logCampSms } from "./sms-log";
@@ -20,14 +21,14 @@ export { AUDIENCES, type Audience };
  * camp_sms_log so the page shows what it cost.
  */
 
-export type Recipient = { id: string; full_name: string; phone: string; status: RegistrationStatus; app: AppState };
+export type Recipient = { id: string; full_name: string; phone: string; status: RegistrationStatus; app: AppState; child?: number };
 
 /** Everyone who can get a message: registered, not cancelled, with a Ghana mobile number. */
 export function listRecipients(campId: string) {
   return query<Recipient>(
     "app",
-    `SELECT r.id, r.full_name, r.phone, r.status, ${APP_STATE_SQL} AS app FROM camp_registrations r
-     WHERE r.camp_id = ? AND r.status <> 'cancelled' AND r.phone GLOB '233[0-9]*' AND length(r.phone) = 12
+    `SELECT r.id, r.full_name, ${CONTACT_PHONE_SQL} AS phone, r.status, ${APP_STATE_SQL} AS app, r.phone LIKE 'child:%' AS child FROM camp_registrations r
+     WHERE r.camp_id = ? AND r.status <> 'cancelled' AND ${CONTACT_PHONE_SQL} GLOB '233[0-9]*' AND length(${CONTACT_PHONE_SQL}) = 12
      ORDER BY r.full_name`,
     [checkId(campId, "camp")],
   );
@@ -76,7 +77,7 @@ async function deliver(actor: string, camp: Camp, people: Recipient[], text: str
   for (let i = 0; i < toText.length; i += PARALLEL) {
     await Promise.all(
       toText.slice(i, i + PARALLEL).map(async (p) => {
-        const sms = coordinatorText(p.full_name, text);
+        const sms = coordinatorText(p.full_name, text, !!p.child);
         if (await sendSMS(p.phone, sms, COMMUNE_SENDER).catch(() => false)) {
           texts++;
           credits += smsPartsOf(sms);

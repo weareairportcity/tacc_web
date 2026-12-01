@@ -63,7 +63,7 @@ export async function medicalCard(actor: string, campId: string, registrationId:
   const [roommates] = await Promise.all([
     query<Roommate>(
       "app",
-      `SELECT o.id, o.full_name, o.phone FROM camp_room_assignments a
+      `SELECT o.id, o.full_name, (CASE WHEN o.phone LIKE 'child:%' THEN o.guardian_phone ELSE o.phone END) AS phone FROM camp_room_assignments a
        JOIN camp_room_assignments b ON b.room_id = a.room_id AND b.registration_id <> a.registration_id
        JOIN camp_registrations o ON o.id = b.registration_id
        WHERE a.registration_id = ? ORDER BY o.full_name COLLATE NOCASE`,

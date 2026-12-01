@@ -296,7 +296,7 @@ type PaidPerson = {
 
 const person = (env: AppEnv, registrationId: string) =>
   env.APP_DB.prepare(
-    `SELECT r.full_name, r.phone, r.status, r.price_pesewas, r.paid_pesewas, c.id AS camp_id, c.name AS camp_name, c.slug,
+    `SELECT r.full_name, (CASE WHEN r.phone LIKE 'child:%' THEN r.guardian_phone ELSE r.phone END) AS phone, r.status, r.price_pesewas, r.paid_pesewas, c.id AS camp_id, c.name AS camp_name, c.slug,
             c.payment_due_on, c.roommate_deadline_on, c.ends_on, COALESCE(t.name, '') AS room_type_name
      FROM camp_registrations r JOIN camps c ON c.id = r.camp_id LEFT JOIN camp_room_types t ON t.id = r.room_type_id
      WHERE r.id = ?`,

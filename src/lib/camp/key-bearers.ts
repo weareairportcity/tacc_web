@@ -1,4 +1,5 @@
 import { query } from "@/lib/cf";
+import { CONTACT_PHONE_SQL } from "./contact";
 import { listRoomsWithOccupants } from "./assignments";
 import { checkId } from "./camps";
 
@@ -32,7 +33,7 @@ export async function listKeyBearers(campId: string): Promise<{ rows: KeyBearer[
     query<{ entity_id: string; actor: string }>("app", "SELECT entity_id, actor FROM camp_audit_log WHERE camp_id = ? AND action = 'room.create'", [campId]),
     query<{ id: string; phone: string }>(
       "app",
-      "SELECT r.id, r.phone FROM camp_registrations r WHERE r.camp_id = ? AND r.id IN (SELECT registration_id FROM camp_room_assignments)",
+      `SELECT r.id, ${CONTACT_PHONE_SQL} AS phone FROM camp_registrations r WHERE r.camp_id = ? AND r.id IN (SELECT registration_id FROM camp_room_assignments)`,
       [campId],
     ),
   ]);

@@ -115,7 +115,7 @@ export function FellowshipMembers({ campId, leader, rows }: { campId: string; le
                 disabled={pending}
                 onClick={() =>
                   start(async () => {
-                    const r = await bulk.pay([p.id], "");
+                    const r = await bulk.pay([p.id], "", [{ id: p.id, name: p.full_name, owed: p.price_pesewas - p.paid_pesewas }]);
                     if (!r.ok) return toast(r.error, { tone: "error" });
                     await leaveTo(r.data);
                   })

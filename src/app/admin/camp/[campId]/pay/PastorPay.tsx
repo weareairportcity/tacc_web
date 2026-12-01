@@ -135,7 +135,7 @@ export function PastorPay({ campId, rows }: { campId: string; rows: PayRow[] }) 
               onClick={() =>
                 start(async () => {
                   setError("");
-                  const r = await bulk.pay(chosen.map((p) => p.id), "");
+                  const r = await bulk.pay(chosen.map((p) => p.id), "", chosen.map((p) => ({ id: p.id, name: p.full_name, owed: owes(p) })));
                   if (!r.ok) return setError(r.error);
                   await leaveTo(r.data);
                 })

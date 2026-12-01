@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BedDouble, Bus, Church, CircleSlash, HeartPulse, Shirt, User } from "lucide-react";
+import { BedDouble, Bus, CircleSlash, HeartPulse, Shirt, User } from "lucide-react";
 import { formatCedis } from "@/lib/camp/money";
 import { SHIRT_SIZES, type RegistrationInput, type RoomType } from "@/lib/camp/types";
 import { HumanCheck, waitForHuman } from "@/components/camp/HumanCheck";
@@ -12,6 +12,7 @@ import { Busy } from "@/components/camp/brand";
 import { placesState } from "@/components/camp/places";
 import { ErrorText, Field, inputClass, primaryButtonClass, secondaryButtonClass, titleClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
+import { CHILDREN_FELLOWSHIP } from "@/lib/camp/contact";
 import { registerAction } from "../actions";
 import { FULL_NAME_PROBLEM, isFullName } from "@/lib/camp/names";
 import { ArrivalFields } from "@/components/camp/ArrivalFields";
@@ -61,6 +62,8 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
     health_notes: "",
     health_none: false,
   });
+  // Children's Church: a child with no phone or email registers through a parent or guardian, whose phone and email these are.
+  const childMode = values.no_contact === true && values.fellowship === CHILDREN_FELLOWSHIP;
   const [error, setError] = useState("");
   const [errorAt, setErrorAt] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -70,7 +73,10 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
   humanRef.current = human;
   const [round, setRound] = useState(0);
   // About you (and emergency/health when the camp asks), then room type, then the code.
-  const [step, setStep] = useState<1 | 2>(1);
+  const pages = detailsRequired ? (["about", "details", "room"] as const) : (["about", "room"] as const);
+  const [step, setStep] = useState(1);
+  const page = pages[step - 1];
+  const stepNames = detailsRequired ? ["About you", "Emergency and health", "Your room type", "Your code"] : ["About you", "Your room type", "Your code"];
   const aboutYou = useRef<HTMLDivElement>(null);
 
   const miss = (id: string, message: string) => {
@@ -91,9 +97,16 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
   const checkAboutYou = () => {
     if (!isFullName(values.full_name)) return miss("full_name", FULL_NAME_PROBLEM);
     if (values.gender !== "female" && values.gender !== "male") return miss("gender", "Pick female or male so we can place you in the right room.");
-    if (!values.phone.trim()) return miss("phone", "Enter your phone number.");
-    if (!values.email.trim()) return miss("email", "Enter your email address.");
+    if (!values.fellowship) return miss("fellowship", "Choose the fellowship.");
+    if (churches.length > 1 && !values.church) return miss("church", "Choose the church.");
+    if (!values.phone.trim()) return miss("phone", childMode ? "Enter your phone number, as the child's parent or guardian." : "Enter your phone number.");
+    if (!values.email.trim()) return miss("email", childMode ? "Enter your email address, as the child's parent or guardian." : "Enter your email address.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) return miss("email", "Enter a valid email address.");
+    if (childMode) {
+      if (!String(values.guardian_name ?? "").trim()) return miss("guardian_name", "Enter your name, as the child's parent or guardian.");
+      if (values.guardian_consent !== true) return miss("guardian_consent", "Tick that you are the child's parent or guardian and agree to them coming.");
+      return true;
+    }
     if (values.is_minor !== true && values.is_minor !== false) return miss("age", "Tell us whether you are under 18.");
     if (values.is_minor) {
       if (!String(values.guardian_name ?? "").trim()) return miss("guardian_name", "Enter your parent or guardian's name.");
@@ -104,8 +117,6 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
   };
 
   const checkRoom = () => {
-    if (!values.fellowship) return miss("fellowship", "Choose your fellowship.");
-    if (churches.length > 1 && !values.church) return miss("church", "Choose your church.");
     if (!values.room_type_id) return miss("room", "Pick a room type.");
     if (!values.arrival_day) return miss("arrival_day", "Choose the day you'll arrive at camp.");
     if (!values.arrival_time) return miss("arrival_time", "Choose the time of day you'll arrive.");
@@ -124,11 +135,18 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
   };
 
   const next = () => {
-    if (!checkAboutYou()) return;
-    if (detailsRequired && !checkDetails()) return;
+    if (page === "about" && !checkAboutYou()) return;
+    if (page === "details" && !checkDetails()) return;
     setError("");
     setErrorAt(null);
-    setStep(2);
+    setStep((n) => n + 1);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const back = () => {
+    setError("");
+    setErrorAt(null);
+    setStep((n) => Math.max(1, n - 1));
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -153,19 +171,25 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!checkAboutYou() || (detailsRequired && !checkDetails())) {
+    if (!checkAboutYou()) {
       setStep(1);
       return;
     }
-    if (!checkRoom()) {
+    if (detailsRequired && !checkDetails()) {
       setStep(2);
+      return;
+    }
+    if (!checkRoom()) {
+      setStep(pages.length);
       return;
     }
     setError("");
     setErrorAt(null);
     startTransition(async () => {
       const token = await waitForHuman(() => humanRef.current, () => setRound((n) => n + 1));
-      const result = await registerAction(slug, values, token);
+      // A child registers through a parent or guardian: the phone and email given are theirs.
+      const payload = childMode ? { ...values, is_minor: true, guardian_phone: values.phone } : { ...values, no_contact: false };
+      const result = await registerAction(slug, payload, token);
       if (!result.ok) {
         setRound((n) => n + 1);
         // If a room type filled while they were typing, keep everything and send them back to Room.
@@ -174,6 +198,7 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
           document.getElementById("room")?.scrollIntoView({ behavior: "smooth", block: "start" });
         }
         // Something about them (a phone, an email) needs fixing: back to step 1, everything kept.
+        else if (detailsRequired && /emergency|health/i.test(result.error)) setStep(2);
         else if (/phone|email|name|gender|guardian|emergency|health/i.test(result.error)) setStep(1);
         return setError(result.error);
       }
@@ -186,9 +211,9 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
   if (code) {
     return (
       <section className="cm-rise flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-seline-hero">
-        <Steps step={3} />
-        <h2 className={titleClass}>You&apos;re registered</h2>
-        <p className="text-[15px] leading-relaxed text-warm-gray">This is your sign-in code. We&apos;ve texted it to you too.</p>
+        <Steps names={stepNames} step={stepNames.length} />
+        <h2 className={titleClass}>{childMode ? `${values.full_name.trim().split(/\s+/)[0]} is registered` : "You're registered"}</h2>
+        <p className="text-[15px] leading-relaxed text-warm-gray">{childMode ? "This is your child's sign-in code. We've texted it to your phone too." : "This is your sign-in code. We've texted it to you too."}</p>
         <p className="rounded-[10px] bg-stone-canvas py-5 text-center font-mono text-[26px] font-medium tracking-[0.08em] tabular-nums">{code}</p>
         <p className="rounded-[12px] bg-cyan-tint px-4 py-3 text-[15px] leading-relaxed">
           <strong className="font-semibold">Keep this code safe.</strong>{" "}Don&apos;t delete the text. You need the code each time you sign in on a new phone. Keep it to
@@ -201,6 +226,11 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
           Pay later, go to my home
         </Link>
         <p className="text-center text-[13px] text-warm-gray">Pay any time before the due date, all at once or in parts.</p>
+        {childMode && (
+          <a href={`/camps/${slug}/register?another=1`} className={`${secondaryButtonClass} h-12 w-full`}>
+            Register another child
+          </a>
+        )}
       </section>
     );
   }
@@ -218,8 +248,8 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
 
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-5">
-      <Steps step={step} />
-      {step === 1 && (
+      <Steps names={stepNames} step={step} />
+      {page === "about" && (
         <div ref={aboutYou} className="flex flex-col gap-5">
           <ErrorText>{error}</ErrorText>
           <fieldset className={cn(fieldsetClass, "cm-rise")}>
@@ -259,7 +289,70 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
               </div>
             </div>
             {errorAt === "gender" && <ErrorText>{error}</ErrorText>}
-            <Field label="Phone number">
+            <Field label="Fellowship">
+              <select
+                id="fellowship"
+                required
+                aria-invalid={errorAt === "fellowship" || undefined}
+                className={cn(inputClass, errorAt === "fellowship" && "outline-2 outline-cyan-signal")}
+                value={values.fellowship}
+                onChange={(e) => {
+                  mark("fellowship", e.target.value, "fellowship");
+                  if (e.target.value !== CHILDREN_FELLOWSHIP) setValues((v) => ({ ...v, no_contact: false, guardian_consent: v.is_minor ? v.guardian_consent : false }));
+                }}
+              >
+                <option value="" disabled>
+                  Choose your fellowship
+                </option>
+                {fellowshipGroups.map((g) => (
+                  <optgroup key={g.pfcc} label={g.pfcc}>
+                    {g.names.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </Field>
+            {errorAt === "fellowship" && <ErrorText>{error}</ErrorText>}
+            {churches.length > 1 && (
+              <Field label="Church">
+                <select
+                  id="church"
+                  required
+                  aria-invalid={errorAt === "church" || undefined}
+                  className={cn(inputClass, errorAt === "church" && "outline-2 outline-cyan-signal")}
+                  value={values.church}
+                  onChange={(e) => mark("church", e.target.value, "church")}
+                >
+                  <option value="" disabled>
+                    Choose
+                  </option>
+                  {churches.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {errorAt === "church" && <ErrorText>{error}</ErrorText>}
+            {values.fellowship === CHILDREN_FELLOWSHIP && (
+              <label className="cm-rise flex cursor-pointer items-start gap-3 rounded-[12px] border border-stone-border bg-stone-canvas p-4 text-[15px] leading-relaxed">
+                <input
+                  type="checkbox"
+                  className="mt-1 h-5 w-5 flex-none accent-soot"
+                  checked={values.no_contact === true}
+                  onChange={(e) => setValues((v) => ({ ...v, no_contact: e.target.checked, is_minor: e.target.checked ? true : undefined, guardian_consent: false }))}
+                />
+                <span>
+                  <strong className="font-medium">This child has no phone or email of their own</strong>
+                  <span className="block text-[13px] text-warm-gray">Use their parent or guardian&apos;s phone and email below. One parent can register all their children with the same ones.</span>
+                </span>
+              </label>
+            )}
+            <Field label={childMode ? "Parent or guardian's phone" : "Phone number"} hint={childMode ? "We text the child's sign-in code to it." : undefined}>
               <input
                 id="phone"
                 required
@@ -274,7 +367,7 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
               />
             </Field>
             {errorAt === "phone" && <ErrorText>{error}</ErrorText>}
-            <Field label="Email">
+            <Field label={childMode ? "Parent or guardian's email" : "Email"}>
               <input
                 id="email"
                 required
@@ -287,6 +380,7 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
               />
             </Field>
             {errorAt === "email" && <ErrorText>{error}</ErrorText>}
+            {!childMode && (
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-medium" id="age-label">
                 Are you under 18?
@@ -309,9 +403,36 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
                 ))}
               </div>
             </div>
+            )}
             {errorAt === "age" && <ErrorText>{error}</ErrorText>}
           </fieldset>
-          {values.is_minor && (
+          {childMode && (
+            <fieldset className={cn(fieldsetClass, "cm-rise")}>
+              <Legend icon={User}>You, their parent or guardian</Legend>
+              <Field label="Your name">
+                <input
+                  id="guardian_name"
+                  autoComplete="name"
+                  aria-invalid={errorAt === "guardian_name" || undefined}
+                  className={cn(inputClass, errorAt === "guardian_name" && "outline-2 outline-cyan-signal")}
+                  value={values.guardian_name ?? ""}
+                  onChange={(e) => mark("guardian_name", e.target.value, "guardian_name")}
+                />
+              </Field>
+              {errorAt === "guardian_name" && <ErrorText>{error}</ErrorText>}
+              <label id="guardian_consent" className={cn("flex cursor-pointer items-start gap-3 rounded-[8px] p-1 text-[15px] leading-relaxed", errorAt === "guardian_consent" && "outline-2 outline-cyan-signal")}>
+                <input
+                  type="checkbox"
+                  className="mt-1 h-5 w-5 flex-none accent-soot"
+                  checked={values.guardian_consent === true}
+                  onChange={(e) => mark("guardian_consent", e.target.checked, "guardian_consent")}
+                />
+                I am this child&apos;s parent or guardian and I agree to them coming to this camp.
+              </label>
+              {errorAt === "guardian_consent" && <ErrorText>{error}</ErrorText>}
+            </fieldset>
+          )}
+          {values.is_minor && !childMode && (
             <fieldset className={cn(fieldsetClass, "cm-rise")}>
               <Legend icon={User}>Your parent or guardian</Legend>
               <p className="-mt-2 text-sm leading-relaxed text-warm-gray">Only coordinators see this, to reach them if they need to.</p>
@@ -353,8 +474,15 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
               {errorAt === "guardian_consent" && <ErrorText>{error}</ErrorText>}
             </fieldset>
           )}
-          {detailsRequired && (
-            <>
+          <button type="button" onClick={next} className={`${primaryButtonClass} h-[52px] w-full`}>
+            {detailsRequired ? "Next: emergency and health" : "Next: your room type"}
+          </button>
+        </div>
+      )}
+
+      {page === "details" && (
+        <div className="flex flex-col gap-5">
+          <ErrorText>{error}</ErrorText>
               <fieldset className={cn(fieldsetClass, "cm-rise")}>
                 <Legend icon={HeartPulse}>In any case of emergency</Legend>
                 <p className="-mt-2 text-sm leading-relaxed text-warm-gray">Who should we call in an emergency at camp?</p>
@@ -435,67 +563,18 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
                 )}
                 {errorAt === "health_consent" && <ErrorText>{error}</ErrorText>}
               </fieldset>
-            </>
-          )}
           <button type="button" onClick={next} className={`${primaryButtonClass} h-[52px] w-full`}>
             Next: your room type
+          </button>
+          <button type="button" onClick={back} className="self-center text-[15px] text-warm-gray underline underline-offset-[3px]">
+            Back to about you
           </button>
         </div>
       )}
 
-      {step === 2 && (
+      {page === "room" && (
         <>
           <ErrorText>{error}</ErrorText>
-          <fieldset className={cn(fieldsetClass, "cm-rise")}>
-            <Legend icon={Church}>Your church</Legend>
-            <Field label="Fellowship">
-              <select
-                id="fellowship"
-                required
-                aria-invalid={errorAt === "fellowship" || undefined}
-                className={cn(inputClass, errorAt === "fellowship" && "outline-2 outline-cyan-signal")}
-                value={values.fellowship}
-                onChange={(e) => mark("fellowship", e.target.value, "fellowship")}
-              >
-                <option value="" disabled>
-                  Choose your fellowship
-                </option>
-                {fellowshipGroups.map((g) => (
-                  <optgroup key={g.pfcc} label={g.pfcc}>
-                    {g.names.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </Field>
-            {errorAt === "fellowship" && <ErrorText>{error}</ErrorText>}
-            {churches.length > 1 && (
-              <Field label="Church">
-                <select
-                  id="church"
-                  required
-                  aria-invalid={errorAt === "church" || undefined}
-                  className={cn(inputClass, errorAt === "church" && "outline-2 outline-cyan-signal")}
-                  value={values.church}
-                  onChange={(e) => mark("church", e.target.value, "church")}
-                >
-                  <option value="" disabled>
-                    Choose
-                  </option>
-                  {churches.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
-            {errorAt === "church" && <ErrorText>{error}</ErrorText>}
-          </fieldset>
-
           <fieldset className={cn(fieldsetClass, "cm-rise")} style={{ animationDelay: "30ms" }}>
             <Legend icon={Bus}>Getting to camp</Legend>
             <ArrivalFields
@@ -613,8 +692,8 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
               <Link href="/camps/privacy" className="underline underline-offset-[3px]">Privacy</Link> policy.
             </p>
         </div>
-          <button type="button" disabled={pending} onClick={() => setStep(1)} className="self-center text-[15px] text-warm-gray underline underline-offset-[3px]">
-            Back to about you
+          <button type="button" disabled={pending} onClick={back} className="self-center text-[15px] text-warm-gray underline underline-offset-[3px]">
+            {detailsRequired ? "Back to emergency and health" : "Back to about you"}
           </button>
         </>
       )}
@@ -623,17 +702,16 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
 }
 
 /** "Step 1 of 3 · About you", with a bar per step: how far there is to go. */
-function Steps({ step }: { step: 1 | 2 | 3 }) {
-  const names = ["About you", "Your room type", "Your code"];
+function Steps({ names, step }: { names: string[]; step: number }) {
   return (
-    <div className="flex flex-col gap-2" aria-label={`Step ${step} of 3: ${names[step - 1]}`}>
+    <div className="flex flex-col gap-2" aria-label={`Step ${step} of ${names.length}: ${names[step - 1]}`}>
       <span aria-hidden="true" className="flex gap-1.5">
         {names.map((n, i) => (
           <span key={n} className={cn("h-1 flex-1 rounded-full", i < step ? "bg-soot" : "bg-stone-border")} />
         ))}
       </span>
       <span className="text-[13px] text-warm-gray">
-        Step {step} of 3 · {names[step - 1]}
+        Step {step} of {names.length} · {names[step - 1]}
       </span>
     </div>
   );

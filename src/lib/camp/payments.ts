@@ -86,8 +86,11 @@ export function startBulkPayment(input: {
   note: string;
   callbackUrl: string;
   payer?: Payer;
+  /** Part payments: pesewas per registration id; anyone left out pays their whole balance. */
+  amounts?: Record<string, number>;
 }) {
   return worker<BulkCheckout>("/v1/admin/camp/bulk-init", {
+    amounts: input.amounts,
     camp_id: input.campId,
     registration_ids: input.registrationIds,
     paid_by: input.paidBy,

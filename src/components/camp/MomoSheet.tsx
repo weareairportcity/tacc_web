@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Smartphone } from "lucide-react";
 import { Busy } from "@/components/camp/brand";
 import { CHANNELS, guessChannel, type Channel, type Payer, type Started } from "@/lib/camp/momo";
-import { ErrorText, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
+import { ErrorText, inputClass, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 
 /** Ghana mobile numbers are 10 digits with the leading 0; Moolre's SMS code is 6 digits (seen on MTN). */
@@ -17,6 +17,9 @@ const localDigits = (input: string) => {
   const d = input.replace(/\D/g, "");
   return (d.startsWith("233") && d.length > 3 ? `0${d.slice(3)}` : d).slice(0, PHONE_DIGITS);
 };
+
+/** 0241234567 → "024 123 4567", for the eye only; the digits are what is kept. */
+const spaced = (d: string) => [d.slice(0, 3), d.slice(3, 6), d.slice(6)].filter(Boolean).join(" ");
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -127,16 +130,21 @@ function MomoSheet({ flow, defaultPhone }: { flow: MomoFlow & { done: (r: Result
               ))}
             </div>
             <div className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium">Mobile money number</span>
-              <DigitBoxes
-                label="Mobile money number"
-                length={PHONE_DIGITS}
-                groups={[3, 6]}
-                normalize={localDigits}
-                value={phone}
+              <label htmlFor="momo-number" className="text-sm font-medium">
+                Mobile money number
+              </label>
+              {/* One plain box (not a box per digit): paste, autofill and editing in the middle all just work. */}
+              <input
+                id="momo-number"
+                type="tel"
+                inputMode="numeric"
                 autoComplete="tel-national"
+                placeholder="024 123 4567"
                 disabled={busy}
-                onChange={(v) => {
+                className={`${inputClass} text-lg tabular-nums`}
+                value={spaced(phone)}
+                onChange={(e) => {
+                  const v = localDigits(e.target.value);
                   setPhone(v);
                   const g = guessChannel(v);
                   if (g) setChannel(g);

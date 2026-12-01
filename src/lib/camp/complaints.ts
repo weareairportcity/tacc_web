@@ -1,4 +1,5 @@
 import { batch, query } from "@/lib/cf";
+import { CONTACT_PHONE_SQL } from "./contact";
 import { auditStatement } from "./audit";
 import { checkId, getCamp } from "./camps";
 import { complaintReceived, complaintResolved } from "./notify";
@@ -35,7 +36,7 @@ export { MAX_COMPLAINT } from "./complaints-shared";
 import { MAX_COMPLAINT } from "./complaints-shared";
 const PER_HOUR = 5;
 
-const SELECT = `SELECT c.id, c.created_at, c.registration_id, r.full_name, r.fellowship, r.pfcc, r.phone, c.body, c.photo_url, c.status, c.resolved_at, c.resolved_by, c.resolution_note
+const SELECT = `SELECT c.id, c.created_at, c.registration_id, r.full_name, r.fellowship, r.pfcc, ${CONTACT_PHONE_SQL} AS phone, c.body, c.photo_url, c.status, c.resolved_at, c.resolved_by, c.resolution_note
   FROM camp_complaints c JOIN camp_registrations r ON r.id = c.registration_id`;
 
 export async function createComplaint(me: Registration, rawBody: string, photoUrl = "") {

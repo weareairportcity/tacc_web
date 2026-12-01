@@ -166,6 +166,8 @@ export type RegistrationInput = {
   arrival_day?: string;
   arrival_time?: "" | "morning" | "afternoon" | "evening";
   transport?: "" | "bus" | "self";
+  /** A child in Children's Church with no phone or email: the guardian's details are the contact (email is the guardian's). */
+  no_contact?: boolean;
   /** Under 18: a parent or guardian's name and phone, and that they agree. */
   is_minor?: boolean;
   guardian_name?: string;

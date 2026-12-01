@@ -856,7 +856,7 @@ function PaySheet({ open, onClose, campId, people }: { open: boolean; onClose: (
             start(async () => {
               setError("");
               setBlockers(null);
-              const r = await bulk.pay(people.map((p) => p.id), note);
+              const r = await bulk.pay(people.map((p) => p.id), note, people.map((p) => ({ id: p.id, name: p.full_name, owed: outstandingOf(p) })));
               if (!r.ok) {
                 setError(r.error);
                 const open = await openPaymentsForAction(campId, people.map((p) => p.id));

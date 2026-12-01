@@ -601,19 +601,31 @@ export async function payLinkAction(campId: string, registrationId: string) {
  * One expressPay checkout for several people's balances. Returns where to
  * send the payer. Leaders pay for their own people only.
  */
-export async function payForPeopleAction(campId: string, registrationIds: string[], note: string, payer?: Payer) {
+export async function payForPeopleAction(campId: string, registrationIds: string[], note: string, payer?: Payer, amounts?: Record<string, number>) {
   return run(async () => {
     const staff = await requireCampRole("coordinator", "leader", "pastor");
     // Moolre sends a MoMo prompt, so it needs a number first. The pay sheet asks, then calls again.
     if (!payer && (await getPaymentProvider()) === "moolre") throw new CampError(MOMO_NEEDED);
-    await once(staff.email, "payForPeopleAction", [campId, registrationIds, note, payer ?? null]);
+    await once(staff.email, "payForPeopleAction", [campId, registrationIds, note, payer ?? null, amounts ?? null]);
     const camp = await getCamp(String(campId));
     if (!camp) throw new CampError("Unknown camp.");
     const ids = Array.isArray(registrationIds) ? registrationIds.map(String).slice(0, 100) : [];
     const leader = staff.role === "leader";
     if (leader && (await idsInScope(camp.id, ids, scopeFor(staff))).length !== new Set(ids).size) throw new CampError(`You can only pay for people in ${staff.scope_value}.`);
+    // Part payments: whole pesewas, GHS 1.00 or more, only for people in this payment.
+    const part: Record<string, number> | undefined = amounts
+      ? Object.fromEntries(
+          Object.entries(amounts)
+            .filter(([id]) => ids.includes(id))
+            .map(([id, n]) => {
+              if (!Number.isSafeInteger(n) || n < 100) throw new CampError("The smallest payment is GHS 1.00.");
+              return [id, n];
+            }),
+        )
+      : undefined;
     const checkout = await startBulkPayment({
       campId: camp.id,
+      amounts: part,
       registrationIds: ids,
       paidBy: staff.email,
       note: String(note ?? ""),

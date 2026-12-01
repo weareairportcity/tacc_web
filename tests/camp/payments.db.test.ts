@@ -726,6 +726,29 @@ describe("pay-for-people receipt", () => {
   });
 });
 
+describe("paying part of someone's balance (leader, pastor or coordinator)", () => {
+  it("pays the part chosen for each person, and the rest is still owed", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    const a = await newPerson(camp, roomTypeId); // GHS 600 each
+    const b = await newPerson(camp, roomTypeId);
+    const checkout = await startBulkPayment({ campId: camp.id, registrationIds: [a.id, b.id], paidBy: ACTOR, note: "", callbackUrl: CALLBACK, amounts: { [a.id]: 15000 } });
+    // a pays GHS 150, b pays the whole GHS 600.
+    expect(checkout.amount_pesewas).toBe(75000);
+    succeed(checkout.reference);
+    await checkBulkPayment(camp.id, checkout.reference);
+    expect(await getRegistration(a.id)).toMatchObject({ paid_pesewas: 15000, status: "partially_paid" });
+    expect(await getRegistration(b.id)).toMatchObject({ paid_pesewas: 60000, status: "fully_paid" });
+  });
+
+  it("turns away less than GHS 1.00 and more than the balance", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    const a = await newPerson(camp, roomTypeId);
+    const go = (amount: number) => startBulkPayment({ campId: camp.id, registrationIds: [a.id], paidBy: ACTOR, note: "", callbackUrl: CALLBACK, amounts: { [a.id]: amount } });
+    await expect(go(50)).rejects.toThrow("GHS 1.00");
+    await expect(go(60001)).rejects.toThrow("left to pay");
+  });
+});
+
 describe("one checkout at a time", () => {
   it("opens the same checkout again for a second tab with the same amount", async () => {
     const { id } = await registered();

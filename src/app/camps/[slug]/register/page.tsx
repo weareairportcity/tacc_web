@@ -8,13 +8,14 @@ import { CampBackLink } from "@/components/camp/photos";
 import { headlineClass } from "@/components/camp/ui";
 import { RegisterForm } from "./RegisterForm";
 
-export default async function RegisterPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function RegisterPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ another?: string }> }) {
   const { slug } = await params;
+  const another = (await searchParams).another === "1";
   const { camp, me } = await campAndAttendee(slug);
   if (!camp) notFound();
   // No redirect when signed in: registering sets the session cookie, which
   // re-renders this page, and the form must stay put to show the new code.
-  const signedIn = Boolean(me);
+  const signedIn = Boolean(me) && !another;
   if (!signedIn && !registrationOpen(camp)) redirect(`/camps/${camp.slug}`);
 
   return (

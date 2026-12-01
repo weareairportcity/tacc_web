@@ -1,4 +1,5 @@
 import { pushMany } from "./notify";
+import { CONTACT_PHONE_SQL } from "./contact";
 import { HAS_PUSH_SQL } from "./app-first";
 import { logCampSms } from "./sms-log";
 import { smsPartsOf } from "@/lib/sms-plain";
@@ -25,7 +26,7 @@ type Pending = { registration_id: string; full_name: string; phone: string; room
 export function listRoomSmsPending(campId: string): Promise<Pending[]> {
   return query<Pending>(
     "app",
-    `SELECT r.id AS registration_id, r.full_name, r.phone, x.id AS room_id, x.label, t.name AS room_type_name, ${HAS_PUSH_SQL} AS has_push
+    `SELECT r.id AS registration_id, r.full_name, ${CONTACT_PHONE_SQL} AS phone, x.id AS room_id, x.label, t.name AS room_type_name, ${HAS_PUSH_SQL} AS has_push
      FROM camp_room_assignments a
      JOIN camp_registrations r ON r.id = a.registration_id
      JOIN camp_rooms x ON x.id = a.room_id

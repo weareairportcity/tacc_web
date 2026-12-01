@@ -15,6 +15,7 @@ export function PayForSomeone({ slug, token, balance, fees, moolre = false }: { 
   const how = useHowToPay(fees);
   const momo = useMomoFlow();
   const feeBps = how.rate;
+  const [part, setPart] = useState(false);
   const [amount, setAmount] = useState(pesewasToCedisInput(balance));
   const [name, setName] = useState("");
   const [error, setError] = useState("");
@@ -50,12 +51,35 @@ export function PayForSomeone({ slug, token, balance, fees, moolre = false }: { 
     >
       {momo.sheet}
       {!moolre && <HowToPayPicker state={how} disabled={pending} />}
-      <Field label="How much?" hint={valid ? `+ ${formatCedis(fee)} fee` : `Up to ${formatCedis(balance)}`}>
-        <span className="relative flex">
-          <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-warm-gray">GHS</span>
-          <input required inputMode="decimal" className={`${inputClass} pl-12 text-lg tabular-nums`} value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </span>
-      </Field>
+      <div role="radiogroup" aria-label="Pay all or part" className="grid grid-cols-2 gap-1 rounded-full border border-stone-border bg-stone-canvas p-1">
+        {([false, true] as const).map((isPart) => (
+          <label
+            key={String(isPart)}
+            className={`cm-press flex h-11 cursor-pointer items-center justify-center rounded-full text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-cyan-signal ${part === isPart ? "bg-soot text-white" : ""}`}
+          >
+            <input
+              type="radio"
+              name="pay-how-much"
+              checked={part === isPart}
+              disabled={pending}
+              onChange={() => {
+                setPart(isPart);
+                if (!isPart) setAmount(pesewasToCedisInput(balance));
+              }}
+              className="sr-only"
+            />
+            {isPart ? "Pay part" : `Pay all ${formatCedis(balance)}`}
+          </label>
+        ))}
+      </div>
+      {part && (
+        <Field label="How much?" hint={valid ? `+ ${formatCedis(fee)} fee` : `Between ${formatCedis(100)} and ${formatCedis(balance)}`}>
+          <span className="relative flex">
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-warm-gray">GHS</span>
+            <input autoFocus required inputMode="decimal" className={`${inputClass} pl-12 text-lg tabular-nums`} value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </span>
+        </Field>
+      )}
       <Field label="Your name (optional)">
         <input autoComplete="name" className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
       </Field>

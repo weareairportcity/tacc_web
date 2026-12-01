@@ -73,6 +73,10 @@ async function limitVisitor(name: string, perPhone: number, perAddress: number, 
 // No link, so each fits one SMS part (147 characters for a 5-letter name and a 26-letter camp name).
 const registeredText = (campName: string, name: string, code: string) =>
   `Hi ${firstName(name)}, you're registered for ${campName}! Your sign-in code is ${formatCode(code)}. Keep this text to sign in. ${SIGN_OFF}`;
+const childRegisteredText = (campName: string, guardian: string, child: string, code: string) =>
+  `Hi ${firstName(guardian)}, ${firstName(child)} is registered for ${campName}! ${firstName(child)}'s sign-in code is ${formatCode(code)}. Keep this text to sign in. ${SIGN_OFF}`;
+const newChildCodeText = (campName: string, child: string, code: string) =>
+  `Hi, here is ${firstName(child)}'s new sign-in code for ${campName}: ${formatCode(code)}. The old code will no longer work. ${SIGN_OFF}`;
 const newCodeText = (campName: string, name: string, code: string) =>
   `Hi ${firstName(name)}, here is your new sign-in code for ${campName}: ${formatCode(code)}. Your old code will no longer work. ${SIGN_OFF}`;
 
@@ -104,8 +108,9 @@ export async function registerAction(slug: string, input: RegistrationInput, hum
     }
     const { id, code } = created;
     await startAttendeeSession(id, hashCode(code), camp.ends_on);
-    // The code is also on screen, so a failed text doesn't block anyone.
-    await sendCampText(camp.id, "registration", input.phone, registeredText(camp.name, input.full_name, code));
+    // The code is also on screen, so a failed text doesn't block anyone. A child's goes to the guardian's phone.
+    if (created.child) await sendCampText(camp.id, "registration", created.guardianPhone, childRegisteredText(camp.name, created.guardianName, input.full_name, code));
+    else await sendCampText(camp.id, "registration", input.phone, registeredText(camp.name, input.full_name, code));
     return { code: formatCode(code) };
   });
 }
@@ -133,8 +138,9 @@ export async function forgotCodeAction(slug: string, phone: string, human?: stri
     await limitVisitor("forgot", 5, 100, 60 * MINUTE);
     await limit(`forgot-phone:${camp.id}:${String(phone).replace(/\D/g, "").slice(-9)}`, 3, 24 * 60 * MINUTE);
     await noteAccess({ actor: "visitor", role: "visitor", event: "lost_code", campId: camp.id });
-    const reset = await resetCode(camp.id, phone);
-    if (reset) await sendCampText(camp.id, "code", reset.phone, newCodeText(camp.name, reset.name, reset.code));
+    for (const reset of await resetCode(camp.id, phone)) {
+      await sendCampText(camp.id, "code", reset.phone, reset.child ? newChildCodeText(camp.name, reset.name, reset.code) : newCodeText(camp.name, reset.name, reset.code));
+    }
     return null;
   });
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { CONTACT_PHONE_SQL } from "./contact";
 import { batch, query } from "@/lib/cf";
 import { COMMUNE_SENDER, sendSMS } from "@/lib/mnotify";
 import { auditStatement } from "./audit";
@@ -38,8 +39,8 @@ type Pending = { id: string; full_name: string; phone: string; has_push: number 
 export function listThanksPending(campId: string): Promise<Pending[]> {
   return query<Pending>(
     "app",
-    `SELECT r.id, r.full_name, r.phone, ${HAS_PUSH_SQL} AS has_push FROM camp_registrations r
-     WHERE r.camp_id = ? AND r.checked_in_at IS NOT NULL AND r.status <> 'cancelled' AND r.phone GLOB '233[0-9]*' AND length(r.phone) = 12
+    `SELECT r.id, r.full_name, ${CONTACT_PHONE_SQL} AS phone, ${HAS_PUSH_SQL} AS has_push FROM camp_registrations r
+     WHERE r.camp_id = ? AND r.checked_in_at IS NOT NULL AND r.status <> 'cancelled' AND ${CONTACT_PHONE_SQL} GLOB '233[0-9]*' AND length(${CONTACT_PHONE_SQL}) = 12
        AND NOT EXISTS (SELECT 1 FROM camp_feedback_invites i WHERE i.registration_id = r.id AND (i.texted_at IS NOT NULL OR i.answered = 1))
      ORDER BY r.full_name`,
     [checkId(campId, "camp")],

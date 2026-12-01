@@ -6,6 +6,7 @@ import { validateArrival } from "./arrival";
 import { roomStatementsForRemoval } from "./assignments";
 import { auditStatement } from "./audit";
 import { checkId } from "./camps";
+import { CHILDREN_FELLOWSHIP, CHILD_PHONE_PREFIX, CONTACT_PHONE_SQL } from "./contact";
 import { generateSignInCode, hashCode, looksLikeSignInCode, normalizeCode } from "./codes";
 import { groupStatementsForRemoval } from "./groups";
 import { getRoomType, listRoomTypes, placesFor } from "./rooms";
@@ -27,7 +28,7 @@ import {
  * cache it keeps, never written by this file except on cancel.
  */
 
-const COLUMNS = `r.id, r.created_at, r.camp_id, r.room_type_id, t.name AS room_type_name, r.full_name, r.phone,
+const COLUMNS = `r.id, r.created_at, r.camp_id, r.room_type_id, t.name AS room_type_name, r.full_name, ${CONTACT_PHONE_SQL} AS phone,
   r.email, r.gender, r.fellowship, r.pfcc, r.church, r.price_pesewas, r.paid_pesewas, r.status, r.shirt_size,
   r.any_room, r.checked_in_at, r.arrival_day, r.arrival_time, r.transport`;
 const FROM = "FROM camp_registrations r JOIN camp_room_types t ON t.id = r.room_type_id";
@@ -79,22 +80,25 @@ export function validateRegistration(raw: RegistrationInput, roomTypes: RoomType
   const full_name = tidyName(raw.full_name);
   if (!isFullName(full_name)) problems.push(FULL_NAME_PROBLEM);
   if (full_name.length > 120) problems.push("Your name is too long.");
-  const phone = normalizePhone(raw.phone);
-  if (!phone) problems.push("Enter a Ghana phone number, e.g. 055 111 2222.");
+  // A child in Children's Church has no phone or email: the guardian's are the contact.
+  const child = raw.no_contact === true;
+  const phone = child ? "" : normalizePhone(raw.phone);
+  if (!child && !phone) problems.push("Enter a Ghana phone number, e.g. 055 111 2222.");
   const email = String(raw.email ?? "").trim().toLowerCase();
-  if (!EMAIL.test(email) || email.length > 254) problems.push("Enter a valid email address.");
+  if (!EMAIL.test(email) || email.length > 254) problems.push(child ? "Enter your parent or guardian's email address." : "Enter a valid email address.");
+  if (child && raw.fellowship !== CHILDREN_FELLOWSHIP) problems.push("Only Children's Church can register without their own phone.");
   if (!GENDERS.includes(raw.gender)) problems.push("Choose male or female.");
   const fellowship = FELLOWSHIPS.find((f) => f.name === raw.fellowship);
   if (!fellowship) problems.push("Choose your fellowship.");
   if (!(CHURCHES as readonly string[]).includes(raw.church)) problems.push("Choose your church.");
   const shirt_size = checkShirtSize(raw.shirt_size, problems);
-  const is_minor = raw.is_minor === true;
+  const is_minor = child || raw.is_minor === true;
   const guardian_name = is_minor ? String(raw.guardian_name ?? "").replace(/\s+/g, " ").trim().slice(0, 120) : "";
   const guardian_phone = is_minor ? normalizePhone(String(raw.guardian_phone ?? "")) : "";
   if (is_minor) {
     if (guardian_name.length < 2) problems.push("Enter your parent or guardian's name.");
     if (!guardian_phone) problems.push("Enter your parent or guardian's phone as a Ghana number, e.g. 024 555 0101.");
-    if (raw.guardian_consent !== true) problems.push("Tick that your parent or guardian agrees to you coming.");
+    if (raw.guardian_consent !== true) problems.push(child ? "Tick that you are the child's parent or guardian and agree to them coming." : "Tick that your parent or guardian agrees to you coming.");
   }
   const emergency_name = String(raw.emergency_name ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
   const rawEmergency = String(raw.emergency_phone ?? "").trim();
@@ -118,7 +122,8 @@ export function validateRegistration(raw: RegistrationInput, roomTypes: RoomType
   if (problems.length) throw new CampError(problems.join(" "));
   return {
     full_name,
-    phone: phone!,
+    phone: child ? "" : phone!,
+    child,
     email,
     gender: raw.gender,
     fellowship: fellowship!.name,
@@ -154,14 +159,24 @@ export async function register(camp: Camp, raw: RegistrationInput, today = today
   }
   if (arrivalProblems.length) throw new CampError(arrivalProblems.join(" "));
 
-  const [existing] = await query<{ id: string }>(
-    "app",
-    "SELECT id FROM camp_registrations WHERE camp_id = ? AND phone = ?",
-    [camp.id, input.phone],
-  );
-  if (existing) throw new AlreadyRegistered(input.phone);
+  if (input.child) {
+    const [twin] = await query<{ id: string }>(
+      "app",
+      "SELECT id FROM camp_registrations WHERE camp_id = ? AND phone LIKE 'child:%' AND guardian_phone = ? AND lower(full_name) = lower(?) AND deleted_at IS NULL",
+      [camp.id, input.guardian_phone, input.full_name],
+    );
+    if (twin) throw new CampError(`${input.full_name} is already registered. Use the sign-in code we texted, or choose "Forgot your code" on the sign-in page.`);
+  } else {
+    const [existing] = await query<{ id: string }>(
+      "app",
+      "SELECT id FROM camp_registrations WHERE camp_id = ? AND phone = ?",
+      [camp.id, input.phone],
+    );
+    if (existing) throw new AlreadyRegistered(input.phone);
+  }
 
   const id = crypto.randomUUID();
+  const storedPhone = input.child ? `${CHILD_PHONE_PREFIX}${id}` : input.phone;
   const code = generateSignInCode();
   const price = input.roomType.price_pesewas;
   // Contact details stay out of the audit log.
@@ -177,7 +192,7 @@ export async function register(camp: Camp, raw: RegistrationInput, today = today
         camp.id,
         input.roomType.id,
         input.full_name,
-        input.phone,
+        storedPhone,
         input.email,
         input.gender,
         input.fellowship,
@@ -224,7 +239,7 @@ export async function register(camp: Camp, raw: RegistrationInput, today = today
     pfcc: input.pfcc,
     church: input.church,
   });
-  return { id, code };
+  return { id, code, child: input.child, guardianPhone: input.guardian_phone, guardianName: input.guardian_name };
 }
 
 /** True if the room type has no places left for this gender. */
@@ -264,24 +279,30 @@ export async function findByCode(campId: string, rawCode: string) {
 }
 
 /**
- * "Forgot your code?": issues a new code for the registration with this
- * phone, which also signs out any old session. Null if there's none.
+ * "Forgot your code?": issues a new code for each registration this phone
+ * reaches (its own, and any children registered through it), which also signs
+ * out their old sessions. Empty if there's none.
  */
 export async function resetCode(campId: string, rawPhone: string) {
   const phone = normalizePhone(rawPhone);
-  if (!phone) return null;
-  const [row] = await query<{ id: string; full_name: string }>(
+  if (!phone) return [];
+  const rows = await query<{ id: string; full_name: string; child: number }>(
     "app",
-    "SELECT id, full_name FROM camp_registrations WHERE camp_id = ? AND phone = ?",
-    [campId, phone],
+    `SELECT id, full_name, phone LIKE 'child:%' AS child FROM camp_registrations
+     WHERE camp_id = ? AND deleted_at IS NULL AND ((phone = ?) OR (phone LIKE 'child:%' AND guardian_phone = ?))
+     ORDER BY child, created_at`,
+    [campId, phone, phone],
   );
-  if (!row) return null;
-  const code = generateSignInCode();
-  await batch("app", [
-    { sql: "UPDATE camp_registrations SET code_hash = ? WHERE id = ?", params: [hashCode(code), row.id] },
-    auditStatement({ actor: `attendee:${row.id}`, campId, action: "registration.code_reset", entity: "registration", entityId: row.id }),
-  ]);
-  return { id: row.id, name: row.full_name, phone, code };
+  const out: { id: string; name: string; phone: string; code: string; child: boolean }[] = [];
+  for (const row of rows) {
+    const code = generateSignInCode();
+    await batch("app", [
+      { sql: "UPDATE camp_registrations SET code_hash = ? WHERE id = ?", params: [hashCode(code), row.id] },
+      auditStatement({ actor: `attendee:${row.id}`, campId, action: "registration.code_reset", entity: "registration", entityId: row.id }),
+    ]);
+    out.push({ id: row.id, name: row.full_name, phone, code, child: !!row.child });
+  }
+  return out;
 }
 
 export async function listPayments(registrationId: string): Promise<Payment[]> {
