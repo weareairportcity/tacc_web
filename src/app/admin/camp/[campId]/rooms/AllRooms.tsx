@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Busy } from "@/components/camp/brand";
 import { useMemo, useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
-import { ChevronDown, ChevronRight, Minus, Plus, Search, Trash2, Upload } from "lucide-react";
+import { ChevronDown, Minus, Plus, Search, Trash2, Upload } from "lucide-react";
 import type { CsvError } from "@/lib/camp/csv";
 import type { Gender, RoomBlock, RoomType, RoomWithOccupants } from "@/lib/camp/types";
 import { InlineConfirm, Sheet } from "@/components/camp/sheet";
@@ -167,20 +167,20 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
             <strong className="font-semibold text-ink-black">{total}</strong> beds
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded-[3px] bg-[#f2f8fd] ring-1 ring-[#2f7fc4]/60 ring-inset" aria-hidden="true" /> Men&apos;s room
+            <span className="h-[9px] w-[9px] rounded-full bg-[#2f7fc4]" aria-hidden="true" /> M · Men&apos;s room
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded-[3px] bg-[#fdf3f7] ring-1 ring-[#d6568a]/60 ring-inset" aria-hidden="true" /> Women&apos;s room
+            <span className="h-[9px] w-[9px] rounded-full bg-[#8a3f86]" aria-hidden="true" /> W · Women&apos;s room
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded-[3px] border border-dashed border-stone-muted bg-white" aria-hidden="true" />
-            <strong className="font-semibold text-ink-black">{free}</strong> free
+            <span className="h-[9px] w-[9px] rounded-full opacity-60 shadow-[inset_0_0_0_1.5px_#78716c]" aria-hidden="true" />
+            <strong className="font-semibold text-ink-black">{free}</strong> free bed{free === 1 ? "" : "s"}
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded-[3px] bg-white ring-1 ring-black/15 ring-inset" aria-hidden="true" /> Taken
+            <span className="h-[9px] w-[9px] rounded-full bg-[#78716c]" aria-hidden="true" /> Taken
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded-[3px] bg-[#d7efd7] ring-1 ring-st-paid/40 ring-inset" aria-hidden="true" />
+            <span className="h-[9px] w-[9px] rounded-full bg-[#2f9d2f]" aria-hidden="true" />
             <strong className="font-semibold text-ink-black">{arrived}</strong> arrived
           </span>
         </p>
@@ -194,7 +194,7 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
               Rooms appear here when someone starts a group, and Place everyone makes the rest. At the venue, open a room and type its real number.
             </p>
             <span className="flex flex-wrap gap-2">
-              <Link href="?" className={`${primaryButtonClass} h-11 px-5`}>
+              <Link href="?tab=assign" className={`${primaryButtonClass} h-11 px-5`}>
                 Place people
               </Link>
               <button type="button" onClick={() => setImporting(true)} className={cn(ghost, "h-11")}>
@@ -230,34 +230,12 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
                 </button>
               </div>
               {blockRuns(g.rooms).map((run) => (
-                <div key={run.id ?? "none"} className="flex flex-col gap-3 rounded-[16px] border border-stone-border bg-white p-4 md:p-5">
-                  {run.name && (
-                    <h3 className="text-[16px] font-medium">
-                      {run.name} <span className="text-[13px] font-normal text-warm-gray">· {run.rooms.length} {run.rooms.length === 1 ? "room" : "rooms"}</span>
-                    </h3>
-                  )}
-                  {floorRuns(run.rooms).map((fl) => (
-                    <div key={fl.floor ?? "none"} className="flex flex-col gap-2">
-                      <h4 className="flex flex-wrap items-baseline gap-x-2 text-[13px] font-medium text-warm-gray">
-                        <span className="text-ink-black">{floorName(fl.floor)}</span>
-                        <span className="font-normal tabular-nums">
-                          {fl.rooms.length} {fl.rooms.length === 1 ? "room" : "rooms"}
-                        </span>
-                        <GenderCount rooms={fl.rooms} />
-                      </h4>
-                      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,172px),1fr))] gap-3">
-                        {fl.rooms.map((r) => (
-                          <li key={r.id}>
-                            <FloorPlan
-                              room={r}
-                              onOpen={() => setDraft({ id: r.id, label: r.label, room_type_id: r.room_type_id, gender: r.gender, capacity: r.capacity, block_id: r.block_id, floor: r.floor })}
-                            />
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
+                <Building
+                  key={run.id ?? "none"}
+                  name={run.name}
+                  rooms={run.rooms}
+                  onOpen={(r) => setDraft({ id: r.id, label: r.label, room_type_id: r.room_type_id, gender: r.gender, capacity: r.capacity, block_id: r.block_id, floor: r.floor })}
+                />
               ))}
             </section>
           );
@@ -459,7 +437,7 @@ function GenderCount({ rooms }: { rooms: RoomWithOccupants[] }) {
   const men = rooms.filter((r) => r.gender === "male").length;
   const women = rooms.length - men;
   return (
-    <span className="flex items-center gap-3 font-normal tabular-nums">
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] font-normal whitespace-nowrap tabular-nums">
       {men > 0 && (
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-[#2f7fc4]" aria-hidden="true" /> {men} men
@@ -467,72 +445,102 @@ function GenderCount({ rooms }: { rooms: RoomWithOccupants[] }) {
       )}
       {women > 0 && (
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#d6568a]" aria-hidden="true" /> {women} women
+          <span className="h-2.5 w-2.5 rounded-full bg-[#8a3f86]" aria-hidden="true" /> {women} women
         </span>
       )}
     </span>
   );
 }
 
-/** Bed columns in a room's plan: beds line two walls like a real room; big dorms get three or four. */
-const planCols = (n: number) => (n <= 2 ? 1 : n <= 8 ? 2 : n <= 12 ? 3 : 4);
+const MEN = "#2f7fc4";
+const WOMEN = "#8a3f86";
 
 /**
- * A room as a square floor plan: one cell per bed with the first name of
- * whoever sleeps there. Green has arrived, blue is taken, a dashed cell is free.
+ * One block drawn as a building seen from the side: the top floor at the
+ * top, the ground floor at the bottom, standing on a base line. Each floor is
+ * a band with its name and counts on the left and its rooms along it, so a
+ * floor can be found at a glance, on a phone too (the name sits above the rooms).
  */
-function FloorPlan({ room: r, onOpen }: { room: RoomWithOccupants; onOpen: () => void }) {
-  const left = Math.max(0, r.capacity - r.occupied);
-  const cols = planCols(r.capacity);
-  const shown = Math.min(r.capacity, 16);
+function Building({ name, rooms, onOpen }: { name: string | null; rooms: RoomWithOccupants[]; onOpen: (r: RoomWithOccupants) => void }) {
+  const floors = floorRuns(rooms).sort((a, b) => (b.floor ?? 0) - (a.floor ?? 0));
+  const free = rooms.reduce((n, r) => n + Math.max(0, r.capacity - r.occupied), 0);
+  return (
+    <div className="overflow-hidden rounded-[16px] border border-stone-border bg-white shadow-seline-card">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-stone-border px-4 py-3.5 md:px-5">
+        <h3 className="text-[17px] font-medium">{name ?? "Rooms without a block"}</h3>
+        <p className="text-[13px] text-warm-gray tabular-nums">
+          {rooms.length} {rooms.length === 1 ? "room" : "rooms"} · {bedsWord(free)} free
+        </p>
+      </header>
+      {floors.map((fl) => {
+        const flFree = fl.rooms.reduce((n, r) => n + Math.max(0, r.capacity - r.occupied), 0);
+        return (
+          <section
+            key={fl.floor ?? "none"}
+            aria-label={floorName(fl.floor)}
+            className={cn(
+              "grid gap-3 border-t border-stone-border px-4 py-4 first-of-type:border-t-0 md:grid-cols-[150px_1fr] md:gap-6 md:px-5",
+              fl.floor === 1 && "bg-stone-rail/60",
+            )}
+          >
+            <div className="flex flex-col gap-1 md:pt-1">
+              <h4 className="font-display text-[20px] leading-tight">{floorName(fl.floor)}</h4>
+              <p className="text-[13px] text-warm-gray tabular-nums">
+                {fl.rooms.length} {fl.rooms.length === 1 ? "room" : "rooms"} · {flFree} free
+              </p>
+              <GenderCount rooms={fl.rooms} />
+            </div>
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(68px,1fr))] gap-2 self-start">
+              {fl.rooms.map((r) => (
+                <li key={r.id}>
+                  <RoomTile room={r} onOpen={() => onOpen(r)} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      <div aria-hidden="true" className="h-1.5 bg-stone-muted" />
+    </div>
+  );
+}
+
+/**
+ * A room as a door on its floor: the number, and one dot per bed. A filled
+ * dot is taken (blue for men, pink for women), green has arrived, a ring is free.
+ * Names live in the tooltip and the side panel, not on the plan.
+ */
+function RoomTile({ room: r, onOpen }: { room: RoomWithOccupants; onOpen: () => void }) {
+  const men = r.gender === "male";
+  const arrived = r.occupants.filter((o) => o.checked_in).length;
   const people = r.occupants.map((o) => o.full_name).join(", ");
   return (
     <button
       type="button"
       onClick={onOpen}
       title={people || undefined}
-      aria-label={`${r.label}, ${r.occupied} of ${r.capacity} beds taken${people ? `: ${people}` : ""}. Open to edit.`}
-      className={cn(
-        "group cm-press flex aspect-square w-full flex-col gap-3 rounded-[14px] border p-3 text-left shadow-seline-card transition-[border-color,box-shadow] md:p-3.5 duration-200 hover:shadow-[0_8px_24px_rgba(0,0,0,0.07)]",
-        r.gender === "male" ? "border-[#b9d6ee] bg-[#f2f8fd] hover:border-[#2f7fc4]" : "border-[#ecc1d3] bg-[#fdf3f7] hover:border-[#d6568a]",
-      )}
+      aria-label={`${r.label}, ${men ? "men" : "women"}, ${r.occupied} of ${r.capacity} beds taken${arrived ? `, ${arrived} arrived` : ""}${people ? `: ${people}` : ""}. Open to edit.`}
+      className="cm-press relative flex min-h-[62px] w-full flex-col items-center justify-center gap-1.5 rounded-[10px] border border-stone-border bg-white px-1.5 py-2 transition-[border-color,box-shadow] duration-150 hover:border-stone-muted hover:shadow-[0_6px_16px_rgba(0,0,0,0.08)]"
     >
-      <span className="flex items-baseline justify-between gap-2">
-        <span className="font-display min-w-0 truncate text-[17px] whitespace-nowrap">{r.label}</span>
-        <span className="flex-none text-[12px] tabular-nums">
-          <span className="font-medium">{r.occupied}</span>
-          <span className="text-warm-gray">/{r.capacity}</span>
-        </span>
+      <span aria-hidden="true" className="absolute top-1 right-1.5 text-[10px] leading-none font-semibold" style={{ color: men ? MEN : WOMEN }}>
+        {men ? "M" : "W"}
       </span>
-      <span
-        className={cn("grid min-h-0 flex-1 gap-1 rounded-[10px] p-1 md:gap-1.5 md:p-1.5", r.gender === "male" ? "bg-[#e1eef9]" : "bg-[#f9e3ec]")}
-        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: "minmax(0, 1fr)" }}
-        aria-hidden="true"
-      >
-        {Array.from({ length: shown }, (_, i) => {
+      <span className="text-[13px] leading-none font-medium tabular-nums whitespace-nowrap">{r.label}</span>
+      <span className="flex flex-wrap items-center justify-center gap-[3px]" aria-hidden="true">
+        {Array.from({ length: Math.min(r.capacity, 12) }, (_, i) => {
           const o = r.occupants[i];
           return (
             <span
               key={i}
-              className={cn(
-                "flex min-h-0 min-w-0 items-center rounded-[6px] px-1.5 text-[12px] leading-none font-medium md:px-2",
-                !o && "border border-dashed border-stone-muted bg-white/60",
-                o && !o.checked_in && "bg-white text-ink-black shadow-[0_0_0_1px_rgba(0,0,0,0.08)]",
-                o && o.checked_in && "bg-[#d7efd7] text-[#0b5e0b]",
-              )}
-            >
-              {o && <span className="truncate">{o.full_name.split(" ")[0]}</span>}
-            </span>
+              className="h-[7px] w-[7px] rounded-full"
+              style={
+                o
+                  ? { background: o.checked_in ? "#2f9d2f" : men ? MEN : WOMEN }
+                  : { boxShadow: `inset 0 0 0 1.25px ${men ? MEN : WOMEN}`, opacity: 0.55 }
+              }
+            />
           );
         })}
-      </span>
-      <span className="flex items-center justify-between text-[12px] text-warm-gray">
-        <span>
-          <span className={cn("font-medium", r.gender === "male" ? "text-[#2f6fa8]" : "text-[#b3406f]")}>{r.gender === "male" ? "Men" : "Women"}</span>
-          {" · "}
-          {r.occupied === 0 ? "Empty" : left ? `${left} free` : "Full"}
-        </span>
-        <ChevronRight className="h-3.5 w-3.5 text-ash-gray transition-transform duration-200 group-hover:translate-x-0.5" strokeWidth={1.8} aria-hidden="true" />
       </span>
     </button>
   );

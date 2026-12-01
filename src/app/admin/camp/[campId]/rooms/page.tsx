@@ -16,9 +16,10 @@ import { RoomTypesTab } from "./RoomTypesTab";
 // Texting rooms sends one mNotify request per room, a few at a time.
 export const maxDuration = 60;
 
+// All rooms is the default. On wide screens these are the sidebar's subtabs under Rooms (see ROOM_TABS in nav.tsx); the pill below is for phones.
 const TABS = [
-  ["", "Place people"],
-  ["all", "All rooms"],
+  ["", "All rooms"],
+  ["assign", "Place people"],
   ["keys", "Key bearers"],
   ["types", "Room types"],
 ] as const;
@@ -42,9 +43,8 @@ export default async function RoomsPage({
   const [camp, roomTypes, blocks] = await Promise.all([getCamp(campId), listRoomTypes(campId), listRoomBlocks(campId)]);
   if (!camp) notFound();
 
-  const [lanes, smsPending] = tab
-    ? [[], []]
-    : await Promise.all([getCampBoard(camp.id), listRoomSmsPending(camp.id)]);
+  const [lanes, smsPending] =
+    tab === "assign" ? await Promise.all([getCampBoard(camp.id), listRoomSmsPending(camp.id)]) : [[], []];
   const waiting = lanes.reduce((n, l) => n + l.waiting, 0);
 
   let body: React.ReactNode;
@@ -52,7 +52,7 @@ export default async function RoomsPage({
   else if (tab === "keys") {
     const k = await listKeyBearers(camp.id);
     body = <KeyBearers campId={camp.id} rows={k.rows} empty={k.empty} />;
-  } else if (tab === "all") body = <AllRooms campId={camp.id} rooms={await listRoomsWithOccupants(camp.id)} roomTypes={roomTypes} blocks={blocks} />;
+  } else if (tab === "") body = <AllRooms campId={camp.id} rooms={await listRoomsWithOccupants(camp.id)} roomTypes={roomTypes} blocks={blocks} />;
   else
     body = (
       <AssignBoard
@@ -75,7 +75,7 @@ export default async function RoomsPage({
             "Room types"
           ) : tab === "keys" ? (
             "Key bearers"
-          ) : tab === "all" ? (
+          ) : tab === "" ? (
             "All rooms"
           ) : !lanes.length ? (
             "Rooms"
@@ -89,7 +89,7 @@ export default async function RoomsPage({
             </>
           )}
         </h1>
-        <nav aria-label="Rooms" className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-stone-border bg-white p-[3px]">
+        <nav aria-label="Rooms" className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-stone-border bg-white p-[3px] lg:hidden">
           {TABS.map(([t, label]) => (
             <Link
               key={t || "assign"}

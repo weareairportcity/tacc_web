@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Bell, BedDouble, Bus, Megaphone, BookOpen, HeartPulse, ChartColumn, HandCoins, Clock, CreditCard, Ellipsis, Inbox, LayoutGrid, MessageSquare, MessageSquareHeart, ScanLine, Search, Settings, Smartphone, Users, X } from "lucide-react";
 import type { FoundPerson } from "@/lib/camp/reports";
 import { cn } from "@/lib/utils";
@@ -55,6 +55,36 @@ const MEDICAL_NAV: Item[] = [
 // Phones: four destinations and More (the rest).
 const BAR = ["", "/people", "/check-in", "/rooms"];
 
+// The pages inside Rooms, shown under it in the rail. "" is the default (All rooms).
+const ROOM_TABS = [
+  ["", "All rooms"],
+  ["assign", "Place people"],
+  ["keys", "Key bearers"],
+  ["types", "Room types"],
+] as const;
+
+function RoomTabs({ base }: { base: string }) {
+  const tab = useSearchParams().get("tab") ?? "";
+  const current = ROOM_TABS.some(([t]) => t && t === tab) ? tab : "";
+  return (
+    <div className="mb-1 ml-[21px] flex flex-col gap-0.5 border-l border-stone-border pl-2" role="group" aria-label="Rooms">
+      {ROOM_TABS.map(([t, label]) => (
+        <Link
+          key={t || "all"}
+          href={t ? `${base}/rooms?tab=${t}` : `${base}/rooms`}
+          aria-current={current === t ? "page" : undefined}
+          className={cn(
+            "flex h-9 items-center rounded-[8px] px-3 text-[14px] font-medium transition-colors",
+            current === t ? "bg-white text-ink-black shadow-[0_1px_2px_rgba(0,0,0,0.06),0_0_0_1px_#e8e6e5]" : "cm-hover text-warm-gray",
+          )}
+        >
+          {label}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 function useActive(base: string) {
   const pathname = usePathname();
   return (path: string) => (path === "" ? pathname === base : pathname.startsWith(base + path));
@@ -62,8 +92,8 @@ function useActive(base: string) {
 
 export function Rail({ base, leader, pastor = false, medical = false, requests, complaints = 0 }: { base: string; leader: boolean; pastor?: boolean; medical?: boolean; requests: number; complaints?: number }) {
   const active = useActive(base);
-  const link = ({ path, label, icon: Icon }: Item) => {
-    const on = active(path);
+  const link = ({ path, label, icon: Icon }: Item, quiet = false) => {
+    const on = active(path) && !quiet;
     return (
       <Link
         key={path}
@@ -91,16 +121,28 @@ export function Rail({ base, leader, pastor = false, medical = false, requests, 
       </Link>
     );
   };
+  // Rooms opens up to its subtabs while you are inside it.
+  const withSubtabs = (item: Item) =>
+    item.path === "/rooms" && !leader && !pastor && !medical && active("/rooms") ? (
+      <div key={item.path} className="flex flex-col gap-0.5">
+        {link(item, true)}
+        <Suspense fallback={null}>
+          <RoomTabs base={base} />
+        </Suspense>
+      </div>
+    ) : (
+      link(item)
+    );
   if (pastor || medical)
     return (
       <nav aria-label={pastor ? "Pastor" : "Medical team"} className="flex flex-col gap-0.5 text-sm">
-        {(pastor ? PASTOR_NAV : MEDICAL_NAV).map(link)}
+        {(pastor ? PASTOR_NAV : MEDICAL_NAV).map((n) => link(n))}
       </nav>
     );
   if (leader)
     return (
       <nav aria-label="Leader" className="flex flex-col gap-0.5 text-sm">
-        {LEADER_NAV.map(link)}
+        {LEADER_NAV.map((n) => link(n))}
         <Link href="/leaders/guide" className="cm-hover mt-3 flex h-9 items-center gap-2 rounded-[10px] px-3 text-[13px] font-medium text-warm-gray">
           <BookOpen className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" /> Guide
         </Link>
@@ -109,7 +151,7 @@ export function Rail({ base, leader, pastor = false, medical = false, requests, 
   const rest = NAV.filter((n) => !MAIN.includes(n.path));
   return (
     <nav aria-label="Coordinator" className="flex flex-col gap-0.5 text-sm">
-      {NAV.filter((n) => MAIN.includes(n.path)).map(link)}
+      {NAV.filter((n) => MAIN.includes(n.path)).map(withSubtabs)}
       <details open={rest.some((n) => active(n.path)) || undefined} className="group mt-3">
         <summary className="cm-hover flex h-9 cursor-pointer list-none items-center gap-2 rounded-[10px] px-3 text-[13px] font-medium text-warm-gray [&::-webkit-details-marker]:hidden">
           <Ellipsis className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
@@ -121,7 +163,7 @@ export function Rail({ base, leader, pastor = false, medical = false, requests, 
           )}
         </summary>
         <div className="mt-0.5 flex flex-col gap-0.5">
-          {rest.map(link)}
+          {rest.map((n) => link(n))}
           <Link href="/admin/camp/guide" className="cm-hover flex h-[42px] items-center gap-3 rounded-[10px] px-3 font-medium text-[#57534e]">
             <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.6} aria-hidden="true" />
             Guide
