@@ -21,6 +21,11 @@ export type AppEnv = Env & {
   MOOLRE_API_URL?: string;
   /** The wallet's callback secret: when set, Moolre callbacks must be signed. */
   MOOLRE_WEBHOOK_SECRET?: string;
+  /** "on" once Moolre has enabled transfers for the wallet (src/camp-payouts.ts). Needs MOOLRE_KEY, the private key. */
+  MOOLRE_PAYOUTS?: string;
+  /** A relay with a fixed IP for Moolre's whitelist (scripts/moolre-relay.mjs), and its secret. Unset: straight to Moolre. */
+  MOOLRE_PAYOUT_URL?: string;
+  MOOLRE_RELAY_SECRET?: string;
   /** Web Push keys (src/webpush.ts) and the contact sent with them. */
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
@@ -32,6 +37,8 @@ export type AppEnv = Env & {
   TELEGRAM_API_URL?: string;
   /** Where people open Commune (receipt links). Default https://commune.theairportcitychurch.com. */
   COMMUNE_URL?: string;
+  /** Tests point the call that finishes downgrades at a fake. Unset: COMMUNE_URL. */
+  MOVES_URL?: string;
   /** Keys the HMAC of leaders' sign-in codes (src/camp-leaders.ts). */
   LEADER_CODE_SECRET?: string;
 };

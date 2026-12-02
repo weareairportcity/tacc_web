@@ -48,7 +48,9 @@ import { markComplaintRead, resolveComplaint } from "@/lib/camp/complaints";
 import { changeGender, roomsFor } from "@/lib/camp/gender";
 import { assignGroup, assignPerson, getMyRoom, getPoolBoard, listPools, unassign, unassignMany } from "@/lib/camp/assignments";
 import { cancelRegistration, getRegistration, listPayments } from "@/lib/camp/registrations";
-import { listRefunds } from "@/lib/camp/adjustments";
+import { heldAfterRefund, listRefunds } from "@/lib/camp/adjustments";
+import { checkPayout, refundName, refundOptions, releasePayout, sendPayout } from "@/lib/camp/payouts";
+import type { Channel } from "@/lib/camp/momo";
 import { arrivalCounts, arrivalPage, findArrivals, getArrival, markScan, personCard, scanRoster, syncScans, undoScan, type ArrivalTab, type ScanMode, type SyncedScan } from "@/lib/camp/checkin";
 import { getGroupFor } from "@/lib/camp/groups";
 import { cancelPayment, checkBulkPayment, listOpenPaymentsByReference, listOpenPaymentsFor, sendPaymentCode, startBulkPayment } from "@/lib/camp/payments";
@@ -56,7 +58,7 @@ import { getPaymentProvider } from "@/lib/camp/payment-switch";
 import { MOMO_NEEDED, type Payer, type Started } from "@/lib/camp/momo";
 import { checkChunk, paymentsToCheck } from "@/lib/camp/reconciliation";
 import { getPrivateDetails, updateProfile } from "@/lib/camp/profile";
-import { approveRefund, approveRoomChange, declineRequest, listMyRequests } from "@/lib/camp/requests";
+import { approveRefund, approveRoomChange, assertCanMove, declineRequest, finishRoomMoves, listMyRequests } from "@/lib/camp/requests";
 import { deleteView, saveView } from "@/lib/camp/views";
 import { makeToken, readToken } from "@/lib/camp/tokens";
 import { campOrigin } from "@/lib/camp/origin";
@@ -1153,4 +1155,68 @@ export async function markInboxReadAction() {
     },
     { quiet: true },
   );
+}
+
+// Refunds through Moolre
+
+/** The numbers they paid from, whether Moolre sending is on, and their last transfer. */
+export async function refundOptionsAction(campId: string, registrationId: string) {
+  return look(async () => {
+    await requireCampRole("coordinator");
+    return refundOptions((await personIn(campId, registrationId)).id);
+  });
+}
+
+/** Whose number it is, shown before any money is sent to it. */
+export async function refundNameAction(phone: string, channel: Channel) {
+  return look(async () => {
+    await requireCampRole("coordinator");
+    return refundName(String(phone), channel);
+  });
+}
+
+/** Sends money from the Moolre wallet. With a request, sending it approves it. */
+export async function sendRefundAction(
+  campId: string,
+  registrationId: string,
+  input: { amountCedis: string; phone: string; channel: Channel; receiverName: string; note: string; requestId?: string | null },
+) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    await once(staff.email, "sendRefundAction", [campId, registrationId, input.amountCedis, input.phone]);
+    const person = await personIn(campId, registrationId);
+    // A downgrade: don't send money back for a room that can't take them.
+    if (input.requestId) await assertCanMove(String(input.requestId));
+    const sent = await sendPayout({
+      campId: person.camp_id,
+      registrationId: person.id,
+      amountPesewas: cedisToPesewas(String(input.amountCedis)),
+      phone: String(input.phone),
+      channel: input.channel,
+      receiverName: String(input.receiverName ?? ""),
+      note: String(input.note ?? "").slice(0, 300),
+      requestId: input.requestId ? String(input.requestId) : null,
+      actor: staff.email,
+    });
+    if (sent.status !== "success") return { ...sent, warning: null, moved: false };
+    // A downgrade is moved straight away; the move says what they've left behind.
+    const [move] = await finishRoomMoves({ campId: person.camp_id });
+    return { ...sent, warning: move ? move.warning : await heldAfterRefund(person), moved: !!move };
+  });
+}
+
+export async function checkRefundAction(campId: string, payoutId: string) {
+  return run(async () => {
+    await requireCampRole("coordinator");
+    const result = await checkPayout(String(campId), String(payoutId));
+    if (result.status === "success") await finishRoomMoves({ campId: String(campId) });
+    return result;
+  });
+}
+
+export async function releaseRefundAction(campId: string, payoutId: string) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    return releasePayout(String(campId), String(payoutId), staff.email);
+  });
 }

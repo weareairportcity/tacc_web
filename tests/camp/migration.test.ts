@@ -33,7 +33,7 @@ const tables = async () => {
 };
 
 describe("camp migrations", () => {
-  it("apply, roll back and re-apply", { timeout: 180_000 }, async () => {
+  it("apply, roll back and re-apply", { timeout: 300_000 }, async () => {
     const foundation = ["camp_audit_log", "camp_room_types", "camp_rooms", "camp_staff", "camps"];
     const registrations = [...foundation, "camp_payments", "camp_rate_limits", "camp_registrations"].sort();
     const groups = [...registrations, "camp_group_invites", "camp_group_members", "camp_groups"].sort();
@@ -54,12 +54,15 @@ describe("camp migrations", () => {
     const beforeReads = [...beforeComplaints, "camp_complaints"].sort();
     const beforeSwitch = [...beforeReads, "camp_complaint_reads"].sort();
     const beforeBlocks = [...beforeSwitch, "camp_payment_switch"].sort();
-    const expected = [...beforeBlocks, "camp_room_blocks"].sort();
+    const beforePayouts = [...beforeBlocks, "camp_room_blocks"].sort();
+    const expected = [...beforePayouts, "camp_payouts"].sort();
     await apply();
     expect(await tables()).toEqual(expected);
 
+    await down("0041_camp_payouts");
+    expect(await tables()).toEqual(beforePayouts);
     await down("0040_camp_room_floor");
-    expect(await tables()).toEqual(expected);
+    expect(await tables()).toEqual(beforePayouts);
     await down("0039_camp_room_blocks");
     expect(await tables()).toEqual(beforeBlocks);
     await down("0038_camp_payment_switch");

@@ -80,6 +80,9 @@ export default async function setup() {
       `MOOLRE_USER=${TEST_MOOLRE_USER}`,
       `MOOLRE_PUBKEY=${TEST_MOOLRE_PUBKEY}`,
       "MOOLRE_KEY=fake-moolre-private-key",
+      "MOOLRE_PAYOUTS=on",
+      // The Worker's calls back to the app go to the same fake server, never the live site.
+      `MOVES_URL=http://127.0.0.1:${TEST_PROVIDER_PORT}/commune`,
       "MOOLRE_WEBHOOK_SECRET=fake-moolre-callback-secret",
       `MOOLRE_ACCOUNT=${TEST_MOOLRE_ACCOUNT}`,
       `MOOLRE_API_URL=http://127.0.0.1:${TEST_PROVIDER_PORT}/moolre`,

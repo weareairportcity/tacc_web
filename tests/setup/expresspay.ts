@@ -39,6 +39,13 @@ export const setMoolre = (reference: string, patch: Partial<MoolrePayment>) => {
   if (!p) throw new Error(`fake Moolre has no ${reference}`);
   moolrePayments.set(reference, { ...p, ...patch });
 };
+/** The fake Moolre's transfers out, by our reference. */
+export type MoolreTransfer = { reference: string; amount: string; receiver: string; channel: string; txstatus: 0 | 1 | 2; sends: number };
+export const moolreTransfers = new Map<string, MoolreTransfer>();
+/** What the next transfer does: answer, refuse with a code, say nothing readable, or lose it before Moolre. */
+export const transferNext: { result: "success" | "pending" | "silent" | "lost" | { refuse: string } } = { result: "success" };
+/** How often the Worker asked the app to finish downgrades. */
+export const moveCalls: string[] = [];
 /** Texts the Worker sent through the fake mNotify. */
 export const smsSent: { recipient: string[]; message: string }[] = [];
 /** Telegram Bot API calls the Worker made: method and JSON body. */
@@ -110,6 +117,10 @@ export function startFakeExpressPay(): Promise<Server> {
         res.writeHead(status, { "Content-Type": "application/json" });
         res.end(JSON.stringify(data));
       };
+      if (req.method === "POST" && req.url === "/commune/api/camp/finish-moves") {
+        moveCalls.push(String(req.headers.authorization ?? ""));
+        return send(200, { moved: 0 });
+      }
       if (req.method === "POST" && req.url?.startsWith("/mnotify/sms/quick")) {
         const { recipient, message } = JSON.parse(body);
         smsSent.push({ recipient, message });
@@ -122,6 +133,30 @@ export function startFakeExpressPay(): Promise<Server> {
       }
       if (req.method === "POST" && req.url?.startsWith("/moolre/")) {
         const path = req.url.slice("/moolre".length);
+        // Money going out uses the private key.
+        if (req.headers["x-api-key"]) {
+          if (req.headers["x-api-user"] !== TEST_MOOLRE_USER || req.headers["x-api-key"] !== "fake-moolre-private-key") return send(200, { status: 0, code: "AIN01", message: "Invalid credentials" });
+          const b = JSON.parse(body || "{}");
+          if (path === "/open/transact/validate") return send(200, b.receiver === "0200000000" ? { status: 0, code: "AVD02", message: "Not found" } : { status: 1, code: "AVD01", data: "AMA MENSAH" });
+          if (path === "/open/transact/transfer") {
+            const ref = String(b.externalref ?? "");
+            const next = transferNext.result;
+            if (typeof next === "object") return send(200, { status: 0, code: next.refuse, message: "Refused" });
+            if (next === "lost") return send(502, "bad gateway");
+            const known = moolreTransfers.get(ref);
+            const t = known ?? { reference: ref, amount: b.amount, receiver: b.receiver, channel: b.channel, txstatus: next === "success" ? (1 as const) : (0 as const), sends: 0 };
+            t.sends++;
+            moolreTransfers.set(ref, t);
+            if (next === "silent") return send(504, "timed out");
+            return send(200, { status: "1", code: "OBGH01", data: { txstatus: t.txstatus, externalref: ref, transactionid: `PO${ref.slice(-8)}`, amount: t.amount, fee: "0.50" } });
+          }
+          if (path === "/open/transact/status") {
+            const t = moolreTransfers.get(String(b.id ?? ""));
+            if (!t) return send(200, { status: 0, code: "SS07", message: "Not found", data: { txstatus: 3 } });
+            return send(200, { status: 1, data: { txstatus: t.txstatus, externalref: t.reference, transactionid: `PO${t.reference.slice(-8)}` } });
+          }
+          return send(404, {});
+        }
         if (req.headers["x-api-user"] !== TEST_MOOLRE_USER || req.headers["x-api-pubkey"] !== TEST_MOOLRE_PUBKEY) return send(200, { status: 0, code: "AIN01", message: "Invalid credentials" });
         const b = JSON.parse(body || "{}");
         if (b.accountnumber !== TEST_MOOLRE_ACCOUNT) return send(200, { status: 0, code: "AIN02", message: "Unknown account" });

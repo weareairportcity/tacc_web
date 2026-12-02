@@ -11,7 +11,7 @@ import { CampError, type PaymentStatus } from "./types";
  */
 
 /** Worker errors meant for the attendee pass through; anything else is generic. */
-async function worker<T>(path: string, body: unknown): Promise<T> {
+export async function worker<T>(path: string, body: unknown): Promise<T> {
   try {
     return await post<T>(path, body);
   } catch (err) {

@@ -7,13 +7,13 @@ import { formatCedis } from "./money";
 import { refundRequestStatement } from "./profile";
 import { getRegistration } from "./registrations";
 import { getRoomType, placesFor } from "./rooms";
-import { CampError, type CampRequest, type Registration, type RequestStatus } from "./types";
+import { CampError, type CampRequest, type Gender, type Registration, type RequestStatus } from "./types";
 
 /**
  * Requests: refunds and room-type changes. Attendees ask; a coordinator
- * decides, case by case. expressPay has no refund API, so a coordinator sends
- * the money by hand (MoMo or bank) and approving records it, with the
- * reference. Approving a room change applies the new price: an upgrade leaves
+ * decides, case by case. A coordinator either sends the money by hand (MoMo or
+ * bank) and approving records it, with the reference, or sends it from the
+ * Moolre wallet (src/lib/camp/payouts.ts), which approves the request itself. Approving a room change applies the new price: an upgrade leaves
  * more to pay; a downgrade records the refund of the difference first.
  */
 
@@ -94,12 +94,12 @@ export async function withdrawRequest(me: Registration, requestId: string) {
   const results = await batch("app", [
     {
       sql: `UPDATE camp_requests SET status = 'withdrawn', decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-            WHERE id = ? AND registration_id = ? AND status = 'pending' RETURNING id`,
+            WHERE id = ? AND registration_id = ? AND status = 'pending' AND NOT ${transferIs("'pending', 'success'")} RETURNING id`,
       params: [checkId(requestId, "request"), me.id],
     },
     auditStatement({ actor: actorOf(me), campId: me.camp_id, action: "request.withdraw", entity: "request", entityId: requestId, ifChanged: true }),
   ]);
-  if (!results[0].results.length) throw new CampError("That request has already been decided.");
+  if (!results[0].results.length) throw new CampError("That request has already been decided, or its money is already on the way.");
 }
 
 // ─── Deciding ────────────────────────────────────────────────────────────────
@@ -132,6 +132,9 @@ async function pending(id: string) {
 
 export async function declineRequest(actor: string, id: string, note: string) {
   const request = await pending(id);
+  // Once the money has arrived a coordinator may still decline, for a move that can't happen.
+  const [sending] = await query<{ n: number }>("app", `SELECT COUNT(*) AS n FROM camp_requests WHERE id = ? AND ${transferIs("'pending'")}`, [request.id]);
+  if (sending?.n) throw new CampError("Money for this request is still on its way. Wait for Moolre to confirm it.");
   const results = await batch("app", decide(actor, request, "declined", String(note ?? "").trim()));
   if (!results[0].results.length) throw new CampError("Someone has already decided this request.");
   const what = request.kind === "refund" ? "Your refund request" : `Your request to move to ${request.to_room_type_name}`;
@@ -168,6 +171,50 @@ export async function approveRefund(actor: string, id: string, amountPesewas: nu
     throw err;
   }
 }
+
+/**
+ * Downgrades whose difference Moolre has confirmed: moves them now, so nobody is
+ * left in the dearer room owing money they've had back. One that can't be moved
+ * (the room filled, or they cancelled) is left waiting for a coordinator.
+ */
+export async function finishRoomMoves(only: { campId?: string } = {}) {
+  const due = await query<{ id: string; registration_id: string; to_room_type_id: string; gender: Gender; requested_by: string; note: string }>(
+    "app",
+    `SELECT q.id, q.registration_id, q.to_room_type_id, r.gender, o.requested_by, o.note
+     FROM camp_payouts o JOIN camp_requests q ON q.id = o.request_id JOIN camp_registrations r ON r.id = q.registration_id
+       JOIN camp_room_types t ON t.id = q.to_room_type_id
+     WHERE o.status = 'success' AND q.kind = 'room_change' AND q.status = 'pending' AND r.status <> 'cancelled'
+       AND r.paid_pesewas <= t.price_pesewas AND (?1 IS NULL OR q.camp_id = ?1)
+     ORDER BY o.completed_at LIMIT 20`,
+    [only.campId ?? null],
+  );
+  const moved: { id: string; warning: string | null }[] = [];
+  for (const d of due) {
+    // Checked first, so a full room isn't tried (and logged) again every ten minutes.
+    const type = await getRoomType(d.to_room_type_id);
+    if (!type || placesFor(type, d.gender) === 0) continue;
+    try {
+      const done = await approveRoomChange(d.requested_by, d.id, d.note);
+      moved.push({ id: d.id, warning: done.warning });
+    } catch (err) {
+      // Someone else decided it, or the room filled just now.
+      if (!(err instanceof CampError)) console.error("finish room move", d.id, err);
+    }
+  }
+  return moved;
+}
+
+/** Throws if the room they asked for can't take them: checked before money goes back for it. */
+export async function assertCanMove(requestId: string) {
+  const request = await pending(requestId);
+  if (request.kind !== "room_change") return;
+  const [type, registration] = await Promise.all([getRoomType(request.to_room_type_id!), getRegistration(request.registration_id)]);
+  if (!registration || registration.status === "cancelled") throw new CampError("This registration is cancelled.");
+  if (!type || placesFor(type, registration.gender) === 0) throw new CampError(`${request.to_room_type_name} is full, so don't send the money yet.`);
+}
+
+/** True when a transfer for this request is in one of these states. */
+const transferIs = (states: string) => `EXISTS (SELECT 1 FROM camp_payouts o WHERE o.request_id = camp_requests.id AND o.status IN (${states}))`;
 
 /**
  * Moves them to the room type they asked for. Up: the new price applies and

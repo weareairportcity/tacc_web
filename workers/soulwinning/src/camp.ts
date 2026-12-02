@@ -1,3 +1,4 @@
+import { finishMoves, payoutByReference, reconcilePayouts, settlePayout } from "./camp-payouts";
 import * as ep from "./expresspay";
 import * as mo from "./moolre";
 import { bulkPaymentReceived, paymentFailed, paymentProblem, paymentReceived } from "./notify";
@@ -126,7 +127,7 @@ const campIdOf = async (env: AppEnv, registrationId: string) =>
   )?.camp_id ?? null;
 
 /** What a registration has paid: successful payments minus recorded refunds (migration 0008). */
-const netPaid = (registrationId: string) =>
+export const netPaid = (registrationId: string) =>
   `((SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_payments
      WHERE registration_id = ${registrationId} AND status = 'success')
     - (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_refunds WHERE registration_id = ${registrationId}))`;
@@ -139,7 +140,7 @@ const PAYMENT_SUMMARY = `last_paid_at = (SELECT p.paid_at FROM camp_payments p W
 
 // The registration's cached balance and status, recomputed from its payments and refunds.
 const PAID_SUM = netPaid("camp_registrations.id");
-const refreshRegistration = (env: AppEnv, registrationId: string) =>
+export const refreshRegistration = (env: AppEnv, registrationId: string) =>
   env.APP_DB.prepare(
     `UPDATE camp_registrations SET
        paid_pesewas = ${PAID_SUM},
@@ -476,6 +477,12 @@ function readPayer(body: { payer_phone?: unknown; channel?: unknown }) {
 /** Where the payer lands after the prompt is sent: the page that waits for the answer. */
 const landing = (callbackUrl: string, reference: string) => `${callbackUrl}${callbackUrl.includes("?") ? "&" : "?"}reference=${encodeURIComponent(reference)}`;
 
+/** Where the money came from, so a refund can go back there. */
+const rememberPayer = (env: AppEnv, row: { id: string } | { bulkId: string }, payer: { phone: string; channel: mo.Channel }) =>
+  env.APP_DB.prepare(`UPDATE camp_payments SET pay_phone = ?, pay_channel = ? WHERE ${"id" in row ? "id" : "bulk_id"} = ?`)
+    .bind(payer.phone, payer.channel, "id" in row ? row.id : row.bulkId)
+    .run();
+
 /** Sends the MoMo prompt for a payment row already written. Asks for the SMS code first if Moolre wants one. */
 async function startMoolre(
   env: AppEnv,
@@ -485,6 +492,7 @@ async function startMoolre(
   failShares?: string,
 ) {
   await env.APP_DB.prepare(`UPDATE ${row.table} SET provider_token = ? WHERE id = ?`).bind(row.reference, row.id).run();
+  await rememberPayer(env, row.table === "camp_payments" ? { id: row.id } : { bulkId: row.id }, payer);
   const sent = await mo.collect(env, { externalRef: row.reference, phone: payer.phone, channel: payer.channel, amountPesewas: row.charged });
   if (sent.state === "error") {
     console.error("Moolre refused", row.reference, sent.message);
@@ -513,14 +521,18 @@ export async function payOtp(request: Request, env: AppEnv) {
   const payer = readPayer(body);
   const bulk = await bulkByReference(env, ref);
   let charged: number;
+  let paymentRow: { id: string } | { bulkId: string };
   if (bulk) {
     if (bulk.camp_id !== body.camp_id || bulk.status !== "pending" || bulk.provider !== "moolre") throw new HttpError(404, "payment not found");
     charged = bulk.charged_pesewas;
+    paymentRow = { bulkId: bulk.id };
   } else {
     const p = await paymentByReference(env, ref);
     if (!p || p.registration_id !== body.registration_id || p.bulk_id || p.status !== "pending" || p.provider !== "moolre") throw new HttpError(404, "payment not found");
     charged = p.charged_pesewas;
+    paymentRow = { id: p.id };
   }
+  await rememberPayer(env, paymentRow, payer);
   let sent = await mo.collect(env, { externalRef: ref, phone: payer.phone, channel: payer.channel, amountPesewas: charged, otp });
   // Right code: the number is verified, and sending the payment again (no code) is what sends the prompt.
   if (sent.state === "verified") sent = await mo.collect(env, { externalRef: ref, phone: payer.phone, channel: payer.channel, amountPesewas: charged });
@@ -551,6 +563,13 @@ export async function moolreNotice(request: Request, env: AppEnv) {
   if (env.MOOLRE_WEBHOOK_SECRET && !(await validSignature(env.MOOLRE_WEBHOOK_SECRET, text, request.headers.get("X-Moolre-Signature")))) {
     return json({ error: "bad signature" }, { status: 401 });
   }
+  // Refund transfers send a webhook, shaped differently from a callback: pick our references out of either.
+  const refunds = new Set(Array.from(text.matchAll(/"externalref"\s*:\s*"(REFUND-[0-9A-F]{16})"/g), (m) => m[1]));
+  for (const reference of [...refunds].slice(0, 5)) {
+    const payout = await payoutByReference(env, reference);
+    if (payout) await settlePayout(env, payout);
+  }
+  if (refunds.size) await finishMoves(env).catch((err) => console.error("finish moves", err));
   let ref = "";
   try {
     const body = JSON.parse(text) as { data?: { externalref?: unknown } };
@@ -721,6 +740,14 @@ export async function reconcile(env: AppEnv, olderThanMs = RECONCILE_AFTER_MS) {
       outcome.errors++;
       console.error("reconcile", p.reference, err);
     }
+  }
+  try {
+    const payouts = await reconcilePayouts(env);
+    if (payouts) outcome.payouts = payouts;
+    await finishMoves(env);
+  } catch (err) {
+    outcome.errors++;
+    console.error("reconcile payouts", err);
   }
   // Rate-limit windows are at most a day long; older counters are dead weight.
   const pruned = await env.APP_DB.prepare("DELETE FROM camp_rate_limits WHERE window_start < ?")

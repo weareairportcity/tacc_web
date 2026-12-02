@@ -8,8 +8,12 @@ import { toPesewas, type Answer } from "./expresspay";
  *   POST /open/transact/payment → sends the prompt (or asks for an SMS code first, TP14)
  *   POST /open/transact/status  → where one payment stands, by our reference (externalref)
  *
- * Credentials go in headers: X-API-USER and X-API-PUBKEY. The private key
- * (MOOLRE_KEY) is kept for balances and webhook tools, which Commune doesn't use yet.
+ * Credentials go in headers: X-API-USER and X-API-PUBKEY. Sending money out
+ * (refunds, src/camp-payouts.ts) needs the private key (MOOLRE_KEY) instead:
+ *
+ *   POST /open/transact/validate → whose number it is
+ *   POST /open/transact/transfer → sends money from the wallet
+ *   POST /open/transact/status   → where that transfer stands
  * Payments are always confirmed by asking status, never by trusting a callback body.
  */
 
@@ -116,4 +120,100 @@ export async function status(env: AppEnv, externalRef: string): Promise<Answer |
     console.error("Moolre status", err);
     return null;
   }
+}
+
+// ─── Sending money out (refunds) ─────────────────────────────────────────────
+
+/** Switched on by hand: Moolre must first enable transfers and whitelist our IP. */
+export const payoutsReady = (env: AppEnv) => Boolean(env.MOOLRE_PAYOUTS === "on" && env.MOOLRE_USER && env.MOOLRE_KEY && env.MOOLRE_ACCOUNT);
+
+const money = (pesewas: number) => `${Math.floor(pesewas / 100)}.${String(pesewas % 100).padStart(2, "0")}`;
+
+/** Null when no readable answer came back, which never means the request failed. */
+async function privateCall(env: AppEnv, path: string, body: Record<string, unknown>, idempotencyKey?: string) {
+  if (!payoutsReady(env)) throw new HttpError(503, "Sending refunds through Moolre isn't switched on.");
+  const base = (env.MOOLRE_PAYOUT_URL || apiBase(env)).replace(/\/+$/, "");
+  try {
+    const res = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-API-USER": env.MOOLRE_USER!,
+        "X-API-KEY": env.MOOLRE_KEY!,
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+        ...(env.MOOLRE_PAYOUT_URL && env.MOOLRE_RELAY_SECRET ? { "X-Relay-Secret": env.MOOLRE_RELAY_SECRET } : {}),
+      },
+      body: JSON.stringify({ ...body, accountnumber: env.MOOLRE_ACCOUNT }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const raw = (await res.text()).slice(0, 20_000);
+    const data = JSON.parse(raw) as Record<string, unknown>;
+    const d = (data.data && typeof data.data === "object" ? data.data : {}) as Record<string, unknown>;
+    return { data, d, raw, status: Number(data.status), code: String(data.code ?? ""), message: typeof data.message === "string" ? data.message : "" };
+  } catch (err) {
+    console.error("Moolre", path, err);
+    return null;
+  }
+}
+
+/** The name the number is registered to, or null when Moolre couldn't say. */
+export async function accountName(env: AppEnv, phone: string, channel: Channel): Promise<string | null> {
+  const a = await privateCall(env, "/open/transact/validate", { type: 1, receiver: phone, channel, currency: "GHS" });
+  return a && a.status === 1 && typeof a.data.data === "string" && a.data.data.trim() ? a.data.data.trim().slice(0, 100) : null;
+}
+
+/**
+ * Codes that mean no money left. Anything else that isn't a success is treated
+ * as still on its way, and settled by asking: a wrong "failed" could pay twice.
+ */
+const REFUSED: Record<string, string> = {
+  TK01: "Moolre doesn't allow transfers from our server's address yet.",
+  APY21: "There isn't enough money in the Moolre wallet.",
+  "400_INSUFFICIENT_BALANCE": "There isn't enough money in the Moolre wallet.",
+  "400_INVALID_ACCOUNT": "Moolre couldn't find that number on that network.",
+  APY22: "Moolre refused the sender name.",
+  APY20: "Moolre refused that channel.",
+  APY08: "Moolre doesn't send to that network.",
+  AIN01: "Moolre didn't accept our key.",
+  AIN04: "Moolre hasn't switched on transfers for our wallet.",
+  AIN12: "Moolre didn't accept our key.",
+  PY05: "Moolre already failed this transfer.",
+};
+
+export type Transfer = { outcome: "success" | "failed" | "pending" | "missing"; problem: string; transactionId: string | null; feePesewas: number | null; raw: string };
+
+const transferAnswer = (a: NonNullable<Awaited<ReturnType<typeof privateCall>>>, outcome: Transfer["outcome"], problem = ""): Transfer => ({
+  outcome,
+  problem,
+  transactionId: a.d.transactionid ? String(a.d.transactionid) : null,
+  feePesewas: a.d.fee != null || a.d.amountfee != null ? toPesewas(a.d.fee ?? a.d.amountfee) : null,
+  raw: a.raw,
+});
+
+const UNANSWERED: Transfer = { outcome: "pending", problem: "", transactionId: null, feePesewas: null, raw: "" };
+
+export async function transfer(env: AppEnv, input: { externalRef: string; phone: string; channel: Channel; amountPesewas: number }): Promise<Transfer> {
+  const a = await privateCall(
+    env,
+    "/open/transact/transfer",
+    { type: 1, channel: input.channel, currency: "GHS", amount: money(input.amountPesewas), receiver: input.phone, externalref: input.externalRef, reference: "Camp refund" },
+    input.externalRef,
+  );
+  if (!a) return UNANSWERED;
+  const tx = Number(a.d.txstatus);
+  if (tx === 2) return transferAnswer(a, "failed", a.message || "The transfer failed.");
+  if (tx === 1 && a.status === 1) return transferAnswer(a, "success");
+  if (a.status !== 1 && REFUSED[a.code]) return transferAnswer(a, "failed", REFUSED[a.code]);
+  return transferAnswer(a, "pending");
+}
+
+export async function transferStatus(env: AppEnv, externalRef: string): Promise<Transfer> {
+  const a = await privateCall(env, "/open/transact/status", { type: 1, idtype: "1", id: externalRef });
+  if (!a) return UNANSWERED;
+  const tx = Number(a.d.txstatus);
+  if (tx === 1) return transferAnswer(a, "success");
+  if (tx === 2) return transferAnswer(a, "failed", "Moolre says the transfer failed.");
+  if (tx === 3 || a.code === "SS07") return transferAnswer(a, "missing");
+  return transferAnswer(a, "pending");
 }

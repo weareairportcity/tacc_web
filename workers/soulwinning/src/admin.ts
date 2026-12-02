@@ -1,6 +1,7 @@
 import { notifyEndpoint, notifyManyEndpoint, notifyPrefs, pushSubscribe, sendReminders } from "./notify";
 import { telegramSetup } from "./telegram";
 import { sendDailySummaries } from "./camp-summary";
+import { payoutCheck, payoutName, payoutReady, payoutRelease, payoutSend } from "./camp-payouts";
 import { leaderCodeCheck, leaderCodeNew, leaderCodeOff } from "./camp-leaders";
 import { arrivalSmsEndpoint } from "./camp-arrival";
 import { bulkCheck, payCancel, bulkInit, payCheck, payInit, payOtp, postReconcile, providerCheck } from "./camp";
@@ -216,6 +217,16 @@ export async function handleAdmin(request: Request, env: AppEnv, path: string) {
       return bulkInit(request, env);
     case "/v1/admin/camp/bulk-check":
       return bulkCheck(request, env);
+    case "/v1/admin/camp/payout-ready":
+      return payoutReady(env);
+    case "/v1/admin/camp/payout-name":
+      return payoutName(request, env);
+    case "/v1/admin/camp/payout-send":
+      return payoutSend(request, env);
+    case "/v1/admin/camp/payout-check":
+      return payoutCheck(request, env);
+    case "/v1/admin/camp/payout-release":
+      return payoutRelease(request, env);
     case "/v1/admin/camp/pay-cancel":
       return payCancel(request, env);
     case "/v1/admin/camp/leader-code/new":

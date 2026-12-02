@@ -11,8 +11,7 @@ import { CampError, type Gender, type Registration, type RoomType } from "./type
 
 /**
  * Coordinator corrections the spec leaves manual: recording a refund sent by
- * hand (MoMo, bank or cash; expressPay has no refund API), and moving someone
- * to another room type. Both are audited and
+ * hand (MoMo, bank or cash), and moving someone to another room type. Both are audited and
  * keep payments untouched. Callers must have checked the coordinator role.
  */
 
@@ -70,6 +69,21 @@ export function listRefunds(registrationId: string): Promise<Refund[]> {
   );
 }
 
+/** While a Moolre transfer is on the way, their money can't be refunded again or moved. */
+async function assertNoTransfer(registrationId: string, name: string) {
+  const [row] = await query<{ n: number }>("app", "SELECT COUNT(*) AS n FROM camp_payouts WHERE registration_id = ? AND status = 'pending'", [registrationId]);
+  if (row?.n) throw new CampError(`A refund to ${name} is still on its way. Wait for Moolre to confirm it first.`);
+}
+
+/** After money goes back: says so if they're no longer fully paid but still hold a place. */
+export async function heldAfterRefund(before: Registration) {
+  const after = await getRegistration(before.id);
+  if (!after || before.status !== "fully_paid" || after.status === "fully_paid") return null;
+  const { group_code, room_label } = await placement(before.id);
+  const holds = [group_code && "a roommate group", room_label && `room ${room_label}`].filter(Boolean);
+  return holds.length ? `${before.full_name} is no longer fully paid but still has ${holds.join(" and ")}. Remove them if they shouldn't keep it.` : null;
+}
+
 /**
  * Records money already sent back by hand. Lowers what the person has
  * paid; unless they're cancelled, their status follows (a Fully Paid person
@@ -88,6 +102,8 @@ export async function recordRefund(actor: string, registrationId: string, raw: R
   if (input.amount_pesewas > before.paid_pesewas) {
     throw new CampError(`${before.full_name} has paid ${formatCedis(before.paid_pesewas)}, so the refund can't be more than that.`);
   }
+
+  await assertNoTransfer(before.id, before.full_name);
 
   const id = crypto.randomUUID();
   const results = await batch("app", [
@@ -112,17 +128,7 @@ export async function recordRefund(actor: string, registrationId: string, raw: R
   ]);
   if (!results[0].results.length) throw new CampError("The amount paid changed. Please refresh and try again.");
 
-  const after = (await getRegistration(before.id))!;
-  if (before.status === "fully_paid" && after.status !== "fully_paid") {
-    const { group_code, room_label } = await placement(before.id);
-    const holds = [group_code && "a roommate group", room_label && `room ${room_label}`].filter(Boolean);
-    if (holds.length) {
-      return {
-        warning: `${before.full_name} is no longer fully paid but still has ${holds.join(" and ")}. Remove them if they shouldn't keep it.`,
-      };
-    }
-  }
-  return { warning: null };
+  return { warning: await heldAfterRefund(before) };
 }
 
 // ─── Moving a payment ────────────────────────────────────────────────────────
@@ -152,6 +158,8 @@ export async function movePayment(actor: string, paymentId: string, toRegistrati
     throw new CampError(`${to.full_name} has paid ${formatCedis(to.paid_pesewas)} of ${formatCedis(to.price_pesewas)}, so ${formatCedis(pay.amount_pesewas)} would be too much.`);
   }
   if (from.paid_pesewas - pay.amount_pesewas < 0) throw new CampError(`${from.full_name} has had a refund against this money, so it can't be moved.`);
+
+  await assertNoTransfer(from.id, from.full_name);
 
   const net = (col: string) => NET_PAID.replaceAll("camp_registrations.id", col);
   const results = await batch("app", [

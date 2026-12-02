@@ -223,6 +223,9 @@ function wipeStatements(me: Registration, reason = "") {
       params: [WIPED_NAME, `deleted:${me.id}`, hashCode(generateCode(16)), me.id],
     },
     // Their phones' notification addresses and choices, and what they wrote when rating Commune (the stars stay, as a count).
+    // The numbers refunds could go to. A transfer still on the way keeps its number until Moolre answers.
+    { sql: "UPDATE camp_payments SET pay_phone = NULL WHERE registration_id = ?", params: [me.id] },
+    { sql: "UPDATE camp_payouts SET phone = '', receiver_name = '' WHERE registration_id = ? AND status <> 'pending'", params: [me.id] },
     { sql: "DELETE FROM camp_push_subs WHERE owner = ?", params: [`attendee:${me.id}`] },
     { sql: "DELETE FROM camp_notify_prefs WHERE owner = ?", params: [`attendee:${me.id}`] },
     { sql: "UPDATE camp_pay_experience SET comment = '' WHERE registration_id = ?", params: [me.id] },
