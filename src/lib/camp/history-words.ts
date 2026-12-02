@@ -51,6 +51,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "complaint.create": "reported a problem:",
   "complaint.resolve": "resolved a complaint",
   "payment.move": "moved a payment",
+  "payment.move_part": "moved part of a payment",
   "registration.fellowship_change": "changed fellowship",
   "payment.success": "confirmed a payment",
   "payment.bulk_start": "started a payment for several people",

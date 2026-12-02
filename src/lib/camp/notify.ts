@@ -138,7 +138,7 @@ export async function fellowshipMoved(r: { id: string; camp_id: string; full_nam
 }
 
 /** A payment was moved to another person: both are told (text if they have a number, else the app), leaders and coordinators too. */
-export async function paymentMoved(o: { from_id: string; to_id: string; reference: string; amount_pesewas: number; by: string; camp_id: string }) {
+export async function paymentMoved(o: { from_id: string; to_id: string; reference: string; amount_pesewas: number; by: string; camp_id: string; part?: boolean }) {
   await send({
     to: "moves",
     kind: "payment_moved",
@@ -147,6 +147,7 @@ export async function paymentMoved(o: { from_id: string; to_id: string; referenc
     reference: o.reference,
     amount_pesewas: o.amount_pesewas,
     by: o.by,
+    part: o.part === true,
     title: "A payment was moved",
     body: "A payment was moved to another person.",
     url: `/admin/camp/${o.camp_id}/people?person=${o.to_id}`,

@@ -45,11 +45,18 @@ const local = (raw: string) => {
 export async function paidFrom(registrationId: string): Promise<PaidFrom[]> {
   const rows = await query<{ phone: string | null; channel: Channel | null; amount_pesewas: number; paid_at: string; paid_by: string }>(
     "app",
-    `SELECT COALESCE(p.pay_phone, CASE WHEN json_valid(p.raw_json) THEN json_extract(p.raw_json, '$.data.payer') END) AS phone,
-            p.pay_channel AS channel, p.amount_pesewas, COALESCE(p.paid_at, p.created_at) AS paid_at,
-            COALESCE(b.paid_by, p.payer_name, '') AS paid_by
-     FROM camp_payments p LEFT JOIN camp_bulk_payments b ON b.id = p.bulk_id
-     WHERE p.registration_id = ? AND p.status = 'success' AND p.provider = 'moolre'
+    // Their own payments, and others they hold a moved part of: only what still counts towards them.
+    `SELECT * FROM (
+       SELECT COALESCE(p.pay_phone, CASE WHEN json_valid(p.raw_json) THEN json_extract(p.raw_json, '$.data.payer') END) AS phone,
+              p.pay_channel AS channel,
+              CASE WHEN p.registration_id = ?1 THEN p.amount_pesewas ELSE 0 END
+                + (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_part_moves WHERE payment_id = p.id AND to_registration_id = ?1)
+                - (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_part_moves WHERE payment_id = p.id AND from_registration_id = ?1) AS amount_pesewas,
+              COALESCE(p.paid_at, p.created_at) AS paid_at, COALESCE(b.paid_by, p.payer_name, '') AS paid_by
+       FROM camp_payments p LEFT JOIN camp_bulk_payments b ON b.id = p.bulk_id
+       WHERE p.status = 'success' AND p.provider = 'moolre'
+         AND (p.registration_id = ?1 OR p.id IN (SELECT payment_id FROM camp_part_moves WHERE to_registration_id = ?1)))
+     WHERE amount_pesewas > 0
      ORDER BY paid_at DESC`,
     [checkId(registrationId, "registration")],
   );

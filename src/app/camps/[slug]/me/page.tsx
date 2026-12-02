@@ -8,6 +8,7 @@ import { formatCedis } from "@/lib/camp/money";
 import { passQrSvg } from "@/lib/camp/pass";
 import { makeToken } from "@/lib/camp/tokens";
 import { detailsComplete, getPrivateDetails } from "@/lib/camp/profile";
+import { listPartMoves } from "@/lib/camp/adjustments";
 import { daysUntil, listPayments, todayInGhana } from "@/lib/camp/registrations";
 import { listMyRequests } from "@/lib/camp/requests";
 import { listRoomTypes } from "@/lib/camp/rooms";
@@ -48,8 +49,9 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
   const cancelled = me.status === "cancelled";
   // After camp, people who arrived are asked how it went.
   const askFeedback = !cancelled && !!me.checked_in_at && feedbackOpen(camp);
-  const [payments, group, room, details, requests, qr, answered, roomTypes, unread, provider] = await Promise.all([
+  const [payments, moves, group, room, details, requests, qr, answered, roomTypes, unread, provider] = await Promise.all([
     listPayments(me.id),
+    listPartMoves(me.id),
     fullyPaid ? getGroupFor(me.id) : null,
     fullyPaid ? getMyRoom(me.id) : null,
     getPrivateDetails(me.id),
@@ -353,14 +355,12 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
         </nav>
       </section>
 
-      {payments.length > 0 && (
+      {(payments.length > 0 || moves.length > 0) && (
         // History stays folded until asked for: one line says what matters.
         <details className="group rounded-[14px] border border-stone-border bg-white">
           <summary className="cm-press flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 [&::-webkit-details-marker]:hidden">
             <span className="flex-1 text-[15px]">
-              <span className="font-medium">
-                {payments.length} {payments.length === 1 ? "payment" : "payments"}
-              </span>
+              <span className="font-medium">{payments.length > 0 ? `${payments.length} ${payments.length === 1 ? "payment" : "payments"}` : "Moved to you"}</span>
               <span className="text-warm-gray"> · {formatCedis(me.paid_pesewas)} paid</span>
             </span>
             <span className="text-sm text-warm-gray group-open:hidden">Show</span>
@@ -386,6 +386,15 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
                     </Link>
                   )}
                 </span>
+              </li>
+            ))}
+            {moves.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-border py-3.5">
+                <span>
+                  <span className="font-medium">{formatCedis(m.amount_pesewas)}</span>
+                  <span className="text-warm-gray"> · moved {m.direction === "out" ? `to ${m.other_name}` : `to you from ${m.other_name}`}</span>
+                </span>
+                <span className="text-warm-gray">{formatDay(m.created_at.slice(0, 10))}</span>
               </li>
             ))}
           </ul>

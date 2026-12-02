@@ -17,11 +17,14 @@ import { CampError, type Gender, type Registration, type RoomType } from "./type
 
 /**
  * Same rule as the Worker's refreshRegistration (workers/soulwinning/src/camp.ts):
- * paid is successful payments minus refunds, and status follows from it.
+ * paid is successful payments minus refunds, plus parts moved in, minus parts
+ * moved out, and status follows from it.
  */
 const NET_PAID = `((SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_payments
      WHERE registration_id = camp_registrations.id AND status = 'success')
-   - (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_refunds WHERE registration_id = camp_registrations.id))`;
+   - (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_refunds WHERE registration_id = camp_registrations.id)
+   + (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_part_moves WHERE to_registration_id = camp_registrations.id)
+   - (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_part_moves WHERE from_registration_id = camp_registrations.id))`;
 const refreshStatement = (registrationId: string) => ({
   sql: `UPDATE camp_registrations SET
           paid_pesewas = ${NET_PAID},
@@ -150,6 +153,8 @@ export async function movePayment(actor: string, paymentId: string, toRegistrati
   if (!pay) throw new CampError("Unknown payment.");
   if (pay.status !== "success") throw new CampError("Only a payment that went through can be moved.");
   if (pay.registration_id === toRegistrationId) throw new CampError("That payment is already on this person.");
+  const [part] = await query<{ n: number }>("app", "SELECT COUNT(*) AS n FROM camp_part_moves WHERE payment_id = ?", [pay.id]);
+  if (part?.n) throw new CampError("Part of this payment has already moved. Move an amount instead.");
   const [from, to] = await Promise.all([getRegistration(pay.registration_id), getRegistration(checkId(toRegistrationId, "registration"))]);
   if (!from || !to) throw new CampError("Unknown registration.");
   if (from.camp_id !== to.camp_id) throw new CampError("Both people must be in the same camp.");
@@ -168,6 +173,7 @@ export async function movePayment(actor: string, paymentId: string, toRegistrati
       sql: `UPDATE camp_payments SET registration_id = ?1
             WHERE id = ?2 AND registration_id = ?3 AND status = 'success'
               AND NOT EXISTS (SELECT 1 FROM camp_refunds WHERE payment_id = ?2)
+              AND NOT EXISTS (SELECT 1 FROM camp_part_moves WHERE payment_id = ?2)
               AND ${net("?1")} + amount_pesewas <= (SELECT price_pesewas FROM camp_registrations WHERE id = ?1)
               AND ${net("?3")} - amount_pesewas >= 0
             RETURNING id`,
@@ -196,6 +202,108 @@ export async function movePayment(actor: string, paymentId: string, toRegistrati
     if (holds.length) return { from: from.full_name, to: to.full_name, warning: `${from.full_name} is no longer fully paid but still has ${holds.join(" and ")}. Remove them if they shouldn't keep it.` };
   }
   return { from: from.full_name, to: to.full_name, warning: null };
+}
+
+// ─── Moving part of a payment ────────────────────────────────────────────────
+
+export type PartMove = {
+  id: string;
+  created_at: string;
+  payment_id: string;
+  amount_pesewas: number;
+  /** "out": from this person to `other_name`. "in": the other way. */
+  direction: "out" | "in";
+  other_name: string;
+};
+
+/** The parts of payments moved to or from this person, oldest first. */
+export function listPartMoves(registrationId: string): Promise<PartMove[]> {
+  return query<PartMove>(
+    "app",
+    `SELECT m.id, m.created_at, m.payment_id, m.amount_pesewas,
+            CASE WHEN m.from_registration_id = ?1 THEN 'out' ELSE 'in' END AS direction, o.full_name AS other_name
+     FROM camp_part_moves m
+     JOIN camp_registrations o ON o.id = CASE WHEN m.from_registration_id = ?1 THEN m.to_registration_id ELSE m.from_registration_id END
+     WHERE m.from_registration_id = ?1 OR m.to_registration_id = ?1
+     ORDER BY m.created_at, m.rowid`,
+    [checkId(registrationId, "registration")],
+  );
+}
+
+/** How much of payment ?pay now counts towards registration ?who. */
+const HELD = (pay: string, who: string) =>
+  `((SELECT CASE WHEN registration_id = ${who} THEN amount_pesewas ELSE 0 END FROM camp_payments WHERE id = ${pay})
+   + (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_part_moves WHERE payment_id = ${pay} AND to_registration_id = ${who})
+   - (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_part_moves WHERE payment_id = ${pay} AND from_registration_id = ${who}))`;
+
+/**
+ * Moves an amount of a payment from one person to another in the same camp. The
+ * whole of an untouched payment moves as movePayment (its receipt goes too).
+ * A part is recorded beside the payment, which stays as it was. No money is sent.
+ * Refused if that much of the payment isn't on the first person, if refunds
+ * have used it, or if the second would end up overpaid.
+ */
+export async function moveMoney(actor: string, paymentId: string, fromId: string, toId: string, amountPesewas: number) {
+  if (!Number.isInteger(amountPesewas) || amountPesewas <= 0) throw new CampError("Enter the amount to move.");
+  const [pay] = await query<{ id: string; registration_id: string; amount_pesewas: number; status: string; reference: string; parts: number; held: number }>(
+    "app",
+    `SELECT id, registration_id, amount_pesewas, status, reference,
+            (SELECT COUNT(*) FROM camp_part_moves WHERE payment_id = ?1) AS parts, ${HELD("?1", "?2")} AS held
+     FROM camp_payments WHERE id = ?1`,
+    [checkId(paymentId, "payment"), checkId(fromId, "registration")],
+  );
+  if (!pay) throw new CampError("Unknown payment.");
+  if (pay.status !== "success") throw new CampError("Only a payment that went through can be moved.");
+  if (fromId === toId) throw new CampError("That money is already on this person.");
+  if (pay.registration_id === fromId && !pay.parts && amountPesewas === pay.amount_pesewas) return movePayment(actor, pay.id, toId);
+
+  const [from, to] = await Promise.all([getRegistration(fromId), getRegistration(checkId(toId, "registration"))]);
+  if (!from || !to) throw new CampError("Unknown registration.");
+  if (from.camp_id !== to.camp_id) throw new CampError("Both people must be in the same camp.");
+  if (to.status === "cancelled") throw new CampError(`${to.full_name} has cancelled, so they can't receive money.`);
+  if (pay.held <= 0) throw new CampError(`None of that payment is on ${from.full_name} any more.`);
+  if (amountPesewas > pay.held) throw new CampError(`Only ${formatCedis(pay.held)} of that payment is on ${from.full_name}.`);
+  if (amountPesewas > from.paid_pesewas) {
+    throw new CampError(`${from.full_name} has had a refund against this money, so at most ${formatCedis(from.paid_pesewas)} can be moved.`);
+  }
+  if (to.paid_pesewas + amountPesewas > to.price_pesewas) {
+    const room = to.price_pesewas - to.paid_pesewas;
+    throw new CampError(room > 0 ? `${to.full_name} only has ${formatCedis(room)} left to pay.` : `${to.full_name} has already paid in full.`);
+  }
+  await assertNoTransfer(from.id, from.full_name);
+
+  const net = (col: string) => NET_PAID.replaceAll("camp_registrations.id", col);
+  const id = crypto.randomUUID();
+  const results = await batch("app", [
+    {
+      // Every rule again in the one statement, so two moves at once can't move the same money twice.
+      sql: `INSERT INTO camp_part_moves (id, camp_id, payment_id, from_registration_id, to_registration_id, amount_pesewas, moved_by)
+            SELECT ?1, f.camp_id, p.id, f.id, t.id, ?5, ?6
+            FROM camp_payments p JOIN camp_registrations f ON f.id = ?3 JOIN camp_registrations t ON t.id = ?4
+            WHERE p.id = ?2 AND p.status = 'success' AND f.camp_id = t.camp_id AND t.status <> 'cancelled'
+              AND ?5 <= ${HELD("?2", "?3")}
+              AND ?5 <= ${net("?3")}
+              AND ${net("?4")} + ?5 <= t.price_pesewas
+            RETURNING id`,
+      params: [id, pay.id, from.id, to.id, amountPesewas, actor],
+    },
+    auditStatement({
+      actor,
+      campId: from.camp_id,
+      action: "payment.move_part",
+      entity: "payment",
+      entityId: pay.id,
+      before: { registration_id: from.id },
+      after: { registration_id: to.id, amount_pesewas: amountPesewas, reference: pay.reference, move_id: id },
+      ifChanged: true,
+    }),
+    refreshStatement(from.id),
+    refreshStatement(to.id),
+  ]);
+  if (!results[0].results.length) throw new CampError("The balances changed. Please refresh and try again.");
+
+  await paymentMoved({ from_id: from.id, to_id: to.id, reference: pay.reference, amount_pesewas: amountPesewas, by: actor, camp_id: from.camp_id, part: true });
+  return { warning: await heldAfterRefund(from) };
 }
 
 // ─── Room type changes ───────────────────────────────────────────────────────

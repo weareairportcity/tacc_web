@@ -42,13 +42,13 @@ import {
   updateRoom,
   updateRoomType,
 } from "@/lib/camp/rooms";
-import { changeRoomType, movePayment, recordRefund } from "@/lib/camp/adjustments";
+import { changeRoomType, moveMoney, recordRefund } from "@/lib/camp/adjustments";
 import { cancelScheduled, scheduleMessage } from "@/lib/camp/scheduled";
 import { markComplaintRead, resolveComplaint } from "@/lib/camp/complaints";
 import { changeGender, roomsFor } from "@/lib/camp/gender";
 import { assignGroup, assignPerson, getMyRoom, getPoolBoard, listPools, unassign, unassignMany } from "@/lib/camp/assignments";
 import { cancelRegistration, getRegistration, listPayments } from "@/lib/camp/registrations";
-import { heldAfterRefund, listRefunds } from "@/lib/camp/adjustments";
+import { heldAfterRefund, listPartMoves, listRefunds } from "@/lib/camp/adjustments";
 import { checkPayout, refundName, refundOptions, releasePayout, sendPayout } from "@/lib/camp/payouts";
 import type { Channel } from "@/lib/camp/momo";
 import { arrivalCounts, arrivalPage, findArrivals, getArrival, markScan, personCard, scanRoster, syncScans, undoScan, type ArrivalTab, type ScanMode, type SyncedScan } from "@/lib/camp/checkin";
@@ -322,12 +322,12 @@ export async function cancelRegistrationAction(id: string) {
 // Each returns a warning for the coordinator, or null.
 
 /** Moves a payment that went onto the wrong person to the right one. Both balances follow. */
-export async function movePaymentAction(campId: string, paymentId: string, toRegistrationId: string) {
+export async function moveMoneyAction(campId: string, paymentId: string, fromId: string, toId: string, amountCedis: string) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
-    await once(staff.email, "movePaymentAction", [campId, paymentId, toRegistrationId]);
-    await personIn(campId, String(toRegistrationId));
-    return await movePayment(staff.email, String(paymentId), String(toRegistrationId));
+    await once(staff.email, "moveMoneyAction", [campId, paymentId, fromId, toId, amountCedis]);
+    const [from, to] = await Promise.all([personIn(campId, String(fromId)), personIn(campId, String(toId))]);
+    return await moveMoney(staff.email, String(paymentId), from.id, to.id, cedisToPesewas(String(amountCedis)));
   });
 }
 
@@ -536,9 +536,10 @@ export async function getPersonAction(campId: string, registrationId: string) {
   return look(async () => {
     await requireCampRole("coordinator");
     const person = await personIn(campId, registrationId);
-    const [payments, refunds, group, room, details, requests, arrival, roomTypes, app] = await Promise.all([
+    const [payments, refunds, moves, group, room, details, requests, arrival, roomTypes, app] = await Promise.all([
       listPayments(person.id),
       listRefunds(person.id),
+      listPartMoves(person.id),
       getGroupFor(person.id),
       getMyRoom(person.id),
       getPrivateDetails(person.id),
@@ -552,6 +553,7 @@ export async function getPersonAction(campId: string, registrationId: string) {
       app,
       payments,
       refunds,
+      moves,
       group: group && { members: group.members.filter((m) => m.registration_id !== person.id).map((m) => m.full_name), state: group.state, capacity: group.capacity },
       room,
       details,

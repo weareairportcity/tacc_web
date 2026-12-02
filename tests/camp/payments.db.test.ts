@@ -5,12 +5,13 @@ import { feeFor } from "@/lib/camp/money";
 import { checkPayment, startPayment } from "@/lib/camp/payments";
 import { listHistory } from "@/lib/camp/reports";
 import { cancelRegistration, getRegistration, listPayments } from "@/lib/camp/registrations";
+import { moveMoney } from "@/lib/camp/adjustments";
 import { CampError } from "@/lib/camp/types";
 import { TEST_WORKER_URL } from "../setup/constants";
 import { checkWithExpressPay } from "@/lib/camp/reconciliation";
 import { TEST_ALERT_PHONE } from "../setup/constants";
 import { orders, refuseEmail, sendNotice, setFailSubmit, setOrder, smsSent, startFakeExpressPay, succeed } from "../setup/expresspay";
-import { ACTOR, registered } from "./helpers";
+import { ACTOR, attendee, registered } from "./helpers";
 
 // Payments end to end: src/lib/camp → local Worker → fake expressPay, with
 // post-url notices sent the way expressPay sends them (unsigned, order-id and
@@ -788,3 +789,34 @@ describe("stored on the registration", () => {
 
 // Notifications run here too: they need this file's fake expressPay/Telegram/push server.
 import "./notifications.cases";
+
+describe("money moved between people", () => {
+  it("counts towards what they can still pay, and a payment already on its way can't overpay them", async () => {
+    const { camp, roomTypeId, id: ama } = await registered();
+    const { id: kofi } = await register(camp, attendee(roomTypeId, { full_name: "Kofi Boateng" }));
+    const first = await pay(ama, 50000);
+    succeed(first.reference);
+    await checkPayment(ama, first.reference);
+    // Kofi starts paying GHS 200, then GHS 500 of Ama's payment is moved to him before it goes through.
+    const waiting = await pay(kofi, 20000);
+    smsSent.length = 0;
+    await moveMoney(ACTOR, await paymentId(first.reference), ama, kofi, 50000 - 100);
+    // Both are told, in words that fit a part: no receipt link, since the receipt stays with the payer.
+    const texts = smsSent.map((t) => t.message);
+    expect(texts.find((t) => t.includes("to yours"))).toMatch(/we've moved GHS 499(\.00)? from Ama.*You've now paid GHS 499(\.00)? of GHS 600/);
+    expect(texts.find((t) => t.includes("from your page"))).toMatch(/we've moved GHS 499(\.00)? from your page to Kofi Boateng's.*GHS 599(\.00)? outstanding/);
+    expect(texts.join()).not.toContain("/camps/r/");
+    succeed(waiting.reference);
+    await query("app", "UPDATE camp_payments SET checked_at = NULL WHERE reference = ?", [waiting.reference]);
+    await checkPayment(kofi, waiting.reference);
+    // Not credited: it would take him past the price. It is flagged for a refund instead.
+    expect((await getRegistration(kofi))!.paid_pesewas).toBe(49900);
+    expect((await listPayments(kofi)).find((p) => p.reference === waiting.reference)!.flag).toBe("over_balance");
+    // He can still pay exactly what's left.
+    const rest = await pay(kofi, 60000 - 49900);
+    succeed(rest.reference);
+    await checkPayment(kofi, rest.reference);
+    expect((await getRegistration(kofi))!).toMatchObject({ paid_pesewas: 60000, status: "fully_paid" });
+    expect((await getRegistration(ama))!.paid_pesewas).toBe(100);
+  });
+});

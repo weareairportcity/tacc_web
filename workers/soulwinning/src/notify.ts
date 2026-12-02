@@ -198,12 +198,12 @@ export async function movedFellowship(env: AppEnv, registrationId: string, from:
 }
 
 /**
- * A coordinator moved a payment from one person to another. Both are told:
+ * A coordinator moved a payment, or part of one, from one person to another. Both are told:
  * a text if they have a number, the app notification either way. The leaders
  * of both fellowships (and their groups and PFCCs) get an app notification,
  * and the coordinators get the app notification and Telegram. Never throws.
  */
-export async function paymentMoved(env: AppEnv, o: { from_id: string; to_id: string; reference: string; amount_pesewas: number; by: string }) {
+export async function paymentMoved(env: AppEnv, o: { from_id: string; to_id: string; reference: string; amount_pesewas: number; by: string; part?: boolean }) {
   try {
     const [from, to] = await Promise.all([person(env, o.from_id), person(env, o.to_id)]);
     const fromFell = await env.APP_DB.prepare("SELECT fellowship FROM camp_registrations WHERE id = ?").bind(o.from_id).first<{ fellowship: string }>();
@@ -220,23 +220,37 @@ export async function paymentMoved(env: AppEnv, o: { from_id: string; to_id: str
       }
     };
     const receipt = receiptUrl(env, o.reference);
+    // A part has no receipt of its own: the receipt stays with whoever paid.
+    const toWords = o.part
+      ? {
+          title: "Money was moved to you",
+          body: `${amount} from ${from.full_name}'s payment now counts towards yours.`,
+          text: `Hi ${firstName(to.full_name)}, we've moved ${amount} from ${from.full_name}'s page to yours for ${to.camp_name}. You've now paid ${cedis(to.paid_pesewas)} of ${cedis(to.price_pesewas)}. - The Airport City Church`,
+          url: `/camps/${to.slug}/me`,
+        }
+      : {
+          title: "Your payment was moved to you",
+          body: `Your ${amount} payment was on ${from.full_name}'s page by mistake. It's now on yours. Tap to see your receipt.`,
+          text: `Hi ${firstName(to.full_name)}, your ${amount} payment for ${to.camp_name} was on ${from.full_name}'s page by mistake. We've moved it to yours. You've now paid ${cedis(to.paid_pesewas)} of ${cedis(to.price_pesewas)}. Receipt: ${receipt} - The Airport City Church`,
+          url: `/camps/r/${encodeURIComponent(o.reference)}`,
+        };
+    const owing = outstanding(from) > 0;
+    const fromWords = o.part
+      ? {
+          title: "Money was moved off your page",
+          body: `We moved ${amount} from your page to ${to.full_name}'s. ${owing ? `You have ${cedis(outstanding(from))} outstanding.` : "You're still paid in full."}`,
+          text: `Hi ${firstName(from.full_name)}, we've moved ${amount} from your page to ${to.full_name}'s for ${from.camp_name}. ${owing ? `You have ${cedis(outstanding(from))} outstanding. Pay here: ${communeOrigin(env)}/camps/${from.slug}/pay` : "You're still paid in full."} - The Airport City Church`,
+          url: owing ? `/camps/${from.slug}/pay` : `/camps/${from.slug}/me`,
+        }
+      : {
+          title: "A payment was moved off your page",
+          body: `The ${amount} on your page was ${to.full_name}'s payment, so we moved it to them. You have ${cedis(outstanding(from))} outstanding.`,
+          text: `Hi ${firstName(from.full_name)}, the ${amount} on your page was ${to.full_name}'s payment, so we moved it to them. You still have ${cedis(outstanding(from))} outstanding for ${from.camp_name}. Pay here: ${communeOrigin(env)}/camps/${from.slug}/pay - The Airport City Church`,
+          url: `/camps/${from.slug}/pay`,
+        };
     await Promise.all([
-      gets(
-        o.to_id,
-        to,
-        "Your payment was moved to you",
-        `Your ${amount} payment was on ${from.full_name}'s page by mistake. It's now on yours. Tap to see your receipt.`,
-        `Hi ${firstName(to.full_name)}, your ${amount} payment for ${to.camp_name} was on ${from.full_name}'s page by mistake. We've moved it to yours. You've now paid ${cedis(to.paid_pesewas)} of ${cedis(to.price_pesewas)}. Receipt: ${receipt} - The Airport City Church`,
-        `/camps/r/${encodeURIComponent(o.reference)}`,
-      ),
-      gets(
-        o.from_id,
-        from,
-        "A payment was moved off your page",
-        `The ${amount} on your page was ${to.full_name}'s payment, so we moved it to them. You have ${cedis(outstanding(from))} outstanding.`,
-        `Hi ${firstName(from.full_name)}, the ${amount} on your page was ${to.full_name}'s payment, so we moved it to them. You still have ${cedis(outstanding(from))} outstanding for ${from.camp_name}. Pay here: ${communeOrigin(env)}/camps/${from.slug}/pay - The Airport City Church`,
-        `/camps/${from.slug}/pay`,
-      ),
+      gets(o.to_id, to, toWords.title, toWords.body, toWords.text, toWords.url),
+      gets(o.from_id, from, fromWords.title, fromWords.body, fromWords.text, fromWords.url),
     ]);
 
     const owners = [...new Set([...(await leaderOwners(env, fromFell.fellowship)), ...(await leaderOwners(env, toFell.fellowship))])];
@@ -572,7 +586,7 @@ const ALL_KINDS: string[] = [...ATTENDEE_KINDS, "registration", "payment", "paym
 
 /** Events that happen on the Next side: registration, requests, cancellations, rooms. */
 export async function notifyEndpoint(request: Request, env: AppEnv) {
-  const b = await readJson<{ to?: unknown; kind?: unknown; registration_id?: unknown; from_fellowship?: unknown; from_id?: unknown; to_id?: unknown; reference?: unknown; amount_pesewas?: unknown; by?: unknown; left_title?: unknown; left_body?: unknown; owners?: unknown; title?: unknown; body?: unknown; url?: unknown; lines?: unknown }>(request);
+  const b = await readJson<{ to?: unknown; kind?: unknown; registration_id?: unknown; from_fellowship?: unknown; from_id?: unknown; to_id?: unknown; reference?: unknown; amount_pesewas?: unknown; by?: unknown; part?: unknown; left_title?: unknown; left_body?: unknown; owners?: unknown; title?: unknown; body?: unknown; url?: unknown; lines?: unknown }>(request);
   const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
   const lines: Line[] = Array.isArray(b.lines)
     ? b.lines.slice(0, 14).map((l) => (typeof l === "string" ? text(l, 40) : Array.isArray(l) ? ([text(l[0], 40), text(l[1], 300)] as const) : null))
@@ -593,7 +607,7 @@ export async function notifyEndpoint(request: Request, env: AppEnv) {
     return json({ ...(await toStaff(env, b.kind, m)), leaders });
   }
   if (b.to === "moves" && b.kind === "payment_moved" && typeof b.from_id === "string" && UUID.test(b.from_id) && typeof b.to_id === "string" && UUID.test(b.to_id) && typeof b.reference === "string" && Number.isInteger(b.amount_pesewas)) {
-    await paymentMoved(env, { from_id: b.from_id, to_id: b.to_id, reference: text(b.reference, 80), amount_pesewas: b.amount_pesewas as number, by: text(b.by, 120) });
+    await paymentMoved(env, { from_id: b.from_id, to_id: b.to_id, reference: text(b.reference, 80), amount_pesewas: b.amount_pesewas as number, by: text(b.by, 120), part: b.part === true });
     return json({ ok: true });
   }
   if (b.to === "leaders" && b.kind === "moved" && typeof b.registration_id === "string" && UUID.test(b.registration_id) && typeof b.from_fellowship === "string") {

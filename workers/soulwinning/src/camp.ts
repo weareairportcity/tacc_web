@@ -126,11 +126,17 @@ const campIdOf = async (env: AppEnv, registrationId: string) =>
       .first<{ camp_id: string }>()
   )?.camp_id ?? null;
 
-/** What a registration has paid: successful payments minus recorded refunds (migration 0008). */
+/**
+ * What a registration has paid: successful payments minus recorded refunds, plus
+ * parts of payments moved to them, minus parts moved away (migration 0042).
+ * Keep in step with src/lib/camp/adjustments.ts and the 0042 triggers.
+ */
 export const netPaid = (registrationId: string) =>
   `((SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_payments
      WHERE registration_id = ${registrationId} AND status = 'success')
-    - (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_refunds WHERE registration_id = ${registrationId}))`;
+    - (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_refunds WHERE registration_id = ${registrationId})
+    + (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_part_moves WHERE to_registration_id = ${registrationId})
+    - (SELECT COALESCE(SUM(amount_pesewas), 0) FROM camp_part_moves WHERE from_registration_id = ${registrationId}))`;
 
 // What People shows without looking up payments per person (migration 0018). Keep in step
 // with src/lib/camp/adjustments.ts.

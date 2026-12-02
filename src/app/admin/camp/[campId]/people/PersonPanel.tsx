@@ -9,7 +9,7 @@ import { APP_STATE_WORDS } from "@/lib/camp/app-words";
 import { messageCost, type Delivery } from "@/lib/camp/message-cost";
 import { coordinatorText, MAX_COORDINATOR_MESSAGE } from "@/lib/camp/sms";
 import { HowPick } from "@/components/camp/HowPick";
-import { formatCedis, pesewasToCedisInput } from "@/lib/camp/money";
+import { cedisToPesewas, formatCedis, pesewasToCedisInput } from "@/lib/camp/money";
 import { SHIRT_SIZES, type Gender, type ProfileInput } from "@/lib/camp/types";
 import type { GenderRoom } from "@/lib/camp/gender";
 import { CommuneLoader, Busy } from "@/components/camp/brand";
@@ -25,7 +25,7 @@ import {
   genderRoomsAction,
   getPersonAction,
   messagePeopleAction,
-  movePaymentAction,
+  moveMoneyAction,
   openPaymentsForAction,
   payLinkAction,
   refundPersonAction,
@@ -52,7 +52,7 @@ export function PersonPanel({ campId, id, onClose, onChanged, startMode = "view"
   const [pending, start] = useOneAtATime();
   const [paying, setPaying] = useState(false);
   const bulk = useBulkPay(campId);
-  const [moving, setMoving] = useState<{ id: string; amount: number } | null>(null);
+  const [moving, setMoving] = useState<{ id: string; held: number; max: number; whole: boolean } | null>(null);
   const [blockers, setBlockers] = useState<{ me: string; payments: OpenPayment[] } | null>(null);
 
   const load = (personId: string) =>
@@ -81,6 +81,15 @@ export function PersonPanel({ campId, id, onClose, onChanged, startMode = "view"
 
   const p = data?.person;
   const outstanding = p ? p.price_pesewas - p.paid_pesewas : 0;
+  /** How much of a payment counts towards this person now. `own` is its amount if they made it, else 0. */
+  const heldOf = (paymentId: string, own: number) =>
+    (data?.moves ?? []).reduce((sum, m) => (m.payment_id === paymentId ? sum + (m.direction === "in" ? m.amount_pesewas : -m.amount_pesewas) : sum), own);
+  const startMove = (id: string, held: number, whole: boolean) => {
+    setError("");
+    // Never more than what they've paid in all: refunds may have used some of it.
+    setMoving({ id, held, max: Math.min(held, data!.person.paid_pesewas), whole });
+    setMode("movepay");
+  };
 
   return (
     <>
@@ -132,12 +141,16 @@ export function PersonPanel({ campId, id, onClose, onChanged, startMode = "view"
           campId={campId}
           fromId={data.person.id}
           from={data.person.full_name}
-          amount={moving.amount}
+          max={moving.max}
+          wholeAmount={moving.whole ? moving.held : null}
           pending={pending}
           error={error}
           onCancel={() => setMode("view")}
-          onMove={(toId, toName) =>
-            act(() => movePaymentAction(campId, moving.id, toId), (w: { warning: string | null } | null) => w?.warning ?? `Moved ${formatCedis(moving.amount)} to ${toName}`)
+          onMove={(toId, toName, amount) =>
+            act(
+              () => moveMoneyAction(campId, moving.id, data.person.id, toId, pesewasToCedisInput(amount)),
+              (w: { warning: string | null } | null) => w?.warning ?? `Moved ${formatCedis(amount)} to ${toName}`,
+            )
           }
         />
       ) : mode === "message" ? (
@@ -316,7 +329,7 @@ export function PersonPanel({ campId, id, onClose, onChanged, startMode = "view"
           )}
 
           <Section title="Payments">
-            {data.payments.length === 0 && <p className="text-sm text-warm-gray">None yet.</p>}
+            {data.payments.length === 0 && data.moves.length === 0 && <p className="text-sm text-warm-gray">None yet.</p>}
             {data.payments.map((pay) => (
               <div key={pay.id}>
                 <Row
@@ -328,19 +341,29 @@ export function PersonPanel({ campId, id, onClose, onChanged, startMode = "view"
                     </span>
                   }
                 />
-                {pay.status === "success" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError("");
-                      setMoving({ id: pay.id, amount: pay.amount_pesewas });
-                      setMode("movepay");
-                    }}
-                    className="min-h-10 text-xs text-warm-gray underline underline-offset-[3px]"
-                  >
-                    Paid for someone else? Move to them
+                {pay.status === "success" && heldOf(pay.id, pay.amount_pesewas) > 0 && data.person.paid_pesewas > 0 && (
+                  <button type="button" onClick={() => startMove(pay.id, heldOf(pay.id, pay.amount_pesewas), heldOf(pay.id, pay.amount_pesewas) === pay.amount_pesewas && !data.moves.some((m) => m.payment_id === pay.id))} className="min-h-10 text-xs text-warm-gray underline underline-offset-[3px]">
+                    Paid for someone else? Move all or part
                   </button>
                 )}
+              </div>
+            ))}
+            {data.moves.map((m, i) => (
+              <div key={m.id}>
+                <Row
+                  term={`${m.created_at.slice(0, 10)} · moved ${m.direction === "out" ? "to" : "from"} ${m.other_name}`}
+                  value={`${m.direction === "out" ? "−" : "+"} ${formatCedis(m.amount_pesewas)}`}
+                />
+                {/* Money that came from someone else's payment moves the same way, once per payment. */}
+                {m.direction === "in" &&
+                  data.moves.findIndex((x) => x.payment_id === m.payment_id && x.direction === "in") === i &&
+                  !data.payments.some((p) => p.id === m.payment_id) &&
+                  heldOf(m.payment_id, 0) > 0 &&
+                  data.person.paid_pesewas > 0 && (
+                    <button type="button" onClick={() => startMove(m.payment_id, heldOf(m.payment_id, 0), false)} className="min-h-10 text-xs text-warm-gray underline underline-offset-[3px]">
+                      Paid for someone else? Move all or part
+                    </button>
+                  )}
               </div>
             ))}
             {data.refunds.map((f) => (
@@ -745,12 +768,17 @@ function MessageOne({ data, pending, error, onCancel, onSend }: { data: Data; pe
   );
 }
 
-/** Moves one payment to the person it was really for. Search by name, pick them, confirm. */
+/**
+ * Moves a payment, or part of it, to the person it was really for. Choose the
+ * amount, search by name, pick them, confirm. `wholeAmount` is set when moving
+ * everything would take the receipt too.
+ */
 function MovePayment({
   campId,
   fromId,
   from,
-  amount,
+  max,
+  wholeAmount,
   pending,
   error,
   onCancel,
@@ -759,15 +787,25 @@ function MovePayment({
   campId: string;
   fromId: string;
   from: string;
-  amount: number;
+  max: number;
+  wholeAmount: number | null;
   pending: boolean;
   error: string;
   onCancel: () => void;
-  onMove: (toId: string, toName: string) => void;
+  onMove: (toId: string, toName: string, amountPesewas: number) => void;
 }) {
+  const [value, setValue] = useState(pesewasToCedisInput(max));
   const [term, setTerm] = useState("");
   const [found, setFound] = useState<{ id: string; full_name: string; fellowship: string; status: string }[]>([]);
   const [chosen, setChosen] = useState<{ id: string; full_name: string } | null>(null);
+  let amount = 0;
+  try {
+    amount = cedisToPesewas(value);
+  } catch {
+    // Not an amount yet.
+  }
+  const valid = amount > 0 && amount <= max;
+  const withReceipt = amount === wholeAmount;
 
   useEffect(() => {
     if (term.trim().length < 2) return;
@@ -786,8 +824,15 @@ function MovePayment({
   return (
     <div className="flex flex-col gap-4">
       <p className="rounded-[10px] bg-stone-canvas p-4 text-sm leading-relaxed">
-        Move {formatCedis(amount)} from {from} to the person who really paid or was paid for. The receipt goes with it. {from}&apos;s balance goes up by that amount and theirs goes down.
+        Move money from {from} to the person who really paid or was paid for. {from} will owe that much more, and they&apos;ll owe that much less. No money is sent.
       </p>
+      <Field label="Amount to move" hint={`Up to ${formatCedis(max)}.`}>
+        <span className="relative flex">
+          <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-warm-gray">GHS</span>
+          <input inputMode="decimal" className={`${inputClass} pl-12 text-base tabular-nums`} value={value} onChange={(e) => setValue(e.target.value)} />
+        </span>
+      </Field>
+      {!valid && value.trim() !== "" && <ErrorText>Enter an amount up to {formatCedis(max)}.</ErrorText>}
       <Field label="Move it to" hint="Type their name.">
         <input className={inputClass} value={term} onChange={(e) => { setTerm(e.target.value); setChosen(null); }} autoComplete="off" />
       </Field>
@@ -804,15 +849,15 @@ function MovePayment({
         </ul>
       )}
       <ErrorText>{error}</ErrorText>
-      {chosen ? (
+      {chosen && valid ? (
         <InlineConfirm
           question={`Move ${formatCedis(amount)} to ${chosen.full_name}?`}
-          detail={`It leaves ${from} and counts towards ${chosen.full_name}. Logged in History.`}
+          detail={`It leaves ${from} and counts towards ${chosen.full_name}. ${withReceipt ? "The receipt goes with it." : `The receipt stays with whoever paid.`} Logged in History.`}
           confirmLabel="Yes, move it"
           primary
           pending={pending}
           onCancel={() => setChosen(null)}
-          onConfirm={() => onMove(chosen.id, chosen.full_name)}
+          onConfirm={() => onMove(chosen.id, chosen.full_name, amount)}
         />
       ) : (
         <button type="button" onClick={onCancel} className="cm-press h-12 self-start rounded-full border border-stone-border bg-white px-5 text-sm font-medium">

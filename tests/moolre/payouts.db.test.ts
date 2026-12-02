@@ -2,16 +2,16 @@ import type { Server } from "node:http";
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { post, query } from "@/lib/cf";
-import { listRefunds, recordRefund } from "@/lib/camp/adjustments";
+import { listRefunds, moveMoney, recordRefund } from "@/lib/camp/adjustments";
 import { checkPayment, startPayment } from "@/lib/camp/payments";
 import { checkPayout, latestPayout, paidFrom, payoutsReady, refundName, releasePayout, sendPayout, type SendRefund } from "@/lib/camp/payouts";
-import { getRegistration } from "@/lib/camp/registrations";
+import { getRegistration, register } from "@/lib/camp/registrations";
 import { approveRoomChange, askForRefund, askForRoomChange, assertCanMove, declineRequest, finishRoomMoves, getRequest, listMyRequests, withdrawRequest } from "@/lib/camp/requests";
 import { POST as finishMovesRoute } from "@/app/api/camp/finish-moves/route";
 import { createRoomType } from "@/lib/camp/rooms";
 import { TEST_ADMIN_SECRET, TEST_WORKER_URL } from "../setup/constants";
 import { moolreTransfers, moveCalls, setMoolre, startFakeExpressPay, transferNext } from "../setup/expresspay";
-import { ACTOR, registered } from "../camp/helpers";
+import { ACTOR, attendee, registered } from "../camp/helpers";
 
 // Refunds sent through Moolre: src/lib/camp → local Worker → fake Moolre. Run with `npm run test:moolre`.
 
@@ -224,5 +224,23 @@ describe("refunds through Moolre", () => {
     await assertCanMove(request.id);
     await query("app", "INSERT INTO camp_room_type_places (room_type_id, gender, places_left, updated_by) VALUES (?, 'female', 0, ?)", [cheaper, ACTOR]);
     await expect(assertCanMove(request.id)).rejects.toThrow(/full/);
+  });
+
+  it("money moved to someone else is refunded from them, to the number that paid it", async () => {
+    const who = await paid();
+    const { id: kofi } = await register(who.camp, attendee(who.roomTypeId, { full_name: "Kofi Boateng" }));
+    const [pay] = await query<{ id: string }>("app", "SELECT id FROM camp_payments WHERE registration_id = ? AND status = 'success'", [who.id]);
+    await moveMoney(ACTOR, pay.id, who.id, kofi, 8000);
+    expect(await paidFrom(who.id)).toMatchObject([{ phone: "0241234567", amount_pesewas: 12000 }]);
+    expect(await paidFrom(kofi)).toMatchObject([{ phone: "0241234567", amount_pesewas: 8000 }]);
+    await expect(send(who, { amountPesewas: 12001 })).rejects.toThrow(/Refresh/);
+    transferNext.result = "pending";
+    const sent = await send({ camp: who.camp, id: kofi }, { amountPesewas: 8000 });
+    // While his refund is on the way, that money can't be moved back.
+    await expect(moveMoney(ACTOR, pay.id, kofi, who.id, 100)).rejects.toThrow(/still on its way/);
+    moolreTransfers.get(sent.reference)!.txstatus = 1;
+    await checkPayout(who.camp.id, sent.id);
+    expect([await paidNow(kofi), await paidNow(who.id)]).toEqual([0, 12000]);
+    expect(await paidFrom(who.id)).toMatchObject([{ amount_pesewas: 12000 }]);
   });
 });
