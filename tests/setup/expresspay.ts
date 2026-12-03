@@ -34,6 +34,9 @@ export const moolrePayments = new Map<string, MoolrePayment>();
 /** Phones Moolre asks to verify by SMS code first (TP14). The right code is MOOLRE_CODE. */
 export const moolreNeedsOtp = new Set<string>();
 export const MOOLRE_CODE = "123456";
+/** Phones Moolre has stopped sending codes to. `moolreAsks` counts the payment requests each phone caused. */
+export const moolreThrottled = new Set<string>();
+export const moolreAsks = new Map<string, number>();
 export const setMoolre = (reference: string, patch: Partial<MoolrePayment>) => {
   const p = moolrePayments.get(reference);
   if (!p) throw new Error(`fake Moolre has no ${reference}`);
@@ -162,6 +165,8 @@ export function startFakeExpressPay(): Promise<Server> {
         if (b.accountnumber !== TEST_MOOLRE_ACCOUNT) return send(200, { status: 0, code: "AIN02", message: "Unknown account" });
         if (path === "/open/transact/payment") {
           const ref = String(b.externalref ?? "");
+          moolreAsks.set(b.payer, (moolreAsks.get(b.payer) ?? 0) + 1);
+          if (moolreThrottled.has(b.payer)) return send(200, { status: 0, code: "TP16", message: "Too many OTP attempts. Try again later." });
           const known = moolrePayments.get(ref);
           if (!known) {
             if (!["MTN", "TELECEL", "AT"].includes(b.channel) || !/^0\d{9}$/.test(b.payer) || !/^\d+\.\d{2}$/.test(b.amount)) return send(400, { status: "0", code: "TP01", message: "Invalid request" });

@@ -489,6 +489,28 @@ const rememberPayer = (env: AppEnv, row: { id: string } | { bulkId: string }, pa
     .bind(payer.phone, payer.channel, "id" in row ? row.id : row.bulkId)
     .run();
 
+/** Moolre stops sending codes to a number that has asked too often. We stop asking for this long, so taps don't pile up. */
+const CODE_LOCK_MS = 10 * 60 * 1000;
+const codeLockKey = (phone: string) => `moolre-otp:${phone}`;
+const codesRefused = (message: string) => /too many otp/i.test(message);
+const codeLockError = (ms: number) => {
+  const mins = Math.max(1, Math.ceil(ms / 60_000));
+  return new HttpError(429, `Too many codes were asked for on this number. Wait ${mins} ${mins === 1 ? "minute" : "minutes"} and try once, or pay from another number.`);
+};
+
+async function assertCodesAllowed(env: AppEnv, phone: string) {
+  const row = await env.APP_DB.prepare("SELECT window_start FROM camp_rate_limits WHERE key = ?").bind(codeLockKey(phone)).first<{ window_start: string }>();
+  const left = row ? Date.parse(row.window_start) + CODE_LOCK_MS - Date.now() : 0;
+  if (left > 0) throw codeLockError(left);
+}
+
+const lockCodes = (env: AppEnv, phone: string) =>
+  env.APP_DB.prepare(
+    "INSERT INTO camp_rate_limits (key, window_start, count) VALUES (?, ?, 1) ON CONFLICT (key) DO UPDATE SET window_start = excluded.window_start, count = count + 1",
+  )
+    .bind(codeLockKey(phone), nowIso())
+    .run();
+
 /** Sends the MoMo prompt for a payment row already written. Asks for the SMS code first if Moolre wants one. */
 async function startMoolre(
   env: AppEnv,
@@ -507,6 +529,10 @@ async function startMoolre(
       env.APP_DB.prepare(`UPDATE ${row.table} SET status = 'failed', flag = 'init_failed', checked_at = ?, raw_json = ? WHERE id = ?`).bind(now, JSON.stringify({ message: sent.message }), row.id),
       ...(failShares ? [env.APP_DB.prepare("UPDATE camp_payments SET status = 'failed', flag = 'init_failed', checked_at = ? WHERE bulk_id = ?").bind(now, failShares)] : []),
     ]);
+    if (codesRefused(sent.message)) {
+      await lockCodes(env, payer.phone);
+      throw codeLockError(CODE_LOCK_MS);
+    }
     throw new HttpError(502, "We couldn't send the payment prompt. Check the number and network, then try again.");
   }
   return { needs_otp: sent.state === "otp", authorization_url: landing(callbackUrl, row.reference) };
@@ -542,6 +568,12 @@ export async function payOtp(request: Request, env: AppEnv) {
   let sent = await mo.collect(env, { externalRef: ref, phone: payer.phone, channel: payer.channel, amountPesewas: charged, otp });
   // Right code: the number is verified, and sending the payment again (no code) is what sends the prompt.
   if (sent.state === "verified") sent = await mo.collect(env, { externalRef: ref, phone: payer.phone, channel: payer.channel, amountPesewas: charged });
+  // Moolre's own words, so a refused code can be traced (the payer only sees ours).
+  if (sent.state === "error" || sent.state === "otp") console.warn("Moolre refused a code", ref, sent.message);
+  if (sent.state === "error" && codesRefused(sent.message)) {
+    await lockCodes(env, payer.phone);
+    throw codeLockError(CODE_LOCK_MS);
+  }
   if (sent.state === "error") throw new HttpError(400, "That code didn't work. Check the text we sent and try again.");
   if (sent.state === "otp") throw new HttpError(400, "That code didn't work. Check the text we sent and try again.");
   return json({ reference: ref, authorization_url: landing(callbackUrl, ref) });
@@ -621,6 +653,7 @@ export async function payInit(request: Request, env: AppEnv) {
   // Moolre only does mobile money.
   const method: PayMethod = provider === "moolre" || body.method === "momo" ? "momo" : "card";
   const moolrePayer = provider === "moolre" ? readPayer(body) : null;
+  if (moolrePayer) await assertCodesAllowed(env, moolrePayer.phone);
 
   const reg = await env.APP_DB.prepare(
     `SELECT r.id, r.email, r.full_name, (CASE WHEN r.phone LIKE 'child:%' THEN r.guardian_phone ELSE r.phone END) AS phone, r.price_pesewas, r.status, c.fee_bps, c.momo_fee_bps, c.status AS camp_status, c.name AS camp_name
@@ -872,6 +905,7 @@ export async function bulkInit(request: Request, env: AppEnv) {
 
   if (!providerReady(env, provider)) throw new HttpError(503, "payments are not set up");
   const moolrePayer = provider === "moolre" ? readPayer(body) : null;
+  if (moolrePayer) await assertCodesAllowed(env, moolrePayer.phone);
   const camp = await env.APP_DB.prepare("SELECT fee_bps, momo_fee_bps, status, name FROM camps WHERE id = ?")
     .bind(campId)
     .first<{ fee_bps: number; momo_fee_bps: number; status: string; name: string }>();

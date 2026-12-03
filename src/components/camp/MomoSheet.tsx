@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Smartphone } from "lucide-react";
 import { Busy } from "@/components/camp/brand";
 import { ModalCard } from "@/components/camp/ModalCard";
@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 /** Ghana mobile numbers are 10 digits with the leading 0; Moolre's SMS code is 6 digits (seen on MTN). */
 const PHONE_DIGITS = 10;
 const CODE_DIGITS = 6;
+/** How long before a new code can be asked for. Moolre locks a number that asks too often. */
+const RESEND_WAIT_S = 60;
 
 /** "+233 24 123 4567", "233241234567" or "0241234567" → "0241234567" (as far as it goes). */
 const localDigits = (input: string) => {
@@ -71,6 +73,23 @@ function MomoSheet({ flow, defaultPhone }: { flow: MomoFlow & { done: (r: Result
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // One new code per sheet; a second go is usually what gets a number locked.
+  const [wait, setWait] = useState(0);
+  const [resent, setResent] = useState(false);
+  const [resending, setResending] = useState(false);
+  /** A number Moolre has locked: its button stays off until another number is typed. */
+  const [locked, setLocked] = useState("");
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  const refused = (message: string) => {
+    setError(message);
+    if (/too many codes/i.test(message)) setLocked(phone);
+  };
 
   const payer = channel ? { phone, channel } : null;
 
@@ -81,17 +100,43 @@ function MomoSheet({ flow, defaultPhone }: { flow: MomoFlow & { done: (r: Result
     try {
       if (step === "number") {
         const r = await flow.start(payer);
-        if (!r.ok) return setError(r.error);
+        if (!r.ok) return refused(r.error);
         if (!r.data.needsOtp) return flow.done({ ok: true, data: r.data.url });
         setReference(r.data.reference);
+        setCode("");
+        setResent(false);
+        setWait(RESEND_WAIT_S);
         setStep("code");
       } else {
         const r = await flow.code(payer, reference, code);
-        if (!r.ok) return setError(r.error);
+        if (!r.ok) return refused(r.error);
         flow.done({ ok: true, data: r.data });
       }
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Starting again replaces the waiting payment, so the old code goes with it.
+  const resend = async () => {
+    if (!payer) return;
+    setError("");
+    setBusy(true);
+    setResending(true);
+    try {
+      const r = await flow.start(payer);
+      setCode("");
+      if (!r.ok) {
+        // The old payment may already be closed, so its code is no use: back to the start.
+        setStep("number");
+        return refused(r.error);
+      }
+      if (!r.data.needsOtp) return flow.done({ ok: true, data: r.data.url });
+      setReference(r.data.reference);
+      setResent(true);
+    } finally {
+      setBusy(false);
+      setResending(false);
     }
   };
 
@@ -155,13 +200,29 @@ function MomoSheet({ flow, defaultPhone }: { flow: MomoFlow & { done: (r: Result
         ) : (
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">Code</span>
-            <DigitBoxes label="SMS code" length={CODE_DIGITS} value={code} onChange={setCode} autoComplete="one-time-code" disabled={busy} />
+            <DigitBoxes key={reference} label="SMS code" length={CODE_DIGITS} value={code} onChange={setCode} autoComplete="one-time-code" disabled={busy} />
           </div>
         )}
 
+        {step === "code" &&
+          (resent ? (
+            <p role="status" className="text-[14px] text-warm-gray">
+              We asked for a new code. Use only the newest one. If none arrives, cancel and pay from another number.
+            </p>
+          ) : (
+            <button
+              type="button"
+              disabled={busy || wait > 0}
+              onClick={() => void resend()}
+              className="cm-press -my-2 h-11 self-center rounded-full px-4 text-[14px] font-medium underline underline-offset-4 disabled:font-normal disabled:text-warm-gray disabled:no-underline"
+            >
+              {resending ? "Sending a new code…" : wait > 0 ? <span className="tabular-nums">No code? Send it again in {wait}s</span> : "Send the code again"}
+            </button>
+          ))}
+
         <ErrorText>{error}</ErrorText>
-        <button type="submit" disabled={busy || (step === "number" ? phone.length !== PHONE_DIGITS : code.length !== CODE_DIGITS)} aria-busy={busy} className={`${primaryButtonClass} h-[52px] w-full`}>
-          <Busy pending={busy} text="Sending…">{step === "number" ? "Send the prompt" : "Confirm code"}</Busy>
+        <button type="submit" disabled={busy || (step === "number" ? phone.length !== PHONE_DIGITS || phone === locked : code.length !== CODE_DIGITS)} aria-busy={busy && !resending} className={`${primaryButtonClass} h-[52px] w-full`}>
+          <Busy pending={busy && !resending} text="Sending…">{step === "number" ? "Send the prompt" : "Confirm code"}</Busy>
         </button>
         <button type="button" disabled={busy} onClick={() => flow.done({ ok: false, error: "" })} className={`${secondaryButtonClass} h-11 w-full`}>
           Cancel

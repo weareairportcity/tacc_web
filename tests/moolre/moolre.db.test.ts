@@ -5,7 +5,7 @@ import { query } from "@/lib/cf";
 import { checkPayment, sendPaymentCode, startPayment } from "@/lib/camp/payments";
 import { getRegistration } from "@/lib/camp/registrations";
 import { TEST_WORKER_URL } from "../setup/constants";
-import { MOOLRE_CODE, moolreNeedsOtp, moolrePayments, setMoolre, startFakeExpressPay } from "../setup/expresspay";
+import { MOOLRE_CODE, moolreAsks, moolreNeedsOtp, moolreThrottled, moolrePayments, setMoolre, startFakeExpressPay } from "../setup/expresspay";
 import { registered } from "../camp/helpers";
 
 // Moolre end to end: src/lib/camp → local Worker → fake Moolre. Run with `npm run test:moolre`.
@@ -61,6 +61,30 @@ describe("Moolre", () => {
     expect(sent.authorization_url).toBe(`${CALLBACK}?reference=${checkout.reference}`);
     // The prompt went out only after the code, in a second request.
     expect(moolrePayments.get(checkout.reference)?.prompted).toBe(true);
+  });
+
+  it("a new code means a new payment: the old one is closed and the new one takes the code", async () => {
+    moolreNeedsOtp.add("0551113333");
+    const who = { phone: "0551113333", channel: "MTN" as const };
+    const { id } = await registered();
+    const first = await startPayment(id, 20000, CALLBACK, "momo", who);
+    await query("app", "UPDATE camp_payments SET created_at = ? WHERE reference = ?", [new Date(Date.now() - 61_000).toISOString(), first.reference]);
+    const second = await startPayment(id, 20000, CALLBACK, "momo", who);
+    expect(second.needs_otp).toBe(true);
+    expect(second.reference).not.toBe(first.reference);
+    await expect(sendPaymentCode({ reference: first.reference, otp: MOOLRE_CODE, payer: who, callbackUrl: CALLBACK, registrationId: id })).rejects.toThrow(/payment not found/);
+    await sendPaymentCode({ reference: second.reference, otp: MOOLRE_CODE, payer: who, callbackUrl: CALLBACK, registrationId: id });
+  });
+
+  it("says when a number is locked, and stops asking Moolre for it", async () => {
+    const who = { phone: "0551114444", channel: "MTN" as const };
+    moolreThrottled.add(who.phone);
+    const { id } = await registered();
+    await expect(startPayment(id, 20000, CALLBACK, "momo", who)).rejects.toThrow(/Too many codes.*Wait 10 minutes/);
+    await expect(startPayment(id, 20000, CALLBACK, "momo", who)).rejects.toThrow(/Too many codes/);
+    expect(moolreAsks.get(who.phone)).toBe(1);
+    // Another number still works.
+    await startPayment(id, 20000, CALLBACK, "momo", payer);
   });
 
   it("flags a payment whose amount isn't what was asked, and credits nothing", async () => {
