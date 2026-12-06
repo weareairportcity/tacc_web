@@ -1,0 +1,125 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The leader cookie without a browser: next/headers' jar replaced by a Map.
+const jar = new Map<string, string>();
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
+    set: (name: string, value: string) => void jar.set(name, value),
+    delete: (opts: { name: string } | string) => void jar.delete(typeof opts === "string" ? opts : opts.name),
+  }),
+  headers: async () => new Headers(),
+}));
+
+const { query } = await import("@/lib/cf");
+const { currentLeader, leaderAccounts, leaderName, newLeaderCode, signInLeader, switchLeader } = await import("@/lib/camp/leaders");
+const { markScan } = await import("@/lib/camp/checkin");
+const { scopeFor } = await import("@/lib/camp/reports");
+const { assertRole } = await import("@/lib/camp/roles");
+const { createRoom, createRoomType } = await import("@/lib/camp/rooms");
+const { assignPerson } = await import("@/lib/camp/assignments");
+const { giveKey, keyHistory, listKeyRooms, takeKey } = await import("@/lib/camp/room-keys");
+const { register } = await import("@/lib/camp/registrations");
+const { teamOwner } = await import("@/lib/camp/team-app");
+const { validateStaff } = await import("@/lib/camp/staff");
+const { CampError } = await import("@/lib/camp/types");
+const { ACTOR, attendee, checkInOpens, openCamp, paidUp } = await import("./helpers");
+
+beforeEach(() => jar.clear());
+
+const inbox = (owner: string) => query<{ kind: string; title: string; body: string }>("app", "SELECT kind, title, body FROM camp_inbox WHERE owner = ? ORDER BY id", [owner]);
+
+describe("key distributors", () => {
+  it("sign in with their own code for one room type, as their own role, and can switch to another account on the phone", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    await expect(newLeaderCode(ACTOR, "keys", roomTypeId)).rejects.toThrow(CampError); // a name is needed
+    const { code, id } = await newLeaderCode(ACTOR, "keys", roomTypeId, "Aba Johnson");
+    expect(await signInLeader(code)).toEqual({ kind: "keys", value: roomTypeId });
+    const me = (await currentLeader())!;
+    expect(me).toMatchObject({ role: "keys", email: "leader:keys:Aba Johnson", codeId: id });
+    expect(leaderName(me.email)).toBe("Aba Johnson (key distributor)");
+    expect(teamOwner(me)).toBe(`leader:${id}`);
+    expect(scopeFor(me)).toEqual({ kind: "room_type", value: roomTypeId });
+    // Its own role: not a leader's or coordinator's pages; leaders don't get Scan.
+    for (const role of ["leader", "coordinator", "medical", "admin"] as const) expect(() => assertRole(me, [role])).toThrow(CampError);
+    expect(assertRole(me, ["coordinator", "keys"])).toBe(me);
+    expect(() => validateStaff({ email: "keys@example.com", role: "keys", scope_kind: null, scope_value: null })).toThrow(CampError);
+
+    // A Group Leader who's also a distributor switches between the two.
+    const group = await newLeaderCode(ACTOR, "group", "Group 3", "Nana Yaa Amoakohene");
+    const keys = await newLeaderCode(ACTOR, "keys", roomTypeId, "Nana Yaa Amoakohene");
+    await signInLeader(group.code);
+    await signInLeader(keys.code);
+    expect((await currentLeader())!.role).toBe("keys");
+    expect((await leaderAccounts()).map((a) => a.name)).toEqual(["Nana Yaa Amoakohene (key distributor)", "Nana Yaa Amoakohene (Group 3 leader)", "Aba Johnson (key distributor)"]);
+    expect(await switchLeader(group.id)).toBe(true);
+    expect((await currentLeader())!.role).toBe("leader");
+    void camp;
+  });
+
+  it("check in only people of their room type who've paid in full, and say who to send the others to", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    const other = await createRoomType(ACTOR, camp.id, { name: "Two in a room with AC", price_pesewas: 160000, capacity: 2 });
+    await checkInOpens(camp.id);
+    await newLeaderCode(ACTOR, "keys", other, "Aba Johnson");
+    const scope = { kind: "room_type" as const, value: roomTypeId };
+    const mine = await paidUp(camp, roomTypeId, { full_name: "Kofi Mine" });
+    const theirs = await paidUp(camp, other, { full_name: "Esi Theirs" });
+    const owing = await register(camp, attendee(roomTypeId, { full_name: "Yaw Owing" }));
+
+    expect((await markScan("leader:keys:Ella Kabe", camp.id, mine.id, "checkin", scope)).already).toBe(false);
+    await expect(markScan("leader:keys:Ella Kabe", camp.id, theirs.id, "checkin", scope)).rejects.toThrow("Esi Theirs is in Two in a room with AC. Send them to Aba Johnson.");
+    await expect(markScan("leader:keys:Ella Kabe", camp.id, owing.id, "checkin", scope)).rejects.toThrow(/left to pay|paid/i);
+  });
+
+  it("hand a checked-in person their room's key and take it back, with the history and everyone told", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    const other = await createRoomType(ACTOR, camp.id, { name: "Two in a room with AC", price_pesewas: 160000, capacity: 2 });
+    await checkInOpens(camp.id);
+    const room = await createRoom(ACTOR, camp.id, { label: "K1", room_type_id: roomTypeId, gender: "female", capacity: 4 });
+    const otherRoom = await createRoom(ACTOR, camp.id, { label: "A1", room_type_id: other, gender: "female", capacity: 2 });
+    const ama = await paidUp(camp, roomTypeId, { full_name: "Ama Bearer", gender: "female" });
+    const esi = await paidUp(camp, roomTypeId, { full_name: "Esi Later", gender: "female" });
+    const akos = await paidUp(camp, other, { full_name: "Akos Other", gender: "female" });
+    await assignPerson(ACTOR, room, ama.id);
+    await assignPerson(ACTOR, room, esi.id);
+    await assignPerson(ACTOR, otherRoom, akos.id);
+    const { code, id } = await newLeaderCode(ACTOR, "keys", roomTypeId, "Ella Kabe");
+    await signInLeader(code);
+    const me = (await currentLeader())!;
+    const scope = scopeFor(me);
+    const owner = teamOwner(me);
+
+    // Only their room type is listed, and every key starts with the distributors.
+    const listed = await listKeyRooms(camp.id, scope);
+    expect(listed.rows.map((r) => [r.label, r.holder])).toEqual([["K1", null]]);
+
+    // Not checked in yet: no key.
+    await expect(giveKey(me.email, owner, camp.id, room, ama.id, scope)).rejects.toThrow(/Check Ama Bearer in first/);
+    await markScan(me.email, camp.id, ama.id, "checkin", scope);
+    expect(await giveKey(me.email, owner, camp.id, room, ama.id, scope)).toEqual({ already: false });
+    expect(await giveKey(me.email, owner, camp.id, room, ama.id, scope)).toEqual({ already: true });
+    const after = (await listKeyRooms(camp.id, { kind: "all" })).rows.find((r) => r.label === "K1")!;
+    expect(after).toMatchObject({ holder: { full_name: "Ama Bearer" }, given_by: "Ella Kabe (key distributor)" });
+
+    // Another room type's key isn't theirs to move.
+    await expect(giveKey(me.email, owner, camp.id, otherRoom, akos.id, scope)).rejects.toThrow(/not one of yours/);
+
+    // A coordinator takes it back: the distributor who gave it hears.
+    expect(await takeKey(ACTOR, `staff:${ACTOR}`, camp.id, room, { kind: "all" })).toEqual({ already: false });
+    expect(await takeKey(ACTOR, `staff:${ACTOR}`, camp.id, room, { kind: "all" })).toEqual({ already: true });
+    expect((await listKeyRooms(camp.id, scope)).rows[0].holder).toBeNull();
+
+    const history = await keyHistory(camp.id, room, scope);
+    expect(history.map((h) => [h.action, h.bearer, h.by])).toEqual([
+      ["take", "Ama Bearer", "coordinator"],
+      ["give", "Ama Bearer", "Ella Kabe (key distributor)"],
+    ]);
+    const told = await inbox(`leader:${id}`);
+    expect(told.map((t) => [t.kind, t.title])).toEqual([
+      ["keys", "Key for K1 handed over"],
+      ["keys", "Key for K1 taken back"],
+    ]);
+    expect(told[1].body).toBe("coordinator took the key for room K1 back from Ama Bearer.");
+  });
+});

@@ -51,6 +51,7 @@ import { cancelRegistration, getRegistration, listPayments } from "@/lib/camp/re
 import { heldAfterRefund, listPartMoves, listRefunds } from "@/lib/camp/adjustments";
 import { checkPayout, refundName, refundOptions, releasePayout, sendPayout } from "@/lib/camp/payouts";
 import type { Channel } from "@/lib/camp/momo";
+import { giveKey, keyHistory, takeKey } from "@/lib/camp/room-keys";
 import { arrivalCounts, arrivalPage, findArrivals, getArrival, markScan, personCard, scanRoster, syncScans, undoScan, type ArrivalTab, type ScanMode, type SyncedScan } from "@/lib/camp/checkin";
 import { getGroupFor } from "@/lib/camp/groups";
 import { cancelPayment, checkBulkPayment, listOpenPaymentsByReference, listOpenPaymentsFor, sendPaymentCode, startBulkPayment } from "@/lib/camp/payments";
@@ -801,7 +802,8 @@ export async function leaderRemindAction(campId: string) {
 }
 
 // Check-in and T-shirts: the QR on a pass is a signed link (tokens.ts); search
-// covers the rest. Leaders can do both, for their own people only.
+// covers the rest. Coordinators do both; a key distributor only checks in
+// people of their room type. Leaders don't scan.
 
 const scanTarget = (tokenOrId: string) => {
   const id = readToken("checkin", String(tokenOrId)) ?? (/^[0-9a-f-]{36}$/i.test(String(tokenOrId)) ? String(tokenOrId) : null);
@@ -809,20 +811,26 @@ const scanTarget = (tokenOrId: string) => {
   return id;
 };
 const modeOf = (mode: unknown): ScanMode => (mode === "shirt" ? "shirt" : "checkin");
+/** Key distributors hand out keys, not T-shirts. */
+const scanModeFor = (staff: { role: string }, mode: unknown): ScanMode => {
+  const m = modeOf(mode);
+  if (m === "shirt" && staff.role === "keys") throw new CampError("T-shirts are handed out by the coordinators.");
+  return m;
+};
 
 export async function scanAction(campId: string, tokenOrId: string, mode: ScanMode) {
   return run(async () => {
-    const staff = await requireCampRole("coordinator", "leader");
+    const staff = await requireCampRole("coordinator", "keys");
     const scope = scopeFor(staff);
     // No counts here: the scanning phone adds one itself, and asks for fresh counts every 20 s.
-    return markScan(staff.email, String(campId), scanTarget(tokenOrId), modeOf(mode), scope);
+    return markScan(staff.email, String(campId), scanTarget(tokenOrId), scanModeFor(staff, mode), scope);
   }, { quiet: true });
 }
 
 /** The scanning phone's counts, every 20 s. */
 export async function scanCountsAction(campId: string) {
   return look(async () => {
-    const staff = await requireCampRole("coordinator", "leader");
+    const staff = await requireCampRole("coordinator", "keys");
     return arrivalCounts(String(campId), scopeFor(staff));
   });
 }
@@ -830,16 +838,16 @@ export async function scanCountsAction(campId: string) {
 /** More of the Arrived / Not here yet lists, 50 at a time. */
 export async function arrivalsAction(campId: string, mode: ScanMode, tab: ArrivalTab, offset: number) {
   return look(async () => {
-    const staff = await requireCampRole("coordinator", "leader");
+    const staff = await requireCampRole("coordinator", "keys");
     return arrivalPage(String(campId), modeOf(mode), tab === "notYet" ? "notYet" : "here", scopeFor(staff), Number(offset) || 0);
   });
 }
 
 export async function undoScanAction(campId: string, registrationId: string, mode: ScanMode) {
   return run(async () => {
-    const staff = await requireCampRole("coordinator", "leader");
+    const staff = await requireCampRole("coordinator", "keys");
     const scope = scopeFor(staff);
-    await undoScan(staff.email, String(campId), String(registrationId), modeOf(mode), scope);
+    await undoScan(staff.email, String(campId), String(registrationId), scanModeFor(staff, mode), scope);
     return null;
   }, { quiet: true });
 }
@@ -860,7 +868,7 @@ export async function undoCheckInAction(campId: string, registrationId: string) 
 /** The scanning phone's copy of the list, for checking people in with no signal. */
 export async function scanRosterAction(campId: string) {
   return look(async () => {
-    const staff = await requireCampRole("coordinator", "leader");
+    const staff = await requireCampRole("coordinator", "keys");
     return scanRoster(String(campId), scopeFor(staff));
   });
 }
@@ -868,14 +876,14 @@ export async function scanRosterAction(campId: string) {
 /** Scans a phone kept with no signal: the pass (or id) scanned, the job, and when it happened. */
 export async function syncScansAction(campId: string, scans: { key: string; target: string; mode: ScanMode; at: string }[]) {
   return run(async () => {
-    const staff = await requireCampRole("coordinator", "leader");
+    const staff = await requireCampRole("coordinator", "keys");
     const scope = scopeFor(staff);
     const list = Array.isArray(scans) ? scans.slice(0, 100) : [];
     const bad: SyncedScan[] = [];
     const good = list.flatMap((s) => {
       const key = String(s?.key ?? "").slice(0, 64);
       try {
-        return [{ key, id: scanTarget(String(s?.target ?? "")), mode: modeOf(s?.mode), at: String(s?.at ?? "") }];
+        return [{ key, id: scanTarget(String(s?.target ?? "")), mode: scanModeFor(staff, s?.mode), at: String(s?.at ?? "") }];
       } catch (err) {
         bad.push({ key, ok: false, error: err instanceof CampError ? err.message : "That QR isn't a Commune pass." });
         return [];
@@ -889,14 +897,14 @@ export async function syncScansAction(campId: string, scans: { key: string; targ
 /** One person's details, when a name is tapped on Check-in or a leader's People. */
 export async function personCardAction(campId: string, registrationId: string) {
   return look(async () => {
-    const staff = await requireCampRole("coordinator", "leader");
+    const staff = await requireCampRole("coordinator", "leader", "keys");
     return personCard(String(campId), String(registrationId), scopeFor(staff));
   });
 }
 
 export async function findArrivalsAction(campId: string, term: string) {
   return look(async () => {
-    const staff = await requireCampRole("coordinator", "leader");
+    const staff = await requireCampRole("coordinator", "keys");
     return findArrivals(String(campId), String(term), scopeFor(staff));
   });
 }
@@ -1022,11 +1030,16 @@ export async function newMedicalCodeAction() {
 // ─── Leader codes (admins only) ──────────────────────────────────────────────
 
 /** A new sign-in code for a fellowship, PFCC or Group Leader (by name), shown once. The old one stops working. */
-export async function newLeaderCodeAction(kind: "fellowship" | "pfcc" | "group", value: string, holder?: string) {
+export async function newLeaderCodeAction(kind: "fellowship" | "pfcc" | "group" | "keys", value: string, holder?: string) {
   return run(async () => {
     const staff = await requireCampRole("admin");
     await once(staff.email, "newLeaderCodeAction", [kind, value, holder ?? ""]);
-    return newLeaderCode(staff.email, kind === "pfcc" ? "pfcc" : kind === "group" ? "group" : "fellowship", String(value), holder === undefined ? undefined : String(holder));
+    return newLeaderCode(
+      staff.email,
+      kind === "pfcc" ? "pfcc" : kind === "group" ? "group" : kind === "keys" ? "keys" : "fellowship",
+      String(value),
+      holder === undefined ? undefined : String(holder),
+    );
   });
 }
 
@@ -1224,5 +1237,32 @@ export async function releaseRefundAction(campId: string, payoutId: string) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
     return releasePayout(String(campId), String(payoutId), staff.email);
+  });
+}
+
+// Room keys: coordinators for every room, a key distributor for their room type.
+
+export async function giveKeyAction(campId: string, roomId: string, registrationId: string) {
+  const r = await run(async () => {
+    const staff = await requireCampRole("coordinator", "keys");
+    return giveKey(staff.email, teamOwner(staff), String(campId), String(roomId), String(registrationId), scopeFor(staff));
+  });
+  if (r.ok) revalidatePath("/admin/camp", "layout");
+  return r;
+}
+
+export async function takeKeyAction(campId: string, roomId: string) {
+  const r = await run(async () => {
+    const staff = await requireCampRole("coordinator", "keys");
+    return takeKey(staff.email, teamOwner(staff), String(campId), String(roomId), scopeFor(staff));
+  });
+  if (r.ok) revalidatePath("/admin/camp", "layout");
+  return r;
+}
+
+export async function keyHistoryAction(campId: string, roomId: string) {
+  return look(async () => {
+    const staff = await requireCampRole("coordinator", "keys");
+    return keyHistory(String(campId), String(roomId), scopeFor(staff));
   });
 }

@@ -28,6 +28,7 @@ export type Arrival = {
   status: RegistrationStatus;
   price_pesewas: number;
   paid_pesewas: number;
+  room_type_id: string;
   room_type_name: string;
   room_label: string | null;
   room_block: string | null;
@@ -38,7 +39,7 @@ export type Arrival = {
   shirt_given_at: string | null;
 };
 
-const SELECT = `SELECT r.id, r.camp_id, r.full_name, r.fellowship, r.pfcc, r.status, r.price_pesewas, r.paid_pesewas, t.name AS room_type_name,
+const SELECT = `SELECT r.id, r.camp_id, r.full_name, r.fellowship, r.pfcc, r.status, r.price_pesewas, r.paid_pesewas, r.room_type_id, t.name AS room_type_name,
     x.label AS room_label, bl.name AS room_block, r.health_notes, r.checked_in_at, r.shirt_size, r.shirt_given_at,
     (SELECT group_concat(o.full_name, ', ') FROM camp_room_assignments b JOIN camp_registrations o ON o.id = b.registration_id
        WHERE b.room_id = a.room_id AND b.registration_id <> r.id) AS roommates
@@ -65,8 +66,21 @@ export async function getArrival(registrationId: string): Promise<Arrival | null
 async function personFor(campId: string, registrationId: string, scope: Scope) {
   const person = await getArrival(registrationId);
   if (!person || person.camp_id !== campId) throw new CampError("That pass isn't for this camp.");
+  if (scope.kind === "room_type" && !inScope(person, scope)) throw new CampError(await otherRoomType(person));
   if (scope.kind !== "all" && !inScope(person, scope)) throw new CampError(`${person.full_name} isn't in ${scope.value}.`);
   return person;
+}
+
+/** A key distributor scanned someone of another room type: who to send them to. */
+async function otherRoomType(person: Arrival) {
+  const names = await query<{ holder_name: string }>(
+    "app",
+    "SELECT holder_name FROM camp_leader_codes WHERE scope_kind = 'keys' AND scope_value = ? AND revoked_at IS NULL AND holder_name IS NOT NULL ORDER BY holder_name COLLATE NOCASE",
+    [person.room_type_id],
+  );
+  const who = names.map((n) => n.holder_name);
+  const to = who.length ? `Send them to ${who.length > 1 ? `${who.slice(0, -1).join(", ")} or ${who[who.length - 1]}` : who[0]}.` : "Send them to a coordinator.";
+  return `${person.full_name} is in ${person.room_type_name}. ${to}`;
 }
 
 /** One person's details when a name is tapped: on Check-in, and on a leader's People. */

@@ -11,7 +11,7 @@ import { HttpError, json, readJson, timingSafeEqual, type AppEnv } from "./util"
  * change /settings (on/off buttons for each kind of message).
  */
 
-export type TgKind = "registration" | "payment" | "payment_problem" | "request" | "cancellation" | "complaint" | "daily";
+export type TgKind = "registration" | "payment" | "payment_problem" | "request" | "cancellation" | "complaint" | "keys" | "daily";
 
 /** What the group can turn on and off, in the order /settings shows them. */
 export const TG_KINDS: { kind: TgKind; label: string }[] = [
@@ -21,6 +21,7 @@ export const TG_KINDS: { kind: TgKind; label: string }[] = [
   { kind: "request", label: "Refund and room requests" },
   { kind: "cancellation", label: "Cancellations" },
   { kind: "complaint", label: "Complaints" },
+  { kind: "keys", label: "Room keys" },
   { kind: "daily", label: "Evening summary (7 pm)" },
 ];
 

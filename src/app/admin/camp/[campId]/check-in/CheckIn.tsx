@@ -86,12 +86,14 @@ export function CheckIn({
   counts: ScanCounts;
   lists: Record<ScanMode, { here: Arrival[]; notYet: Arrival[] }>;
   initialMode: ScanMode | null;
+  /** A key distributor: check-in only, for their room type. */
   leader: boolean;
 }) {
   const toast = useToast();
   const [stored, setStored] = useState<ScanMode>("checkin");
   const [chosen, setChosen] = useState<ScanMode | null>(initialMode);
-  const mode: ScanMode = chosen ?? stored;
+  // Key distributors only check people in; T-shirts are the coordinators'.
+  const mode: ScanMode = leader ? "checkin" : (chosen ?? stored);
   const [counts, setCounts] = useState(initial);
   // The lists load 50 at a time; this phone's own scans move people between them straight away.
   const [lists, setLists] = useState(initialLists);
@@ -253,9 +255,9 @@ export function CheckIn({
     const t = q.get("t");
     if (!t || opened.current) return;
     opened.current = true;
-    scan(t, q.get("mode") === "shirt" ? "shirt" : (initialMode ?? savedMode()));
+    scan(t, leader ? "checkin" : q.get("mode") === "shirt" ? "shirt" : (initialMode ?? savedMode()));
     window.history.replaceState(null, "", window.location.pathname);
-  }, [scan, initialMode]);
+  }, [scan, initialMode, leader]);
 
   // The counts keep themselves current while the page is open (and there's signal). Only the
   // counts: the lists change with this phone's scans, and reload when asked.
@@ -365,6 +367,7 @@ export function CheckIn({
     <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <h1 className={`${headlineClass} text-[34px]`}>{pageTitle}</h1>
+        {!leader && (
         <div role="tablist" aria-label="What you're doing" className="flex gap-1 rounded-full border border-stone-border bg-white p-[3px]">
           {(["checkin", "shirt"] as const).map((m) => (
             <button
@@ -376,10 +379,11 @@ export function CheckIn({
               className={cn("cm-press flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium", mode === m ? "bg-soot text-white" : "")}
             >
               {m === "checkin" ? <ScanLine className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> : <Shirt className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" />}
-              {m === "checkin" ? (leader ? "Scan" : "Check-in") : "T-shirts"}
+              {m === "checkin" ? "Check-in" : "T-shirts"}
             </button>
           ))}
         </div>
+        )}
       </header>
 
       <OfflineStrip online={offline.online} waiting={offline.queue.length} sending={offline.sending} problems={offline.problems} onClear={offline.clearProblems} />

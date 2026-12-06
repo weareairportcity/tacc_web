@@ -56,7 +56,13 @@ export function leaderScopes(): { kind: "fellowship" | "pfcc"; value: string }[]
 export const leaderGroups = () => [...GROUPS];
 
 const validScope = (kind: string, value: string) =>
-  kind === "medical" ? value === MEDICAL_TEAM : kind === "group" ? isGroup(value) : leaderScopes().some((s) => s.kind === kind && s.value === value);
+  kind === "medical"
+    ? value === MEDICAL_TEAM
+    : kind === "keys"
+      ? /^[0-9a-f-]{36}$/i.test(value)
+      : kind === "group"
+        ? isGroup(value)
+        : leaderScopes().some((s) => s.kind === kind && s.value === value);
 
 /** Active codes (not the codes themselves: only their hashes are kept). */
 export function listLeaderCodes(): Promise<LeaderCode[]> {
@@ -69,8 +75,9 @@ export function listLeaderCodes(): Promise<LeaderCode[]> {
 /** A new code for a fellowship, PFCC or Group Leader (by name), shown once. That code's old one stops working. */
 export async function newLeaderCode(actor: string, kind: ScopeKind, value: string, holder?: string) {
   if (!validScope(kind, value)) throw new CampError("Choose a fellowship, PFCC or group from the list.");
-  const name = kind === "group" ? cleanHolder(String(holder ?? "")) : "";
-  if (kind === "group" && name.length < 2) throw new CampError("Enter the Group Leader's name.");
+  const named = kind === "group" || kind === "keys";
+  const name = named ? cleanHolder(String(holder ?? "")) : "";
+  if (named && name.length < 2) throw new CampError(kind === "keys" ? "Enter the key distributor's name." : "Enter the Group Leader's name.");
   return post<{ id: string; code: string }>("/v1/admin/camp/leader-code/new", { scope_kind: kind, scope_value: value, ...(name ? { holder_name: name } : {}), actor });
 }
 
@@ -177,7 +184,7 @@ async function checkSession(value: string | undefined): Promise<(Staff & { codeI
     [id],
   ).catch(() => []);
   if (!row || !same(signature, sign(`${id}.${expires}.${row.code_hash}`))) return null;
-  // The medical team's code is its own role: none of the leaders' pages or actions, only the medical search.
-  const role = row.scope_kind === "medical" ? "medical" : "leader";
+  // The medical team's and key distributors' codes are their own roles: none of the leaders' pages or actions.
+  const role = row.scope_kind === "medical" ? "medical" : row.scope_kind === "keys" ? "keys" : "leader";
   return { email: leaderActor(row.scope_kind, row.scope_value, row.holder_name), role, scope_kind: row.scope_kind, scope_value: row.scope_value, codeId: id };
 }

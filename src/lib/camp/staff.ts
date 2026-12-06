@@ -14,8 +14,8 @@ export async function listStaff(): Promise<Staff[]> {
 export function validateStaff(raw: Staff): Staff {
   const email = String(raw.email ?? "").trim().toLowerCase();
   if (!EMAIL.test(email)) throw new CampError("Enter a valid email.");
-  // The medical team signs in with its code (Staff › Medical team), never by email.
-  if (!STAFF_ROLES.includes(raw.role) || raw.role === "medical") throw new CampError("Unknown role.");
+  // The medical team and key distributors sign in with their codes (Staff), never by email.
+  if (!STAFF_ROLES.includes(raw.role) || raw.role === "medical" || raw.role === "keys") throw new CampError("Unknown role.");
   if (raw.role !== "leader") return { email, role: raw.role, scope_kind: null, scope_value: null };
 
   const value = String(raw.scope_value ?? "").trim();

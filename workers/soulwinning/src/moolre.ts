@@ -185,7 +185,7 @@ export async function listTransactions(env: AppEnv, input?: { limit?: number }):
     .filter((row): row is Record<string, unknown> => row && typeof row === "object")
     .map((t) => ({
       externalRef: String(t.externalref ?? ""),
-      amountPesewas: toPesewas(t.amount),
+      amountPesewas: toPesewas(t.amount) ?? 0,
       payer: String(t.payer ?? ""),
       transactionId: String(t.transactionid ?? ""),
       at: statementWhen(t),

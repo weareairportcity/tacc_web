@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bell, BedDouble, Megaphone, CalendarClock, CircleAlert, CreditCard, Inbox, MessageSquare, UserPlus, type LucideIcon } from "lucide-react";
+import { Bell, BedDouble, Megaphone, CalendarClock, CircleAlert, CreditCard, Inbox, KeyRound, MessageSquare, UserPlus, type LucideIcon } from "lucide-react";
 import type { InboxItem } from "@/lib/camp/inbox";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +17,7 @@ const ICON: Record<string, LucideIcon> = {
   messages: MessageSquare,
   complaint: Megaphone,
   complaint_resolved: Megaphone,
+  keys: KeyRound,
 };
 
 const stamp = (iso: string) => Date.parse(iso.endsWith("Z") ? iso : `${iso.replace(" ", "T")}Z`);

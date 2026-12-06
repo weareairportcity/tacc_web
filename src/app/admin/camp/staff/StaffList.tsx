@@ -9,8 +9,8 @@ import type { ScopeKind, Staff, StaffRole } from "@/lib/camp/types";
 import { removeStaffAction, saveStaffAction } from "../actions";
 import { ErrorText, Field, buttonClass, inputClass } from "@/components/camp/ui";
 
-// The medical team signs in with a code (its own section), so it isn't a role to give an email.
-const ROLE_LABELS: Record<Exclude<StaffRole, "medical">, string> = {
+// The medical team and key distributors sign in with codes (their own sections), so they aren't roles to give an email.
+const ROLE_LABELS: Record<Exclude<StaffRole, "medical" | "keys">, string> = {
   admin: "Admin",
   coordinator: "Coordinator",
   leader: "Leader (read-only)",

@@ -1,11 +1,14 @@
 import { parseAdminEmails } from "@/lib/camp/roles";
 import { listStaff } from "@/lib/camp/staff";
+import { listCamps } from "@/lib/camp/camps";
+import { query } from "@/lib/cf";
 import { leaderGroups, leaderScopes, listLeaderCodes } from "@/lib/camp/leaders";
 import { AdminPage } from "@/components/camp/AdminPage";
 import { ToastProvider } from "@/components/camp/toast";
 import { titleClass } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../access";
 import { GroupLeaderCodes } from "./GroupLeaderCodes";
+import { KeyDistributorCodes } from "./KeyDistributorCodes";
 import { MedicalCode } from "./MedicalCode";
 import { LeaderCodes } from "./LeaderCodes";
 import { StaffList } from "./StaffList";
@@ -13,7 +16,15 @@ import { StaffList } from "./StaffList";
 export default async function CampStaffPage() {
   const me = await pageStaff("admin");
   if (!me) return <NoAccess />;
-  const [staff, codes] = await Promise.all([listStaff(), listLeaderCodes()]);
+  const [staff, codes, camps, types] = await Promise.all([
+    listStaff(),
+    listLeaderCodes(),
+    listCamps(),
+    query<{ id: string; camp_id: string; name: string }>("app", "SELECT id, camp_id, name FROM camp_room_types ORDER BY capacity, name"),
+  ]);
+  // Key distributors: the room types of camps that aren't archived, camp by camp.
+  const live = camps.filter((c) => c.status !== "archived");
+  const roomTypes = live.flatMap((c) => types.filter((t) => t.camp_id === c.id).map((t) => ({ id: t.id, label: live.length > 1 ? `${c.name} · ${t.name}` : t.name })));
   const bootstrap = parseAdminEmails(process.env.CAMP_ADMIN_EMAILS ?? "");
 
   return (
@@ -30,7 +41,7 @@ export default async function CampStaffPage() {
       <StaffList staff={staff} me={me.email} bootstrap={bootstrap} />
       <section className="flex flex-col gap-3 pt-4">
         <h2 className={titleClass}>Leader codes</h2>
-        <p className="text-sm text-warm-gray">Leaders sign in at commune.theairportcitychurch.com/leaders with their code. They see and scan their own people only.</p>
+        <p className="text-sm text-warm-gray">Leaders sign in at commune.theairportcitychurch.com/leaders with their code. They see their own people only.</p>
         <ToastProvider>
           <LeaderCodes scopes={leaderScopes()} codes={codes} />
         </ToastProvider>
@@ -38,7 +49,7 @@ export default async function CampStaffPage() {
       <section className="flex flex-col gap-3 pt-4">
         <h2 className={titleClass}>Group Leaders</h2>
         <p className="text-sm text-warm-gray">
-          Groups sit between PFCC and fellowship. Each Group Leader gets their own code and signs in at the same address. They see, pay for and scan everyone in
+          Groups sit between PFCC and fellowship. Each Group Leader gets their own code and signs in at the same address. They see and pay for everyone in
           their group&apos;s fellowships, with the group&apos;s ranking and money.
         </p>
         <ToastProvider>
@@ -53,6 +64,16 @@ export default async function CampStaffPage() {
         </p>
         <ToastProvider>
           <MedicalCode codes={codes} />
+        </ToastProvider>
+      </section>
+      <section className="flex flex-col gap-3 pt-4">
+        <h2 className={titleClass}>Key distributors</h2>
+        <p className="text-sm text-warm-gray">
+          Each key distributor gets their own code for one room type, at the same address. They scan in people of that room type (only those who&apos;ve paid in
+          full) and hand out its room keys. Each handover tells the coordinators, the distributor and the key bearer.
+        </p>
+        <ToastProvider>
+          <KeyDistributorCodes roomTypes={roomTypes} codes={codes} />
         </ToastProvider>
       </section>
     </AdminPage>

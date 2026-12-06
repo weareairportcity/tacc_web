@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { Bell, BedDouble, Bus, Megaphone, BookOpen, HeartPulse, ChartColumn, HandCoins, Clock, CreditCard, Ellipsis, Inbox, LayoutGrid, MessageSquare, MessageSquareHeart, ScanLine, Search, Settings, Smartphone, Users, X } from "lucide-react";
+import { Bell, BedDouble, Bus, Megaphone, BookOpen, HeartPulse, ChartColumn, HandCoins, Clock, CreditCard, Ellipsis, Inbox, KeyRound, LayoutGrid, MessageSquare, MessageSquareHeart, ScanLine, Search, Settings, Smartphone, Users, X } from "lucide-react";
 import type { FoundPerson } from "@/lib/camp/reports";
 import { cn } from "@/lib/utils";
 import { STATUS_COLOR, STATUS_WORD } from "../ui";
@@ -37,10 +37,16 @@ export const NAV: Item[] = [
 ];
 // Wide screens: these five always show; the rest sit under More.
 const MAIN = ["", "/people", "/rooms", "/check-in", "/money"];
+// Leaders don't scan: check-in is for coordinators and key distributors.
 const LEADER_NAV: Item[] = [
   { path: "/people", label: "People", icon: Users },
-  { path: "/check-in", label: "Scan", icon: ScanLine },
   { path: "/complaints", label: "Complaints", icon: Megaphone },
+];
+// Key distributors: check people of their room type in, and hand out its keys.
+const KEYS_NAV: Item[] = [
+  { path: "/check-in", label: "Scan", icon: ScanLine },
+  { path: "/keys", label: "Keys", icon: KeyRound },
+  { path: "/notifications", label: "Notifications", icon: Bell },
 ];
 // The Pastor oversees the camp: the report, and paying for people. Nothing else.
 const PASTOR_NAV: Item[] = [
@@ -118,7 +124,23 @@ function useActive(base: string) {
   return (path: string) => (path === "" ? pathname === base : pathname.startsWith(base + path));
 }
 
-export function Rail({ base, leader, pastor = false, medical = false, requests, complaints = 0 }: { base: string; leader: boolean; pastor?: boolean; medical?: boolean; requests: number; complaints?: number }) {
+export function Rail({
+  base,
+  leader,
+  pastor = false,
+  medical = false,
+  keys = false,
+  requests,
+  complaints = 0,
+}: {
+  base: string;
+  leader: boolean;
+  pastor?: boolean;
+  medical?: boolean;
+  keys?: boolean;
+  requests: number;
+  complaints?: number;
+}) {
   const active = useActive(base);
   const link = ({ path, label, icon: Icon }: Item, quiet = false) => {
     const on = active(path) && !quiet;
@@ -166,10 +188,10 @@ export function Rail({ base, leader, pastor = false, medical = false, requests, 
     ) : (
       link(item)
     );
-  if (pastor || medical)
+  if (pastor || medical || keys)
     return (
-      <nav aria-label={pastor ? "Pastor" : "Medical team"} className="flex flex-col gap-0.5 text-sm">
-        {(pastor ? PASTOR_NAV : MEDICAL_NAV).map((n) => link(n))}
+      <nav aria-label={pastor ? "Pastor" : medical ? "Medical team" : "Key distributor"} className="flex flex-col gap-0.5 text-sm">
+        {(pastor ? PASTOR_NAV : medical ? MEDICAL_NAV : KEYS_NAV).map((n) => link(n))}
       </nav>
     );
   if (leader)
@@ -207,10 +229,34 @@ export function Rail({ base, leader, pastor = false, medical = false, requests, 
   );
 }
 
-export function BottomBar({ base, leader, pastor = false, medical = false, requests, complaints = 0 }: { base: string; leader: boolean; pastor?: boolean; medical?: boolean; requests: number; complaints?: number }) {
+export function BottomBar({
+  base,
+  leader,
+  pastor = false,
+  medical = false,
+  keys = false,
+  requests,
+  complaints = 0,
+}: {
+  base: string;
+  leader: boolean;
+  pastor?: boolean;
+  medical?: boolean;
+  keys?: boolean;
+  requests: number;
+  complaints?: number;
+}) {
   const active = useActive(base);
-  const items = medical ? MEDICAL_NAV : pastor ? PASTOR_NAV : leader ? LEADER_NAV : [...NAV.filter((n) => BAR.includes(n.path)), { path: "/more", label: "More", icon: Ellipsis }];
-  const moreActive = !leader && !pastor && !medical && NAV.some((n) => !BAR.includes(n.path) && active(n.path));
+  const items = keys
+    ? KEYS_NAV
+    : medical
+      ? MEDICAL_NAV
+      : pastor
+        ? PASTOR_NAV
+        : leader
+          ? LEADER_NAV
+          : [...NAV.filter((n) => BAR.includes(n.path)), { path: "/more", label: "More", icon: Ellipsis }];
+  const moreActive = !leader && !pastor && !medical && !keys && NAV.some((n) => !BAR.includes(n.path) && active(n.path));
   return (
     <FloatingBar label="Coordinator" className="lg:hidden">
       {items.map(({ path, label, icon }) => (

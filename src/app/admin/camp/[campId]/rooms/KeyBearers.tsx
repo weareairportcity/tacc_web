@@ -1,97 +1,302 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Check, KeyRound, MessageSquare, Phone } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { KeyRound, MessageSquare, Phone, Search } from "lucide-react";
+import { Busy } from "@/components/camp/brand";
 import { Sheet } from "@/components/camp/sheet";
-import type { KeyBearer } from "@/lib/camp/key-bearers";
+import { useToast } from "@/components/camp/toast";
+import { formatAccraWhen, inputClass, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
+import { useOneAtATime } from "@/components/camp/useOneAtATime";
+import type { KeyEvent, KeyRoom } from "@/lib/camp/room-keys";
+import { cn } from "@/lib/utils";
+import { giveKeyAction, keyHistoryAction, takeKeyAction } from "../../actions";
 import { PersonPanel, type Mode } from "../people/PersonPanel";
 
 const localPhone = (p: string) => (/^233\d{9}$/.test(p) ? `0${p.slice(3, 5)} ${p.slice(5, 8)} ${p.slice(8)}` : p);
 
+type Show = "all" | "distributor" | "bearer";
+
 /**
- * One key per room: who holds it, and why. Tap a row for the room and
- * everyone in it, each with Message and Call. Tap a name for all their details.
+ * Each room's key: with the key distributors, or with one person in the room
+ * (the key bearer). Search by room or name; show all, or only the keys still
+ * with the distributors, or only those handed out. Tap a room to hand its key
+ * over (to someone checked in, so fully paid), take it back, and see its
+ * history. Coordinators see every room; a key distributor their room type.
  */
-export function KeyBearers({ campId, rows, empty }: { campId: string; rows: KeyBearer[]; empty: number }) {
+export function KeyBearers({ campId, rows, empty, distributor = false }: { campId: string; rows: KeyRoom[]; empty: number; distributor?: boolean }) {
   const router = useRouter();
-  const [roomId, setRoomId] = useState<string | null>(null);
+  const params = useSearchParams();
+  const [q, setQ] = useState("");
+  const [show, setShow] = useState<Show>("all");
+  const [roomId, setRoomId] = useState<string | null>(params.get("room"));
   const [person, setPerson] = useState<{ id: string; mode: Mode } | null>(null);
   const room = rows.find((r) => r.room_id === roomId) ?? null;
+
+  const term = q.trim().toLowerCase();
+  const matching = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          !term ||
+          r.label.toLowerCase().includes(term) ||
+          r.room_type_name.toLowerCase().includes(term) ||
+          r.occupants.some((o) => o.full_name.toLowerCase().includes(term) || o.fellowship.toLowerCase().includes(term)),
+      ),
+    [rows, term],
+  );
+  const counts = { all: matching.length, distributor: matching.filter((r) => !r.holder).length, bearer: matching.filter((r) => r.holder).length };
+  const shown = matching.filter((r) => show === "all" || (show === "bearer" ? r.holder : !r.holder));
+  const SHOWS: [Show, string][] = [
+    ["all", "All rooms"],
+    ["distributor", "With key distributor"],
+    ["bearer", "With key bearer"],
+  ];
 
   return (
     <div className="flex flex-col gap-4">
       <p className="text-[15px] text-warm-gray">
-        {rows.length} {rows.length === 1 ? "room has" : "rooms have"} someone in it, so a key bearer. The key bearer is whoever made the room, or the first person put in it.
+        {rows.length} {rows.length === 1 ? "room has" : "rooms have"} someone in it. {counts.bearer === rows.length && rows.length ? "Every key is handed out." : ""}
         {empty ? ` ${empty} ${empty === 1 ? "room is" : "rooms are"} empty.` : ""}
       </p>
-      {rows.length === 0 ? (
-        <p className="rounded-[10px] border border-stone-border bg-white px-4 py-3.5 text-[15px] text-warm-gray">No rooms have anyone in them yet.</p>
+
+      <label className="relative flex">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-warm-gray" strokeWidth={1.6} aria-hidden="true" />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Room, name or fellowship" aria-label="Search rooms and people" className={`${inputClass} pl-10`} />
+      </label>
+
+      <div role="tablist" aria-label="Where the key is" className="flex gap-1 self-start overflow-x-auto rounded-full border border-stone-border bg-white p-1 shadow-seline-card">
+        {SHOWS.map(([s, label]) => (
+          <button
+            key={s}
+            type="button"
+            role="tab"
+            aria-selected={show === s}
+            onClick={() => setShow(s)}
+            className={cn("cm-press inline-flex h-9 flex-none items-center gap-1.5 rounded-full px-4 text-sm font-medium", show === s ? "bg-soot text-white" : "text-warm-gray hover:text-soot")}
+          >
+            {label}
+            <span className={cn("tabular-nums", show === s ? "text-white/70" : "text-ash-gray")}>{counts[s]}</span>
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 ? (
+        <p className="rounded-[10px] border border-stone-border bg-white px-4 py-3.5 text-[15px] text-warm-gray">
+          {rows.length === 0 ? "No rooms have anyone in them yet." : term ? "No room or person matches that search." : show === "bearer" ? "No keys handed out yet." : "Every key here is handed out."}
+        </p>
       ) : (
         <ul className="overflow-hidden rounded-[10px] border border-stone-border bg-white shadow-seline-card">
-          {rows.map((r) => (
+          {shown.map((r) => (
             <li key={r.room_id} className="border-t border-stone-border first:border-t-0">
               <button type="button" onClick={() => setRoomId(r.room_id)} className="cm-row flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left text-sm">
-                <KeyRound className="h-[18px] w-[18px] flex-none" strokeWidth={1.6} aria-hidden="true" />
+                <KeyRound className={cn("h-[18px] w-[18px] flex-none", r.holder ? "text-cyan-edge" : "text-ash-gray")} strokeWidth={1.6} aria-hidden="true" />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium">{r.bearer.full_name}</span>
+                  <span className="truncate font-medium">{r.holder ? r.holder.full_name : "With key distributor"}</span>
                   <span className="truncate text-[13px] text-warm-gray">
-                    {r.bearer.fellowship} · {r.why === "made" ? "made the room" : "first in the room"}
+                    {r.holder ? `Key bearer · given by ${r.given_by ?? "a coordinator"}` : `Suggested: ${r.bearer.full_name}`}
                   </span>
                 </span>
-                <span className="hidden tabular-nums text-warm-gray sm:inline">{localPhone(r.bearer.phone)}</span>
                 <span className="flex flex-col items-end">
                   <span className="font-medium">{r.label}</span>
                   <span className="text-[13px] tabular-nums text-warm-gray">
-                    {r.occupied} of {r.capacity} beds · {r.gender === "male" ? "men" : "women"}
+                    {r.occupied} of {r.capacity} · {r.gender === "male" ? "men" : "women"}
                   </span>
                 </span>
-                {r.bearer.checked_in && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-st-paid/15 px-2 py-0.5 text-xs font-medium text-st-paid">
-                    <Check className="h-3 w-3" strokeWidth={2.4} aria-hidden="true" /> Here
-                  </span>
-                )}
               </button>
             </li>
           ))}
         </ul>
       )}
 
-      <Sheet open={!!room} onClose={() => setRoomId(null)} title={room ? `Room ${room.label}` : ""} subtitle={room ? `${room.room_type_name} · ${room.gender === "male" ? "men" : "women"} · ${room.occupied} of ${room.capacity} beds` : null}>
-        {room && (
-          <ul className="flex flex-col">
-            {room.occupants.map((o) => {
-              const key = o.registration_id === room.bearer.registration_id;
-              return (
-                <li key={o.registration_id} className="flex items-center gap-3 border-t border-stone-border py-3 first:border-t-0 first:pt-0">
-                  <button type="button" onClick={() => setPerson({ id: o.registration_id, mode: "view" })} className="flex min-w-0 flex-1 flex-col text-left">
-                    <span className="flex items-center gap-1.5 text-[15px] font-medium">
-                      <span className="truncate">{o.full_name}</span>
-                      {key && <KeyRound className="h-4 w-4 flex-none text-cyan-edge" strokeWidth={1.8} aria-label="Key bearer" />}
-                    </span>
-                    <span className="truncate text-[13px] text-warm-gray">
-                      {o.fellowship}
-                      {o.checked_in ? " · Here" : ""}
-                    </span>
-                  </button>
+      {room && (
+        <RoomKey
+          key={room.room_id}
+          campId={campId}
+          room={room}
+          distributor={distributor}
+          onClose={() => setRoomId(null)}
+          onPerson={(id, mode) => setPerson({ id, mode })}
+          onChanged={() => router.refresh()}
+        />
+      )}
+
+      {!distributor && (
+        <PersonPanel key={`${person?.id}-${person?.mode}`} campId={campId} id={person?.id ?? null} startMode={person?.mode} onClose={() => setPerson(null)} onChanged={() => router.refresh()} />
+      )}
+    </div>
+  );
+}
+
+/** One room: the toggle, who gets the key, everyone in the room, and the key's history. */
+function RoomKey({
+  campId,
+  room,
+  distributor,
+  onClose,
+  onPerson,
+  onChanged,
+}: {
+  campId: string;
+  room: KeyRoom;
+  distributor: boolean;
+  onClose: () => void;
+  onPerson: (id: string, mode: Mode) => void;
+  onChanged: () => void;
+}) {
+  const toast = useToast();
+  const [pending, start] = useOneAtATime();
+  const [side, setSide] = useState<"distributor" | "bearer">(room.holder ? "bearer" : "distributor");
+  // Who gets it: the holder, else the suggested bearer if they're here, else the first one here.
+  const here = room.occupants.filter((o) => o.checked_in);
+  const [pick, setPick] = useState<string | null>(
+    room.holder?.registration_id ?? (room.bearer.checked_in ? room.bearer.registration_id : (here[0]?.registration_id ?? null)),
+  );
+  const [history, setHistory] = useState<KeyEvent[] | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void keyHistoryAction(campId, room.room_id).then((r) => live && setHistory(r.ok ? r.data : []));
+    return () => {
+      live = false;
+    };
+  }, [campId, room.room_id, room.holder?.registration_id]);
+
+  const picked = room.occupants.find((o) => o.registration_id === pick) ?? null;
+  const changingBearer = side === "bearer" && picked && picked.registration_id !== room.holder?.registration_id;
+  const takingBack = side === "distributor" && room.holder;
+
+  const save = () =>
+    start(async () => {
+      if (takingBack) {
+        const r = await takeKeyAction(campId, room.room_id);
+        if (!r.ok) return void toast(r.error, { tone: "error" });
+        toast(`Key for ${room.label} taken back`);
+      } else if (changingBearer && picked) {
+        const r = await giveKeyAction(campId, room.room_id, picked.registration_id);
+        if (!r.ok) return void toast(r.error, { tone: "error" });
+        toast(`Key for ${room.label} given to ${picked.full_name}`);
+      }
+      onChanged();
+      onClose();
+    });
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={`Room ${room.label}`}
+      subtitle={`${room.room_type_name} · ${room.gender === "male" ? "men" : "women"} · ${room.occupied} of ${room.capacity} beds`}
+      footer={
+        (takingBack || changingBearer) && (
+          <button type="button" onClick={save} disabled={pending} aria-busy={pending} className={`${primaryButtonClass} h-12 w-full gap-2`}>
+            <Busy pending={pending} text="Saving…">
+              <KeyRound className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" />
+              {takingBack ? `Take the key back from ${room.holder!.full_name}` : `Give the key to ${picked!.full_name}`}
+            </Busy>
+          </button>
+        )
+      }
+    >
+      <div className="flex flex-col gap-5">
+        <div role="radiogroup" aria-label="Where the key is" className="grid grid-cols-2 gap-1 rounded-full border border-stone-border bg-white p-1">
+          {(
+            [
+              ["distributor", "With key distributor"],
+              ["bearer", "With key bearer"],
+            ] as const
+          ).map(([s, label]) => (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={side === s}
+              onClick={() => setSide(s)}
+              className={cn("cm-press h-10 rounded-full px-3 text-sm font-medium", side === s ? "bg-soot text-white" : "text-warm-gray")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {room.holder && (
+          <p className="text-[14px] text-warm-gray">
+            {room.holder.full_name} has had it since {room.given_at ? formatAccraWhen(room.given_at) : "earlier"}, given by {room.given_by ?? "a coordinator"}.
+          </p>
+        )}
+        {side === "bearer" && !here.length && (
+          <p className="rounded-[10px] border border-stone-border bg-white px-4 py-3 text-[14px]">Nobody in this room is checked in yet. Check someone in first, then hand them the key.</p>
+        )}
+
+        <ul className="flex flex-col" aria-label="People in the room">
+          {room.occupants.map((o) => {
+            const holds = o.registration_id === room.holder?.registration_id;
+            const choosable = side === "bearer" && o.checked_in;
+            return (
+              <li key={o.registration_id} className="flex items-center gap-3 border-t border-stone-border py-3 first:border-t-0 first:pt-0">
+                {side === "bearer" && (
+                  <input
+                    type="radio"
+                    name={`key-${room.room_id}`}
+                    checked={pick === o.registration_id}
+                    disabled={!choosable}
+                    onChange={() => setPick(o.registration_id)}
+                    aria-label={`Give the key to ${o.full_name}`}
+                    className="h-5 w-5 flex-none accent-[#1c1917]"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => (choosable ? setPick(o.registration_id) : !distributor && onPerson(o.registration_id, "view"))}
+                  className="flex min-w-0 flex-1 flex-col text-left"
+                >
+                  <span className="flex items-center gap-1.5 text-[15px] font-medium">
+                    <span className="truncate">{o.full_name}</span>
+                    {holds && <KeyRound className="h-4 w-4 flex-none text-cyan-edge" strokeWidth={1.8} aria-label="Holds the key" />}
+                  </span>
+                  <span className="truncate text-[13px] text-warm-gray">
+                    {o.fellowship} · {o.checked_in ? "Checked in" : "Not checked in yet"}
+                    {o.phone ? ` · ${localPhone(o.phone)}` : ""}
+                  </span>
+                </button>
+                {!distributor && (
                   <button
                     type="button"
-                    onClick={() => setPerson({ id: o.registration_id, mode: "message" })}
-                    className="cm-press inline-flex h-10 items-center gap-1.5 rounded-full border border-stone-border bg-white px-3.5 text-sm font-medium"
+                    onClick={() => onPerson(o.registration_id, "message")}
+                    aria-label={`Message ${o.full_name}`}
+                    className="cm-press inline-flex h-10 w-10 items-center justify-center rounded-full border border-stone-border bg-white"
                   >
-                    <MessageSquare className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" /> Message
+                    <MessageSquare className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
                   </button>
-                  <a href={`tel:+${o.phone}`} className="cm-press inline-flex h-10 items-center gap-1.5 rounded-full border border-stone-border bg-white px-3.5 text-sm font-medium">
-                    <Phone className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" /> Call
+                )}
+                {o.phone && (
+                  <a href={`tel:+${o.phone}`} aria-label={`Call ${o.full_name}`} className={`${secondaryButtonClass} h-10 w-10 px-0`}>
+                    <Phone className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
                   </a>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Sheet>
+                )}
+              </li>
+            );
+          })}
+        </ul>
 
-      <PersonPanel key={`${person?.id}-${person?.mode}`} campId={campId} id={person?.id ?? null} startMode={person?.mode} onClose={() => setPerson(null)} onChanged={() => router.refresh()} />
-    </div>
+        <section className="flex flex-col gap-2" aria-label="Key history">
+          <h3 className="text-[13px] font-semibold">History</h3>
+          {history === null ? (
+            <p className="text-[13px] text-warm-gray">Loading…</p>
+          ) : history.length === 0 ? (
+            <p className="text-[13px] text-warm-gray">The key hasn&apos;t left the key distributors yet.</p>
+          ) : (
+            <ol className="flex flex-col gap-1.5 text-[13px]">
+              {history.map((h, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="w-28 flex-none tabular-nums text-warm-gray">{formatAccraWhen(h.at)}</span>
+                  <span>{h.action === "give" ? `Given to ${h.bearer} by ${h.by}` : `Taken back from ${h.bearer} by ${h.by}`}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      </div>
+    </Sheet>
   );
 }

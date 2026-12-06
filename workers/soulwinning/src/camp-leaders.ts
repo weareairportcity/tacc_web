@@ -1,8 +1,9 @@
 import { HttpError, json, nowIso, readJson, type AppEnv } from "./util";
 
 /**
- * Sign-in codes for fellowship, PFCC and group leaders (a Group Leader's
- * code is their own: holder_name). The code is the only
+ * Sign-in codes for fellowship, PFCC and group leaders, the medical team and
+ * key distributors (a Group Leader's or key distributor's code is their own:
+ * holder_name; a key distributor's scope_value is their room type's id). The code is the only
  * credential, so it's long (10 characters from 32, about 10^15) and only an
  * HMAC keyed with LEADER_CODE_SECRET is stored: a copy of the database can't
  * be used to guess codes offline. The Next server rate-limits attempts.
@@ -15,7 +16,7 @@ import { HttpError, json, nowIso, readJson, type AppEnv } from "./util";
 // No 0/O or 1/I, as for attendee codes. 32 symbols, so byte % 32 is unbiased.
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const LENGTH = 10;
-const SCOPES = ["fellowship", "pfcc", "group", "medical"] as const;
+const SCOPES = ["fellowship", "pfcc", "group", "medical", "keys"] as const;
 
 const normalize = (raw: unknown) =>
   String(raw ?? "")
@@ -38,13 +39,16 @@ const audit = (env: AppEnv, actor: string, action: string, entityId: string, aft
 
 export async function leaderCodeNew(request: Request, env: AppEnv) {
   const { scope_kind, scope_value, holder_name, actor } = await readJson<{ scope_kind?: unknown; scope_value?: unknown; holder_name?: unknown; actor?: unknown }>(request);
-  if (!SCOPES.includes(scope_kind as (typeof SCOPES)[number])) throw new HttpError(400, "scope_kind must be fellowship, pfcc, group or medical");
+  if (!SCOPES.includes(scope_kind as (typeof SCOPES)[number])) throw new HttpError(400, "scope_kind must be fellowship, pfcc, group, medical or keys");
   const value = typeof scope_value === "string" ? scope_value.trim().slice(0, 80) : "";
   const by = typeof actor === "string" ? actor.slice(0, 254) : "";
   if (!value || !by) throw new HttpError(400, "scope_value and actor required");
-  // A Group Leader's code is theirs alone; fellowship and PFCC codes are shared and unnamed.
-  const holder = scope_kind === "group" && typeof holder_name === "string" ? holder_name.trim().replace(/\s+/g, " ").slice(0, 80) : null;
-  if (scope_kind === "group" && !holder) throw new HttpError(400, "a group leader's name is required");
+  // A Group Leader's or key distributor's code is theirs alone; fellowship and PFCC codes are shared and unnamed.
+  const named = scope_kind === "group" || scope_kind === "keys";
+  const holder = named && typeof holder_name === "string" ? holder_name.trim().replace(/\s+/g, " ").slice(0, 80) : null;
+  if (named && !holder) throw new HttpError(400, "the person's name is required");
+  // A key distributor looks after one room type: its id.
+  if (scope_kind === "keys" && !(await env.APP_DB.prepare("SELECT 1 FROM camp_room_types WHERE id = ?").bind(value).first())) throw new HttpError(400, "unknown room type");
 
   const bytes = crypto.getRandomValues(new Uint8Array(LENGTH));
   const code = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");

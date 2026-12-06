@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Inbox" };
 
 /** Notifications, for coordinators and leaders: every app notification sent to them, to open again later. */
 export default async function NotificationsPage({ params }: { params: Promise<{ campId: string }> }) {
-  const staff = await pageStaff("coordinator", "leader", "pastor", "medical");
+  const staff = await pageStaff("coordinator", "leader", "pastor", "medical", "keys");
   if (!staff) return <NoAccess />;
   const { campId } = await params;
   if (!ID.test(campId)) notFound();

@@ -24,6 +24,7 @@ export const STAFF_KINDS = [
   { kind: "payment_problem", label: "Payments that need a look", hint: "Wrong amount, or paid twice" },
   { kind: "request", label: "New requests", hint: "Refunds and room changes" },
   { kind: "complaint", label: "Complaints", hint: "When someone reports a problem" },
+  { kind: "keys", label: "Room keys", hint: "When a key distributor hands over or takes back a key" },
 ];
 
 /**

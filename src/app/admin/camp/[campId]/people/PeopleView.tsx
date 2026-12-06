@@ -5,7 +5,7 @@ import { Busy } from "@/components/camp/brand";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import { useSearchParams } from "next/navigation";
-import { Bell, BellOff, Check, ChevronDown, ChevronRight, Copy, CreditCard, Download, MessageSquare, ScanLine, Search, SlidersHorizontal, Smartphone, Star, Trash2, X } from "lucide-react";
+import { Bell, BellOff, Check, ChevronDown, ChevronRight, Copy, CreditCard, Download, MessageSquare, Search, SlidersHorizontal, Smartphone, Star, Trash2, X } from "lucide-react";
 import { formatCedis } from "@/lib/camp/money";
 import type { RegistrationStatus } from "@/lib/camp/types";
 import type { AppState } from "@/lib/camp/app-first";
@@ -140,7 +140,6 @@ export function PeopleView({
   campId,
   leaderReminders,
   campLink,
-  scanNow,
   leader,
   scopeName,
   rankable = false,
@@ -156,7 +155,6 @@ export function PeopleView({
   /** The public camp page, to share when nobody has registered yet. */
   campLink: string;
   /** Camp is on (or tomorrow): a leader's page leads with Scan. */
-  scanNow: boolean;
   leader: boolean;
   scopeName: string | null;
   /** People › Fellowships: coordinators, and leaders of a group or PFCC (more than one fellowship). */
@@ -312,12 +310,6 @@ export function PeopleView({
         </div>
       </header>
       {rankable && <PeopleTabs base={leader ? `/leaders/${campId}/people` : `/admin/camp/${campId}/people`} current="everyone" />}
-
-      {leader && scanNow && (
-        <a href={`/leaders/${campId}/check-in`} className={`${primaryButtonClass} cm-rise h-16 w-full text-[18px]`}>
-          <ScanLine className="h-6 w-6" strokeWidth={1.6} aria-hidden="true" /> Scan a pass
-        </a>
-      )}
 
       {leader && (
         <section className="cm-rise flex flex-col gap-3.5 rounded-2xl bg-white p-5 shadow-seline-hero">

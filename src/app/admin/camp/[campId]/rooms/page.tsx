@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getCampBoard, listRoomsWithOccupants } from "@/lib/camp/assignments";
 import { getCamp, ID } from "@/lib/camp/camps";
-import { listKeyBearers } from "@/lib/camp/key-bearers";
+import { listKeyRooms } from "@/lib/camp/room-keys";
 import { listRoomSmsPending } from "@/lib/camp/room-sms";
 import { listRoomBlocks, listRoomTypes } from "@/lib/camp/rooms";
 import { headlineClass } from "@/components/camp/ui";
@@ -53,7 +53,7 @@ export default async function RoomsPage({
   let body: React.ReactNode;
   if (tab === "types") body = <RoomTypesTab campId={camp.id} roomTypes={roomTypes} blocks={blocks} />;
   else if (tab === "keys") {
-    const k = await listKeyBearers(camp.id);
+    const k = await listKeyRooms(camp.id, { kind: "all" });
     body = <KeyBearers campId={camp.id} rows={k.rows} empty={k.empty} />;
   } else if (tab === "") body = <AllRooms campId={camp.id} rooms={await listRoomsWithOccupants(camp.id)} roomTypes={roomTypes} blocks={blocks} />;
   else

@@ -18,7 +18,7 @@ import { groupForFellowship, pfccForFellowship } from "../../../src/lib/fellowsh
  * caller: a payment must never fail because a notification did.
  */
 
-export const STAFF_PUSH_KINDS = ["registration", "payment", "payment_problem", "request", "complaint"] as const;
+export const STAFF_PUSH_KINDS = ["registration", "payment", "payment_problem", "request", "complaint", "keys"] as const;
 export const ATTENDEE_KINDS = ["payment_received", "payment_failed", "room_ready", "request_answered", "complaint_resolved", "due_soon", "camp_tomorrow", "messages"] as const;
 export type StaffKind = TgKind;
 export type AttendeeKind = (typeof ATTENDEE_KINDS)[number];
@@ -37,6 +37,7 @@ const ICON: Record<StaffKind, string> = {
   request: "📨",
   cancellation: "❌",
   complaint: "📣",
+  keys: "🔑",
   daily: "🌙",
 };
 
@@ -582,7 +583,7 @@ export async function sendReminders(env: AppEnv, now = new Date(), force = false
 // ─── Endpoints for the Next server ──────────────────────────────────────────
 
 const OWNER = /^(attendee:[0-9a-f-]{36}|leader:[0-9a-f-]{36}|staff:[^\s@]+@[^\s@]+\.[^\s@]+)$/i;
-const ALL_KINDS: string[] = [...ATTENDEE_KINDS, "registration", "payment", "payment_problem", "request", "cancellation", "complaint"];
+const ALL_KINDS: string[] = [...ATTENDEE_KINDS, "registration", "payment", "payment_problem", "request", "cancellation", "complaint", "keys"];
 
 /** Events that happen on the Next side: registration, requests, cancellations, rooms. */
 export async function notifyEndpoint(request: Request, env: AppEnv) {
@@ -619,6 +620,12 @@ export async function notifyEndpoint(request: Request, env: AppEnv) {
     const owners = b.owners.filter((o): o is string => typeof o === "string" && /^leader:[0-9a-f-]{36}$/i.test(o)).slice(0, 500);
     if (!owners.length) return json({ push: 0 });
     return json({ push: await pushTo(env, owners.map(() => "?").join(","), owners, "messages", { title: m.title, body: m.body, url: m.url, tag: `messages:${Date.now()}` }) });
+  }
+  if (b.to === "keys" && b.kind === "keys") {
+    // A room key changed hands: the coordinators (Telegram and app) and the key distributors named (app).
+    const owners = (Array.isArray(b.owners) ? b.owners : []).filter((o): o is string => typeof o === "string" && /^leader:[0-9a-f-]{36}$/i.test(o)).slice(0, 20);
+    const distributors = owners.length ? await pushTo(env, owners.map(() => "?").join(","), owners, "keys", { title: m.title, body: m.body, url: m.url.replace(/^\/admin\/camp\//, "/leaders/"), tag: `keys:${Date.now()}` }) : 0;
+    return json({ ...(await toStaff(env, "keys", m)), distributors });
   }
   if (b.to === "attendee" && typeof b.registration_id === "string" && UUID.test(b.registration_id) && (b.kind === "room_ready" || b.kind === "request_answered" || b.kind === "complaint_resolved")) {
     return json({ push: await toAttendee(env, b.registration_id, b.kind, { title: m.title, body: m.body, url: m.url }) });

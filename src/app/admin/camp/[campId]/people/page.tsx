@@ -5,7 +5,6 @@ import { listPeople, listPeopleForLeader, scopeFor } from "@/lib/camp/reports";
 import { listRoomTypes } from "@/lib/camp/rooms";
 import { listViews } from "@/lib/camp/views";
 import { campOrigin } from "@/lib/camp/origin";
-import { todayInGhana } from "@/lib/camp/registrations";
 import { makeToken } from "@/lib/camp/tokens";
 import { CampError } from "@/lib/camp/types";
 import { PFCC_GROUPS } from "@/lib/fellowships";
@@ -86,7 +85,6 @@ export default async function PeoplePage({ params, searchParams }: { params: Pro
       leaderReminders={camp.leader_reminders === 1}
       campLink={`${origin}/camps/${camp.slug}`}
       // From the day before camp, a leader's page leads with Scan.
-      scanNow={leader && todayInGhana() >= new Date(Date.parse(`${camp.starts_on}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10) && todayInGhana() <= camp.ends_on}
       scopeName={scope && scope.kind !== "all" ? scope.value : null}
       rankable={!scope || scope.kind === "group" || scope.kind === "pfcc"}
       rows={rows}

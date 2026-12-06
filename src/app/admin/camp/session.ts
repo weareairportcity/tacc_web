@@ -11,7 +11,7 @@ import type { Staff } from "@/lib/camp/types";
 
 // The access log keeps its four staff roles: a Pastor is logged as a coordinator (their email says who).
 // The medical team is logged as a leader (its actor says "Medical team").
-const roleOf = (staff: Staff): AccessRole => (staff.role === "pastor" ? "coordinator" : staff.role === "medical" ? "leader" : staff.role);
+const roleOf = (staff: Staff): AccessRole => (staff.role === "pastor" ? "coordinator" : staff.role === "medical" || staff.role === "keys" ? "leader" : staff.role);
 
 /** Signs a coordinator out. A leader code on the same device stays signed in on the leaders' side. */
 export async function signOutAction() {
