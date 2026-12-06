@@ -18,7 +18,6 @@ import {
 import { headlineClass, inputClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 import { NoAccess, pageStaff } from "../../../access";
-import { ExpressPayCheck } from "../ExpressPayCheck";
 import { ReceiptsBrowser } from "./ReceiptsBrowser";
 
 export const metadata: Metadata = { title: "Receipts" };
@@ -93,8 +92,6 @@ export default async function ReceiptsPage({
             </div>
           ))}
         </dl>
-
-        {tab === "expresspay" && <ExpressPayCheck campId={camp.id} />}
 
         <form method="get" action={`${base}/money/receipts`} className="flex flex-col gap-3 rounded-[14px] border border-stone-border bg-white p-4 shadow-seline-card" role="search" aria-label={`Filter ${PROVIDER_WORDS[tab]} receipts`}>
           <input type="hidden" name="provider" value={tab} />
