@@ -11,7 +11,7 @@ const WHY = {
   coordinator: "hear about registrations, payments and requests as they happen",
   leader: "hear when your people register, pay or ask for something, and get messages from the coordinators",
   medical: "get messages from the coordinators during camp",
-  keys: "hear each time a key you handed out changes hands, and get messages from the coordinators",
+  keys: "hear each time a key you handed out changes hands",
 };
 
 /**

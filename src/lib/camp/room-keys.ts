@@ -13,9 +13,9 @@ import { CampError } from "./types";
  * Where each room's key is: with the key distributors (no row, or a row with
  * no bearer), or with one person in the room (the key bearer). A coordinator
  * can move any room's key; a key distributor only their room type's. Every
- * change is in the History ('key.give' / 'key.take') and is told to the
- * coordinators (app and Telegram), the distributor who handed it over (app),
- * and the key bearer (a text).
+ * change is in the History ('key.give' / 'key.take') and is told to the key
+ * distributor who handed it over (app; not the coordinators) and the key
+ * bearer (a text).
  */
 
 export type KeyRoom = KeyBearer & {
@@ -188,7 +188,7 @@ export async function takeKey(actor: string, owner: string, campId: string, room
   return { already: false };
 }
 
-/** Coordinators (app and Telegram) and the distributors named (app). Never fails the change. */
+/** The key distributors named (app only; coordinators aren't told). Never fails the change. */
 async function tell(campId: string, m: { title: string; body: string; url: string; lines: [string, string][]; owners: (string | null)[] }) {
   const owners = [...new Set(m.owners.filter((o): o is string => !!o && o.startsWith("leader:")))];
   try {
