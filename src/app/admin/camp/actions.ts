@@ -1090,7 +1090,7 @@ export async function cancelPaymentAction(campId: string, reference: string) {
 export async function staffPushSubscribeAction(subscription: unknown) {
   return run(
     async () => {
-      const staff = await requireCampRole("coordinator", "leader", "pastor", "medical");
+      const staff = await requireCampRole("coordinator", "leader", "pastor", "medical", "keys");
       // Every code on this phone keeps its notifications ("Add another account").
       const keep = staff.role === "leader" || staff.role === "medical" ? (await leaderAccounts()).filter((a) => !a.active).map((a) => `leader:${a.id}`) : [];
       await savePushSub(teamOwner(staff), subscription, keep);
@@ -1103,7 +1103,7 @@ export async function staffPushSubscribeAction(subscription: unknown) {
 export async function staffPushRemoveAction(endpoint: string) {
   return run(
     async () => {
-      const staff = await requireCampRole("coordinator", "leader", "pastor", "medical");
+      const staff = await requireCampRole("coordinator", "leader", "pastor", "medical", "keys");
       await removePushSub(endpoint, teamOwner(staff));
       return true;
     },
@@ -1114,7 +1114,7 @@ export async function staffPushRemoveAction(endpoint: string) {
 export async function staffNotifyPrefsAction(off?: string[]) {
   return run(
     async () => {
-      const staff = await requireCampRole("coordinator", "leader", "pastor", "medical");
+      const staff = await requireCampRole("coordinator", "leader", "pastor", "medical", "keys");
       return notifyPrefs(teamOwner(staff), off);
     },
     { quiet: true },
@@ -1125,7 +1125,7 @@ export async function staffNotifyPrefsAction(off?: string[]) {
 export async function teamInstalledAction(platform: string) {
   return run(
     async () => {
-      const staff = await requireCampRole("coordinator", "leader", "pastor", "medical");
+      const staff = await requireCampRole("coordinator", "leader", "pastor", "medical", "keys");
       await markTeamInstalled(teamOwner(staff), String(platform));
       return true;
     },
@@ -1136,7 +1136,7 @@ export async function teamInstalledAction(platform: string) {
 /** "My device can't do this" on the Commune Team set-up: this device opens the pages without the app, for a year. */
 export async function teamNoAppAction() {
   return run(async () => {
-    await requireCampRole("coordinator", "leader", "pastor", "medical");
+    await requireCampRole("coordinator", "leader", "pastor", "medical", "keys");
     (await cookies()).set(TEAM_NO_APP_COOKIE, "1", {
       httpOnly: true,
       sameSite: "lax",
@@ -1168,7 +1168,7 @@ export async function messageLeadersAction(campId: string, message: string) {
 export async function markInboxReadAction() {
   return run(
     async () => {
-      const staff = await requireCampRole("coordinator", "leader", "pastor", "medical");
+      const staff = await requireCampRole("coordinator", "leader", "pastor", "medical", "keys");
       await markAllRead(teamOwner(staff));
       return null;
     },
