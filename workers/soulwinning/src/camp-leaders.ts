@@ -38,7 +38,7 @@ const audit = (env: AppEnv, actor: string, action: string, entityId: string, aft
   ).bind(actor, action, entityId, JSON.stringify(after));
 
 export async function leaderCodeNew(request: Request, env: AppEnv) {
-  const { scope_kind, scope_value, holder_name, actor } = await readJson<{ scope_kind?: unknown; scope_value?: unknown; holder_name?: unknown; actor?: unknown }>(request);
+  const { scope_kind, scope_value, holder_name, scope_gender, actor } = await readJson<{ scope_kind?: unknown; scope_value?: unknown; holder_name?: unknown; scope_gender?: unknown; actor?: unknown }>(request);
   if (!SCOPES.includes(scope_kind as (typeof SCOPES)[number])) throw new HttpError(400, "scope_kind must be fellowship, pfcc, group, medical or keys");
   const value = typeof scope_value === "string" ? scope_value.trim().slice(0, 80) : "";
   const by = typeof actor === "string" ? actor.slice(0, 254) : "";
@@ -49,6 +49,8 @@ export async function leaderCodeNew(request: Request, env: AppEnv) {
   if (named && !holder) throw new HttpError(400, "the person's name is required");
   // A key distributor looks after one room type: its id.
   if (scope_kind === "keys" && !(await env.APP_DB.prepare("SELECT 1 FROM camp_room_types WHERE id = ?").bind(value).first())) throw new HttpError(400, "unknown room type");
+  // Two distributors sharing a room type: one has its men's rooms, the other its women's.
+  const gender = scope_kind === "keys" && (scope_gender === "male" || scope_gender === "female") ? scope_gender : null;
 
   const bytes = crypto.getRandomValues(new Uint8Array(LENGTH));
   const code = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");
@@ -57,15 +59,16 @@ export async function leaderCodeNew(request: Request, env: AppEnv) {
     env.APP_DB.prepare(
       "UPDATE camp_leader_codes SET revoked_at = ? WHERE scope_kind = ? AND scope_value = ? AND COALESCE(holder_name, '') = COALESCE(?, '') AND revoked_at IS NULL",
     ).bind(nowIso(), scope_kind, value, holder),
-    env.APP_DB.prepare("INSERT INTO camp_leader_codes (id, scope_kind, scope_value, holder_name, code_hash, created_by) VALUES (?, ?, ?, ?, ?, ?)").bind(
+    env.APP_DB.prepare("INSERT INTO camp_leader_codes (id, scope_kind, scope_value, holder_name, scope_gender, code_hash, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(
       id,
       scope_kind,
       value,
       holder,
+      gender,
       await hash(env, code),
       by,
     ),
-    audit(env, by, "leader_code.create", id, { scope_kind, scope_value: value, ...(holder ? { holder_name: holder } : {}) }),
+    audit(env, by, "leader_code.create", id, { scope_kind, scope_value: value, ...(holder ? { holder_name: holder } : {}), ...(gender ? { scope_gender: gender } : {}) }),
   ]);
   return json({ id, code: `${code.slice(0, 5)}-${code.slice(5)}` });
 }

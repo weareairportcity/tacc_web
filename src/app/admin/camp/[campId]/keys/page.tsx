@@ -23,15 +23,17 @@ export default async function KeysPage({ params, searchParams }: { params: Promi
   if (staff.role !== "keys") redirect(`/admin/camp/${campId}/rooms?tab=keys${room && ID.test(room) ? `&room=${room}` : ""}`);
   const camp = await getCamp(campId);
   if (!camp) notFound();
-  const { rows } = await listKeyRooms(camp.id, scopeFor(staff));
-  const type = rows[0]?.room_type_name;
+  const scope = scopeFor(staff);
+  const rows = await listKeyRooms(camp.id, scope);
+  const half = scope.kind === "room_type" && scope.gender ? (scope.gender === "male" ? " · men's rooms" : " · women's rooms") : "";
+  const type = rows[0] ? `${rows[0].room_type_name}${half}` : "";
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-1">
         <h1 className={`${headlineClass} text-[34px]`}>Keys</h1>
         {type && <p className="text-[15px] text-warm-gray">{type}</p>}
       </header>
-      <KeyBearers campId={camp.id} rows={rows} empty={0} distributor />
+      <KeyBearers campId={camp.id} rows={rows} distributor />
     </div>
   );
 }

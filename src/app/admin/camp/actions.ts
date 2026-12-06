@@ -1030,7 +1030,7 @@ export async function newMedicalCodeAction() {
 // ─── Leader codes (admins only) ──────────────────────────────────────────────
 
 /** A new sign-in code for a fellowship, PFCC or Group Leader (by name), shown once. The old one stops working. */
-export async function newLeaderCodeAction(kind: "fellowship" | "pfcc" | "group" | "keys", value: string, holder?: string) {
+export async function newLeaderCodeAction(kind: "fellowship" | "pfcc" | "group" | "keys", value: string, holder?: string, gender?: "male" | "female" | null) {
   return run(async () => {
     const staff = await requireCampRole("admin");
     await once(staff.email, "newLeaderCodeAction", [kind, value, holder ?? ""]);
@@ -1039,6 +1039,7 @@ export async function newLeaderCodeAction(kind: "fellowship" | "pfcc" | "group" 
       kind === "pfcc" ? "pfcc" : kind === "group" ? "group" : kind === "keys" ? "keys" : "fellowship",
       String(value),
       holder === undefined ? undefined : String(holder),
+      gender === "male" || gender === "female" ? gender : null,
     );
   });
 }

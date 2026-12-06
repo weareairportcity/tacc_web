@@ -23,8 +23,10 @@ export type LeaderCode = {
   created_at: string;
   scope_kind: ScopeKind;
   scope_value: string;
-  /** A Group Leader's name; null for shared fellowship and PFCC codes. */
+  /** A Group Leader's or key distributor's name; null for shared fellowship and PFCC codes. */
   holder_name: string | null;
+  /** A key distributor sharing a room type: "male" or "female" rooms; null for all of it. */
+  scope_gender: "male" | "female" | null;
   last_used_at: string | null;
 };
 
@@ -68,17 +70,18 @@ const validScope = (kind: string, value: string) =>
 export function listLeaderCodes(): Promise<LeaderCode[]> {
   return query<LeaderCode>(
     "app",
-    "SELECT id, created_at, scope_kind, scope_value, holder_name, last_used_at FROM camp_leader_codes WHERE revoked_at IS NULL ORDER BY scope_kind, scope_value, holder_name COLLATE NOCASE",
+    "SELECT id, created_at, scope_kind, scope_value, holder_name, scope_gender, last_used_at FROM camp_leader_codes WHERE revoked_at IS NULL ORDER BY scope_kind, scope_value, holder_name COLLATE NOCASE",
   );
 }
 
 /** A new code for a fellowship, PFCC or Group Leader (by name), shown once. That code's old one stops working. */
-export async function newLeaderCode(actor: string, kind: ScopeKind, value: string, holder?: string) {
+export async function newLeaderCode(actor: string, kind: ScopeKind, value: string, holder?: string, gender?: "male" | "female" | null) {
   if (!validScope(kind, value)) throw new CampError("Choose a fellowship, PFCC or group from the list.");
   const named = kind === "group" || kind === "keys";
   const name = named ? cleanHolder(String(holder ?? "")) : "";
   if (named && name.length < 2) throw new CampError(kind === "keys" ? "Enter the key distributor's name." : "Enter the Group Leader's name.");
-  return post<{ id: string; code: string }>("/v1/admin/camp/leader-code/new", { scope_kind: kind, scope_value: value, ...(name ? { holder_name: name } : {}), actor });
+  const half = kind === "keys" && (gender === "male" || gender === "female") ? gender : null;
+  return post<{ id: string; code: string }>("/v1/admin/camp/leader-code/new", { scope_kind: kind, scope_value: value, ...(name ? { holder_name: name } : {}), ...(half ? { scope_gender: half } : {}), actor });
 }
 
 export async function turnOffLeaderCode(actor: string, id: string) {
@@ -178,13 +181,20 @@ export async function currentLeader(): Promise<(Staff & { codeId: string }) | nu
 async function checkSession(value: string | undefined): Promise<(Staff & { codeId: string }) | null> {
   const [id, expires, signature] = value?.split(".") ?? [];
   if (!id || !signature || !/^[0-9a-f-]{36}$/i.test(id) || !(Number(expires) > Date.now())) return null;
-  const [row] = await query<{ scope_kind: ScopeKind; scope_value: string; holder_name: string | null; code_hash: string }>(
+  const [row] = await query<{ scope_kind: ScopeKind; scope_value: string; holder_name: string | null; scope_gender: "male" | "female" | null; code_hash: string }>(
     "app",
-    "SELECT scope_kind, scope_value, holder_name, code_hash FROM camp_leader_codes WHERE id = ? AND revoked_at IS NULL",
+    "SELECT scope_kind, scope_value, holder_name, scope_gender, code_hash FROM camp_leader_codes WHERE id = ? AND revoked_at IS NULL",
     [id],
   ).catch(() => []);
   if (!row || !same(signature, sign(`${id}.${expires}.${row.code_hash}`))) return null;
   // The medical team's and key distributors' codes are their own roles: none of the leaders' pages or actions.
   const role = row.scope_kind === "medical" ? "medical" : row.scope_kind === "keys" ? "keys" : "leader";
-  return { email: leaderActor(row.scope_kind, row.scope_value, row.holder_name), role, scope_kind: row.scope_kind, scope_value: row.scope_value, codeId: id };
+  return {
+    email: leaderActor(row.scope_kind, row.scope_value, row.holder_name),
+    role,
+    scope_kind: row.scope_kind,
+    scope_value: row.scope_value,
+    scope_gender: row.scope_kind === "keys" ? (row.scope_gender ?? null) : null,
+    codeId: id,
+  };
 }

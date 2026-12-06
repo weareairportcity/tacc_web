@@ -21,6 +21,8 @@ export function KeyDistributorCodes({ roomTypes, codes }: { roomTypes: { id: str
   const [pending, start] = useOneAtATime();
   const [group, setGroup] = useState(roomTypes[0]?.id ?? "");
   const [name, setName] = useState("");
+  // Two distributors sharing a room type: one takes its men's rooms, the other its women's.
+  const [half, setHalf] = useState<"" | "male" | "female">("");
   const [shown, setShown] = useState<{ key: string; code: string; label: string } | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const mine = codes.filter((c) => c.scope_kind === "keys");
@@ -28,12 +30,13 @@ export function KeyDistributorCodes({ roomTypes, codes }: { roomTypes: { id: str
   const when = (iso: string | null) => (iso ? formatDay(iso) : "never");
   const keyOf = (g: string, n: string) => `${g}:${n.trim().toLowerCase()}`;
 
-  const make = (g: string, n: string) =>
+  const halfWords = (h: string | null) => (h === "male" ? " · men's rooms" : h === "female" ? " · women's rooms" : "");
+  const make = (g: string, n: string, h: "" | "male" | "female" = half) =>
     start(async () => {
-      const r = await newLeaderCodeAction("keys", g, n);
+      const r = await newLeaderCodeAction("keys", g, n, h || null);
       setConfirm(null);
       if (!r.ok) return toast(r.error, { tone: "error" });
-      setShown({ key: keyOf(g, n), code: r.data.code, label: `${n.trim()} · ${typeName(g)}` });
+      setShown({ key: keyOf(g, n), code: r.data.code, label: `${n.trim()} · ${typeName(g)}${halfWords(h || null)}` });
       setName("");
       toast(`Code made for ${n.trim()}. Copy it now: it won't be shown again.`);
       router.refresh();
@@ -58,6 +61,14 @@ export function KeyDistributorCodes({ roomTypes, codes }: { roomTypes: { id: str
                 {t.label}
               </option>
             ))}
+          </select>
+        </label>
+        <label className="flex min-w-[150px] flex-1 flex-col gap-1 text-[13px] text-warm-gray">
+          Which rooms
+          <select value={half} onChange={(e) => setHalf(e.target.value as "" | "male" | "female")} className={inputClass}>
+            <option value="">All of them</option>
+            <option value="male">Men&apos;s rooms</option>
+            <option value="female">Women&apos;s rooms</option>
           </select>
         </label>
         <label className="flex min-w-[200px] flex-[2] flex-col gap-1 text-[13px] text-warm-gray">
@@ -94,7 +105,11 @@ export function KeyDistributorCodes({ roomTypes, codes }: { roomTypes: { id: str
                 <KeyRound className="h-4 w-4 flex-none" strokeWidth={1.6} aria-hidden="true" />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="font-medium">
-                    {c.holder_name} <span className="font-normal text-warm-gray">· {typeName(c.scope_value)}</span>
+                    {c.holder_name}{" "}
+                    <span className="font-normal text-warm-gray">
+                      · {typeName(c.scope_value)}
+                      {halfWords(c.scope_gender)}
+                    </span>
                   </span>
                   <span className="text-xs text-warm-gray">
                     Made {when(c.created_at)} · last used {when(c.last_used_at)}
@@ -108,7 +123,7 @@ export function KeyDistributorCodes({ roomTypes, codes }: { roomTypes: { id: str
                       confirmLabel="Yes"
                       pending={pending}
                       onCancel={() => setConfirm(null)}
-                      onConfirm={() => make(c.scope_value, c.holder_name ?? "")}
+                      onConfirm={() => make(c.scope_value, c.holder_name ?? "", c.scope_gender ?? "")}
                     />
                   </span>
                 ) : (

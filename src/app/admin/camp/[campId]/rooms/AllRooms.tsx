@@ -481,8 +481,8 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
 }
 
 /** Rooms split into runs by block, in the order blocks first appear; rooms with no block come last. */
-function blockRuns(rooms: RoomWithOccupants[]) {
-  const runs = new Map<string, { id: string | null; name: string | null; rooms: RoomWithOccupants[] }>();
+export function blockRuns<R extends RoomWithOccupants>(rooms: R[]) {
+  const runs = new Map<string, { id: string | null; name: string | null; rooms: R[] }>();
   for (const r of rooms) {
     const key = r.block_id ?? "";
     if (!runs.has(key)) runs.set(key, { id: r.block_id, name: r.block_name, rooms: [] });
@@ -524,7 +524,20 @@ const WOMEN = "#8a3f86";
  * a band with its name and counts on the left and its rooms along it, so a
  * floor can be found at a glance, on a phone too (the name sits above the rooms).
  */
-function Building({ name, rooms, onOpen }: { name: string | null; rooms: RoomWithOccupants[]; onOpen: (r: RoomWithOccupants) => void }) {
+export function Building<R extends RoomWithOccupants>({
+  name,
+  rooms,
+  onOpen,
+  mark,
+  action = "Open to edit.",
+}: {
+  name: string | null;
+  rooms: R[];
+  onOpen: (r: R) => void;
+  /** Something to show in a room's corner (Keys: a key once it's handed out), with words for screen readers. */
+  mark?: (r: R) => { node: React.ReactNode; words: string } | null;
+  action?: string;
+}) {
   const floors = floorRuns(rooms).sort((a, b) => (b.floor ?? 0) - (a.floor ?? 0));
   const free = rooms.reduce((n, r) => n + Math.max(0, r.capacity - r.occupied), 0);
   return (
@@ -567,7 +580,7 @@ function Building({ name, rooms, onOpen }: { name: string | null; rooms: RoomWit
                   <ul className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-2 md:grid-cols-[repeat(auto-fill,92px)]">
                     {run.rooms.map((r) => (
                       <li key={r.id}>
-                        <RoomTile room={r} onOpen={() => onOpen(r)} />
+                        <RoomTile room={r} onOpen={() => onOpen(r as R)} mark={mark?.(r as R) ?? null} action={action} />
                       </li>
                     ))}
                   </ul>
@@ -587,7 +600,17 @@ function Building({ name, rooms, onOpen }: { name: string | null; rooms: RoomWit
  * dot is taken (blue for men, plum for women), green has arrived, a ring is
  * free. Names live in the tooltip and the side panel, not on the plan.
  */
-function RoomTile({ room: r, onOpen }: { room: RoomWithOccupants; onOpen: () => void }) {
+function RoomTile({
+  room: r,
+  onOpen,
+  mark = null,
+  action = "Open to edit.",
+}: {
+  room: RoomWithOccupants;
+  onOpen: () => void;
+  mark?: { node: React.ReactNode; words: string } | null;
+  action?: string;
+}) {
   const men = r.gender === "male";
   const colour = men ? MEN : WOMEN;
   const arrived = r.occupants.filter((o) => o.checked_in).length;
@@ -597,9 +620,14 @@ function RoomTile({ room: r, onOpen }: { room: RoomWithOccupants; onOpen: () => 
       type="button"
       onClick={onOpen}
       title={people || undefined}
-      aria-label={`${r.label}, ${men ? "men" : "women"}, ${r.occupied} of ${r.capacity} beds taken${arrived ? `, ${arrived} arrived` : ""}${people ? `: ${people}` : ""}. Open to edit.`}
-      className="cm-press flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-[10px] border border-stone-border bg-white px-2 py-2.5 transition-colors duration-150 hover:border-ink-black focus-visible:ring-2 focus-visible:ring-cyan-signal focus-visible:outline-none"
+      aria-label={`${r.label}, ${men ? "men" : "women"}, ${r.occupied} of ${r.capacity} beds taken${arrived ? `, ${arrived} arrived` : ""}${people ? `: ${people}` : ""}${mark ? `. ${mark.words}` : ""}. ${action}`}
+      className="cm-press relative flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-[10px] border border-stone-border bg-white px-2 py-2.5 transition-colors duration-150 hover:border-ink-black focus-visible:ring-2 focus-visible:ring-cyan-signal focus-visible:outline-none"
     >
+      {mark && (
+        <span className="absolute top-1.5 right-1.5" aria-hidden="true">
+          {mark.node}
+        </span>
+      )}
       <span className="text-[14px] leading-none font-medium tabular-nums whitespace-nowrap">{r.label}</span>
       {/* One row up to 6 beds; bigger rooms split evenly (8 is 4 and 4) so no dot is left alone on a line. */}
       <span className="grid justify-center gap-[3px]" style={{ gridTemplateColumns: `repeat(${r.capacity <= 6 ? r.capacity : Math.ceil(Math.min(r.capacity, 16) / 2)}, 7px)` }} aria-hidden="true">

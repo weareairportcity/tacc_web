@@ -2,12 +2,12 @@ import { batch, post, query } from "@/lib/cf";
 import { auditStatement } from "./audit";
 import { checkId } from "./camps";
 import { CONTACT_PHONE_SQL } from "./contact";
-import { listKeyBearers, type KeyBearer } from "./key-bearers";
+import { listRoomsWithOccupants } from "./assignments";
 import { leaderName } from "./leader-name";
 import { sendCampText } from "./sms-log";
 import { firstName, SIGN_OFF } from "./sms";
 import type { Scope } from "./scope";
-import { CampError } from "./types";
+import { CampError, type Occupant, type RoomWithOccupants } from "./types";
 
 /**
  * Where each room's key is: with the key distributors (no row, or a row with
@@ -18,8 +18,14 @@ import { CampError } from "./types";
  * bearer (a text).
  */
 
-export type KeyRoom = KeyBearer & {
-  room_type_id: string;
+export type KeyPerson = Occupant & { phone: string };
+
+/** A room, empty or not, with where its key is. Same shape as Rooms › All rooms, so the plan can draw it. */
+export type KeyRoom = Omit<RoomWithOccupants, "occupants"> & {
+  occupants: KeyPerson[];
+  /** Who should get the key: whoever made the room, else the first person put in it. Null when it's empty. */
+  suggested: string | null;
+  why: "made" | "first" | null;
   /** Who holds the key now: null while it's with the key distributors. */
   holder: { registration_id: string; full_name: string } | null;
   /** Who handed it over ("Aba Johnson (key distributor)" or a coordinator), and when. */
@@ -33,12 +39,21 @@ type Holder = { room_id: string; bearer_id: string | null; full_name: string | n
 
 const who = (actor: string | null) => (actor ? (leaderName(actor) ?? actor.split("@")[0]) : null);
 
-/** Every room with someone in it, with where its key is. A key distributor's scope keeps it to their room type. */
-export async function listKeyRooms(campId: string, scope: Scope): Promise<{ rows: KeyRoom[]; empty: number }> {
+/** A key distributor's rooms: their room type, and their half of it (men's or women's) when they share it. */
+export const roomInScope = (room: { room_type_id: string; gender: string }, scope: Scope) =>
+  scope.kind === "all" || (scope.kind === "room_type" && room.room_type_id === scope.value && (!scope.gender || room.gender === scope.gender));
+
+/** Every room, empty ones too, with where its key is. A key distributor's scope keeps it to their rooms. */
+export async function listKeyRooms(campId: string, scope: Scope): Promise<KeyRoom[]> {
   checkId(campId, "camp");
-  const [{ rows, empty }, types, holders] = await Promise.all([
-    listKeyBearers(campId),
-    query<{ id: string; room_type_id: string }>("app", "SELECT id, room_type_id FROM camp_rooms WHERE camp_id = ?", [campId]),
+  const [rooms, makers, phones, holders] = await Promise.all([
+    listRoomsWithOccupants(campId),
+    query<{ entity_id: string; actor: string }>("app", "SELECT entity_id, actor FROM camp_audit_log WHERE camp_id = ? AND action = 'room.create'", [campId]),
+    query<{ id: string; phone: string }>(
+      "app",
+      `SELECT r.id, ${CONTACT_PHONE_SQL} AS phone FROM camp_registrations r WHERE r.camp_id = ? AND r.id IN (SELECT registration_id FROM camp_room_assignments)`,
+      [campId],
+    ),
     query<Holder>(
       "app",
       `SELECT k.room_id, k.bearer_id, r.full_name, k.given_by, k.given_owner, k.given_at
@@ -46,21 +61,26 @@ export async function listKeyRooms(campId: string, scope: Scope): Promise<{ rows
       [campId],
     ),
   ]);
-  const typeOf = new Map(types.map((t) => [t.id, t.room_type_id]));
+  const maker = new Map(makers.map((m) => [m.entity_id, m.actor.startsWith("attendee:") ? m.actor.slice("attendee:".length) : null]));
+  const phone = new Map(phones.map((p) => [p.id, p.phone]));
   const held = new Map(holders.map((h) => [h.room_id, h]));
-  const out = rows
+  return rooms
+    .filter((r) => roomInScope(r, scope))
     .map((r): KeyRoom => {
-      const h = held.get(r.room_id);
+      const h = held.get(r.id);
+      // Occupants come in the order they were put in the room.
+      const made = r.occupants.find((o) => o.registration_id === maker.get(r.id));
+      const first = made ?? r.occupants[0] ?? null;
       return {
         ...r,
-        room_type_id: typeOf.get(r.room_id) ?? "",
+        occupants: r.occupants.map((o) => ({ ...o, phone: phone.get(o.registration_id) ?? "" })),
+        suggested: first?.registration_id ?? null,
+        why: made ? "made" : first ? "first" : null,
         holder: h?.bearer_id && h.full_name ? { registration_id: h.bearer_id, full_name: h.full_name } : null,
         given_by: h?.bearer_id ? who(h.given_by) : null,
         given_at: h?.bearer_id ? h.given_at : null,
       };
-    })
-    .filter((r) => scope.kind === "all" || (scope.kind === "room_type" && r.room_type_id === scope.value));
-  return { rows: out, empty: scope.kind === "all" ? empty : 0 };
+    });
 }
 
 /** One room's key history, newest first. */
@@ -82,15 +102,15 @@ export async function keyHistory(campId: string, roomId: string, scope: Scope): 
 }
 
 async function roomFor(campId: string, roomId: string, scope: Scope) {
-  const [room] = await query<{ id: string; label: string; room_type_id: string; room_type_name: string; slug: string; camp_name: string }>(
+  const [room] = await query<{ id: string; label: string; gender: string; room_type_id: string; room_type_name: string; slug: string; camp_name: string }>(
     "app",
-    `SELECT x.id, x.label, x.room_type_id, t.name AS room_type_name, c.slug, c.name AS camp_name
+    `SELECT x.id, x.label, x.gender, x.room_type_id, t.name AS room_type_name, c.slug, c.name AS camp_name
      FROM camp_rooms x JOIN camp_room_types t ON t.id = x.room_type_id JOIN camps c ON c.id = x.camp_id
      WHERE x.id = ? AND x.camp_id = ?`,
     [checkId(roomId, "room"), checkId(campId, "camp")],
   );
   if (!room) throw new CampError("That room isn't in this camp.");
-  if (scope.kind === "room_type" && room.room_type_id !== scope.value) throw new CampError(`Room ${room.label} is ${room.room_type_name}, not one of yours.`);
+  if (scope.kind === "room_type" && !roomInScope(room, scope)) throw new CampError(`Room ${room.label} isn't one of yours.`);
   if (scope.kind !== "all" && scope.kind !== "room_type") throw new CampError("Only coordinators and key distributors hand out keys.");
   return room;
 }

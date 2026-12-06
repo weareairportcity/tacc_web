@@ -53,8 +53,7 @@ export default async function RoomsPage({
   let body: React.ReactNode;
   if (tab === "types") body = <RoomTypesTab campId={camp.id} roomTypes={roomTypes} blocks={blocks} />;
   else if (tab === "keys") {
-    const k = await listKeyRooms(camp.id, { kind: "all" });
-    body = <KeyBearers campId={camp.id} rows={k.rows} empty={k.empty} />;
+    body = <KeyBearers campId={camp.id} rows={await listKeyRooms(camp.id, { kind: "all" })} />;
   } else if (tab === "") body = <AllRooms campId={camp.id} rooms={await listRoomsWithOccupants(camp.id)} roomTypes={roomTypes} blocks={blocks} />;
   else
     body = (

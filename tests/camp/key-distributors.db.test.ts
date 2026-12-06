@@ -39,7 +39,7 @@ describe("key distributors", () => {
     expect(me).toMatchObject({ role: "keys", email: "leader:keys:Aba Johnson", codeId: id });
     expect(leaderName(me.email)).toBe("Aba Johnson (key distributor)");
     expect(teamOwner(me)).toBe(`leader:${id}`);
-    expect(scopeFor(me)).toEqual({ kind: "room_type", value: roomTypeId });
+    expect(scopeFor(me)).toEqual({ kind: "room_type", value: roomTypeId, gender: null });
     // Its own role: not a leader's or coordinator's pages; leaders don't get Scan.
     for (const role of ["leader", "coordinator", "medical", "admin"] as const) expect(() => assertRole(me, [role])).toThrow(CampError);
     expect(assertRole(me, ["coordinator", "keys"])).toBe(me);
@@ -90,25 +90,30 @@ describe("key distributors", () => {
     const scope = scopeFor(me);
     const owner = teamOwner(me);
 
-    // Only their room type is listed, and every key starts with the distributors.
+    // Only their room type is listed, empty rooms too, and every key starts with the distributors.
+    const empty = await createRoom(ACTOR, camp.id, { label: "K2", room_type_id: roomTypeId, gender: "male", capacity: 4 });
     const listed = await listKeyRooms(camp.id, scope);
-    expect(listed.rows.map((r) => [r.label, r.holder])).toEqual([["K1", null]]);
+    expect(listed.map((r) => [r.label, r.holder, r.suggested])).toEqual([
+      ["K1", null, ama.id],
+      ["K2", null, null],
+    ]);
+    void empty;
 
     // Not checked in yet: no key.
     await expect(giveKey(me.email, owner, camp.id, room, ama.id, scope)).rejects.toThrow(/Check Ama Bearer in first/);
     await markScan(me.email, camp.id, ama.id, "checkin", scope);
     expect(await giveKey(me.email, owner, camp.id, room, ama.id, scope)).toEqual({ already: false });
     expect(await giveKey(me.email, owner, camp.id, room, ama.id, scope)).toEqual({ already: true });
-    const after = (await listKeyRooms(camp.id, { kind: "all" })).rows.find((r) => r.label === "K1")!;
+    const after = (await listKeyRooms(camp.id, { kind: "all" })).find((r) => r.label === "K1")!;
     expect(after).toMatchObject({ holder: { full_name: "Ama Bearer" }, given_by: "Ella Kabe (key distributor)" });
 
     // Another room type's key isn't theirs to move.
-    await expect(giveKey(me.email, owner, camp.id, otherRoom, akos.id, scope)).rejects.toThrow(/not one of yours/);
+    await expect(giveKey(me.email, owner, camp.id, otherRoom, akos.id, scope)).rejects.toThrow(/isn't one of yours/);
 
     // A coordinator takes it back: the distributor who gave it hears.
     expect(await takeKey(ACTOR, `staff:${ACTOR}`, camp.id, room, { kind: "all" })).toEqual({ already: false });
     expect(await takeKey(ACTOR, `staff:${ACTOR}`, camp.id, room, { kind: "all" })).toEqual({ already: true });
-    expect((await listKeyRooms(camp.id, scope)).rows[0].holder).toBeNull();
+    expect((await listKeyRooms(camp.id, scope))[0].holder).toBeNull();
 
     const history = await keyHistory(camp.id, room, scope);
     expect(history.map((h) => [h.action, h.bearer, h.by])).toEqual([
@@ -121,5 +126,32 @@ describe("key distributors", () => {
       ["keys", "Key for K1 taken back"],
     ]);
     expect(told[1].body).toBe("coordinator took the key for room K1 back from Ama Bearer.");
+  });
+
+  it("split a shared room type: one has its men's rooms, the other its women's, for check-in and keys", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
+    const men = await createRoom(ACTOR, camp.id, { label: "C1-323", room_type_id: roomTypeId, gender: "male", capacity: 8 });
+    const women = await createRoom(ACTOR, camp.id, { label: "C2-371", room_type_id: roomTypeId, gender: "female", capacity: 8 });
+    const kofi = await paidUp(camp, roomTypeId, { full_name: "Kofi Man", gender: "male" });
+    const ama = await paidUp(camp, roomTypeId, { full_name: "Ama Woman", gender: "female" });
+    await assignPerson(ACTOR, men, kofi.id);
+    await assignPerson(ACTOR, women, ama.id);
+    const eunice = await newLeaderCode(ACTOR, "keys", roomTypeId, "Eunice Attabra", "male");
+    await newLeaderCode(ACTOR, "keys", roomTypeId, "Nana Yaa Amoakohene", "female");
+    await signInLeader(eunice.code);
+    const me = (await currentLeader())!;
+    const scope = scopeFor(me);
+    expect(scope).toEqual({ kind: "room_type", value: roomTypeId, gender: "male" });
+
+    // Only the men's rooms, and only men check in with her.
+    expect((await listKeyRooms(camp.id, scope)).map((r) => r.label)).toEqual(["C1-323"]);
+    await markScan(me.email, camp.id, kofi.id, "checkin", scope);
+    await expect(markScan(me.email, camp.id, ama.id, "checkin", scope)).rejects.toThrow("Ama Woman is in Hostel, women's rooms. Send them to Nana Yaa Amoakohene.");
+
+    // Keys: her rooms only.
+    expect(await giveKey(me.email, teamOwner(me), camp.id, men, kofi.id, scope)).toEqual({ already: false });
+    await markScan(ACTOR, camp.id, ama.id, "checkin");
+    await expect(giveKey(me.email, teamOwner(me), camp.id, women, ama.id, scope)).rejects.toThrow(/isn't one of yours/);
   });
 });

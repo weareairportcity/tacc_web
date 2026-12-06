@@ -109,6 +109,8 @@ export type Staff = {
   role: StaffRole;
   scope_kind: ScopeKind | null;
   scope_value: string | null;
+  /** A key distributor sharing a room type: their men's or women's rooms only. */
+  scope_gender?: Gender | null;
 };
 
 /** A user-facing validation problem, safe to show as-is. */

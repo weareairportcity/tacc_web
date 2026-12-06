@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { KeyRound, MessageSquare, Phone, Search } from "lucide-react";
+import { KeyRound, LayoutGrid, List, MessageSquare, Phone, Search } from "lucide-react";
 import { Busy } from "@/components/camp/brand";
 import { Sheet } from "@/components/camp/sheet";
 import { useToast } from "@/components/camp/toast";
@@ -12,6 +12,7 @@ import type { KeyEvent, KeyRoom } from "@/lib/camp/room-keys";
 import { cn } from "@/lib/utils";
 import { giveKeyAction, keyHistoryAction, takeKeyAction } from "../../actions";
 import { PersonPanel, type Mode } from "../people/PersonPanel";
+import { Building, blockRuns } from "./AllRooms";
 
 const localPhone = (p: string) => (/^233\d{9}$/.test(p) ? `0${p.slice(3, 5)} ${p.slice(5, 8)} ${p.slice(8)}` : p);
 
@@ -19,19 +20,22 @@ type Show = "all" | "distributor" | "bearer";
 
 /**
  * Each room's key: with the key distributors, or with one person in the room
- * (the key bearer). Search by room or name; show all, or only the keys still
- * with the distributors, or only those handed out. Tap a room to hand its key
- * over (to someone checked in, so fully paid), take it back, and see its
- * history. Coordinators see every room; a key distributor their room type.
+ * (the key bearer). Every room shows, empty ones too, as the building plan
+ * (one dot per bed, as on Rooms › All rooms) or as a list. Search by room or
+ * name; show all, or only the keys still with the distributors, or only those
+ * handed out. Tap a room to hand its key over (to someone checked in, so fully
+ * paid), take it back, and see its history. Coordinators see every room; a
+ * key distributor their own (their room type, or its men's or women's half).
  */
-export function KeyBearers({ campId, rows, empty, distributor = false }: { campId: string; rows: KeyRoom[]; empty: number; distributor?: boolean }) {
+export function KeyBearers({ campId, rows, distributor = false }: { campId: string; rows: KeyRoom[]; distributor?: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   const [q, setQ] = useState("");
   const [show, setShow] = useState<Show>("all");
+  const [view, setView] = useState<"plan" | "list">("plan");
   const [roomId, setRoomId] = useState<string | null>(params.get("room"));
   const [person, setPerson] = useState<{ id: string; mode: Mode } | null>(null);
-  const room = rows.find((r) => r.room_id === roomId) ?? null;
+  const room = rows.find((r) => r.id === roomId) ?? null;
 
   const term = q.trim().toLowerCase();
   const matching = useMemo(
@@ -56,8 +60,7 @@ export function KeyBearers({ campId, rows, empty, distributor = false }: { campI
   return (
     <div className="flex flex-col gap-4">
       <p className="text-[15px] text-warm-gray">
-        {rows.length} {rows.length === 1 ? "room has" : "rooms have"} someone in it. {counts.bearer === rows.length && rows.length ? "Every key is handed out." : ""}
-        {empty ? ` ${empty} ${empty === 1 ? "room is" : "rooms are"} empty.` : ""}
+        {rows.length} {rows.length === 1 ? "room" : "rooms"}, {rows.filter((r) => r.occupied > 0).length} with people in. {counts.bearer} {counts.bearer === 1 ? "key is" : "keys are"} handed out.
       </p>
 
       <label className="relative flex">
@@ -65,7 +68,8 @@ export function KeyBearers({ campId, rows, empty, distributor = false }: { campI
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Room, name or fellowship" aria-label="Search rooms and people" className={`${inputClass} pl-10`} />
       </label>
 
-      <div role="tablist" aria-label="Where the key is" className="flex gap-1 self-start overflow-x-auto rounded-full border border-stone-border bg-white p-1 shadow-seline-card">
+      <div className="flex flex-wrap items-center gap-2">
+      <div role="tablist" aria-label="Where the key is" className="flex gap-1 overflow-x-auto rounded-full border border-stone-border bg-white p-1 shadow-seline-card">
         {SHOWS.map(([s, label]) => (
           <button
             key={s}
@@ -80,21 +84,72 @@ export function KeyBearers({ campId, rows, empty, distributor = false }: { campI
           </button>
         ))}
       </div>
+      <div role="group" aria-label="Show as" className="ml-auto flex gap-1 rounded-full border border-stone-border bg-white p-1">
+        {(
+          [
+            ["plan", "Plan", LayoutGrid],
+            ["list", "List", List],
+          ] as const
+        ).map(([v, label, Icon]) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={view === v}
+            onClick={() => setView(v)}
+            className={cn("cm-press inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium", view === v ? "bg-soot text-white" : "text-warm-gray")}
+          >
+            <Icon className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> {label}
+          </button>
+        ))}
+      </div>
+      </div>
 
       {shown.length === 0 ? (
         <p className="rounded-[10px] border border-stone-border bg-white px-4 py-3.5 text-[15px] text-warm-gray">
-          {rows.length === 0 ? "No rooms have anyone in them yet." : term ? "No room or person matches that search." : show === "bearer" ? "No keys handed out yet." : "Every key here is handed out."}
+          {rows.length === 0 ? "No rooms yet." : term ? "No room or person matches that search." : show === "bearer" ? "No keys handed out yet." : "Every key here is handed out."}
         </p>
+      ) : view === "plan" ? (
+        <div className="flex flex-col gap-4">
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-warm-gray">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-[9px] w-[9px] rounded-full bg-[#2f9d2f]" aria-hidden="true" /> Arrived
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-[9px] w-[9px] rounded-full bg-[#8a3f86]" aria-hidden="true" />
+              <span className="h-[9px] w-[9px] rounded-full bg-[#2a6db0]" aria-hidden="true" /> Placed, not here yet
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-[9px] w-[9px] rounded-full shadow-[inset_0_0_0_1.25px_#78716c]" aria-hidden="true" /> Free bed
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <KeyRound className="h-3.5 w-3.5 text-cyan-edge" strokeWidth={2} aria-hidden="true" /> Key handed out
+            </span>
+          </p>
+          {blockRuns(shown).map((b) => (
+            <Building
+              key={b.id ?? "none"}
+              name={b.name}
+              rooms={b.rooms}
+              onOpen={(r) => setRoomId(r.id)}
+              action="Open for its key."
+              mark={(r) => (r.holder ? { node: <KeyRound className="h-3.5 w-3.5 text-cyan-edge" strokeWidth={2} />, words: `Key with ${r.holder.full_name}` } : null)}
+            />
+          ))}
+        </div>
       ) : (
         <ul className="overflow-hidden rounded-[10px] border border-stone-border bg-white shadow-seline-card">
           {shown.map((r) => (
-            <li key={r.room_id} className="border-t border-stone-border first:border-t-0">
-              <button type="button" onClick={() => setRoomId(r.room_id)} className="cm-row flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left text-sm">
+            <li key={r.id} className="border-t border-stone-border first:border-t-0">
+              <button type="button" onClick={() => setRoomId(r.id)} className="cm-row flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left text-sm">
                 <KeyRound className={cn("h-[18px] w-[18px] flex-none", r.holder ? "text-cyan-edge" : "text-ash-gray")} strokeWidth={1.6} aria-hidden="true" />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium">{r.holder ? r.holder.full_name : "With key distributor"}</span>
                   <span className="truncate text-[13px] text-warm-gray">
-                    {r.holder ? `Key bearer · given by ${r.given_by ?? "a coordinator"}` : `Suggested: ${r.bearer.full_name}`}
+                    {r.holder
+                      ? `Key bearer · given by ${r.given_by ?? "a coordinator"}`
+                      : r.suggested
+                        ? `Suggested: ${r.occupants.find((o) => o.registration_id === r.suggested)?.full_name ?? ""}`
+                        : "Empty room"}
                   </span>
                 </span>
                 <span className="flex flex-col items-end">
@@ -111,7 +166,7 @@ export function KeyBearers({ campId, rows, empty, distributor = false }: { campI
 
       {room && (
         <RoomKey
-          key={room.room_id}
+          key={room.id}
           campId={campId}
           room={room}
           distributor={distributor}
@@ -149,18 +204,17 @@ function RoomKey({
   const [side, setSide] = useState<"distributor" | "bearer">(room.holder ? "bearer" : "distributor");
   // Who gets it: the holder, else the suggested bearer if they're here, else the first one here.
   const here = room.occupants.filter((o) => o.checked_in);
-  const [pick, setPick] = useState<string | null>(
-    room.holder?.registration_id ?? (room.bearer.checked_in ? room.bearer.registration_id : (here[0]?.registration_id ?? null)),
-  );
+  const suggested = room.occupants.find((o) => o.registration_id === room.suggested);
+  const [pick, setPick] = useState<string | null>(room.holder?.registration_id ?? (suggested?.checked_in ? suggested.registration_id : (here[0]?.registration_id ?? null)));
   const [history, setHistory] = useState<KeyEvent[] | null>(null);
 
   useEffect(() => {
     let live = true;
-    void keyHistoryAction(campId, room.room_id).then((r) => live && setHistory(r.ok ? r.data : []));
+    void keyHistoryAction(campId, room.id).then((r) => live && setHistory(r.ok ? r.data : []));
     return () => {
       live = false;
     };
-  }, [campId, room.room_id, room.holder?.registration_id]);
+  }, [campId, room.id, room.holder?.registration_id]);
 
   const picked = room.occupants.find((o) => o.registration_id === pick) ?? null;
   const changingBearer = side === "bearer" && picked && picked.registration_id !== room.holder?.registration_id;
@@ -169,11 +223,11 @@ function RoomKey({
   const save = () =>
     start(async () => {
       if (takingBack) {
-        const r = await takeKeyAction(campId, room.room_id);
+        const r = await takeKeyAction(campId, room.id);
         if (!r.ok) return void toast(r.error, { tone: "error" });
         toast(`Key for ${room.label} taken back`);
       } else if (changingBearer && picked) {
-        const r = await giveKeyAction(campId, room.room_id, picked.registration_id);
+        const r = await giveKeyAction(campId, room.id, picked.registration_id);
         if (!r.ok) return void toast(r.error, { tone: "error" });
         toast(`Key for ${room.label} given to ${picked.full_name}`);
       }
@@ -225,7 +279,9 @@ function RoomKey({
           </p>
         )}
         {side === "bearer" && !here.length && (
-          <p className="rounded-[10px] border border-stone-border bg-white px-4 py-3 text-[14px]">Nobody in this room is checked in yet. Check someone in first, then hand them the key.</p>
+          <p className="rounded-[10px] border border-stone-border bg-white px-4 py-3 text-[14px]">
+            {room.occupants.length ? "Nobody in this room is checked in yet. Check someone in first, then hand them the key." : "Nobody is in this room yet. People are placed here as they're checked in."}
+          </p>
         )}
 
         <ul className="flex flex-col" aria-label="People in the room">
@@ -237,7 +293,7 @@ function RoomKey({
                 {side === "bearer" && (
                   <input
                     type="radio"
-                    name={`key-${room.room_id}`}
+                    name={`key-${room.id}`}
                     checked={pick === o.registration_id}
                     disabled={!choosable}
                     onChange={() => setPick(o.registration_id)}
