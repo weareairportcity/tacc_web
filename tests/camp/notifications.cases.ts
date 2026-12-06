@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { post, query } from "@/lib/cf";
 import { checkPayment, startPayment, startPaymentFor } from "@/lib/camp/payments";
 import { notifyPrefs, savePushSub } from "@/lib/camp/push";
-import { getReceipt, listReceipts, parseReceiptFilters, receiptsCsv } from "@/lib/camp/receipts";
+import { countReceiptsByProvider, getReceipt, listReceipts, parseReceiptFilters, receiptsCsv } from "@/lib/camp/receipts";
 import { askForRefund } from "@/lib/camp/requests";
 import { getRegistration } from "@/lib/camp/registrations";
 import { TEST_PROVIDER_PORT, TEST_TELEGRAM_LINK_CODE, TEST_TELEGRAM_SECRET, TEST_WORKER_URL } from "../setup/constants";
@@ -289,6 +289,11 @@ describe("Receipts for coordinators", () => {
     expect((await listReceipts(camp.id, parseReceiptFilters({ q: "uncle" }))).map((r) => r.reference)).toEqual([sponsored.reference]);
     expect((await listReceipts(camp.id, parseReceiptFilters({ q: own.reference.slice(5, 12).toLowerCase() }))).map((r) => r.reference)).toEqual([own.reference]);
     expect(await listReceipts(camp.id, parseReceiptFilters({ from: "2099-01-01" }))).toEqual([]);
+    // One Money tab per provider; this suite pays through expressPay.
+    expect((await listReceipts(camp.id, parseReceiptFilters({ provider: "expresspay" }))).map((r) => r.reference)).toEqual([sponsored.reference, own.reference]);
+    expect(await listReceipts(camp.id, parseReceiptFilters({ provider: "moolre" }))).toEqual([]);
+    expect(await listReceipts(camp.id, parseReceiptFilters({ provider: "other" }))).toEqual([]);
+    expect(await countReceiptsByProvider(camp.id)).toEqual({ moolre: 0, expresspay: 2, other: 0 });
 
     const csv = receiptsCsv(all, "https://commune.test");
     const lines = csv.trim().split("\r\n");

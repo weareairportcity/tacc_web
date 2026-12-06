@@ -7,7 +7,7 @@ import { campOrigin } from "@/lib/camp/origin";
 import { listReceipts, parseReceiptFilters, receiptsCsv } from "@/lib/camp/receipts";
 import { CampError } from "@/lib/camp/types";
 
-/** Every receipt for the camp as CSV, with the same filters as the Receipts page. */
+/** Every receipt for the camp as CSV, with the same tab and filters as the Money page. */
 export async function GET(request: Request, { params }: { params: Promise<{ campId: string }> }) {
   let staff;
   try {
