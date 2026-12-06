@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCamp, ID } from "@/lib/camp/camps";
 import { listPeople, listPeopleForLeader, scopeFor } from "@/lib/camp/reports";
@@ -10,6 +11,8 @@ import { CampError } from "@/lib/camp/types";
 import { PFCC_GROUPS } from "@/lib/fellowships";
 import { NoAccess, pageStaff } from "../../access";
 import { PeopleView, type PersonListRow } from "./PeopleView";
+
+export const metadata: Metadata = { title: "People" };
 
 /**
  * People, for coordinators and leaders. The whole camp (a leader: their

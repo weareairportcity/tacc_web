@@ -363,9 +363,9 @@ export function PeopleView({
           options={
             leader
               ? [
-                  ["status", "registered", "Not paid"],
+                  ["status", "registered", "Nothing paid"],
                   ["status", "partially_paid", "Part paid"],
-                  ["status", "fully_paid", "Paid in full"],
+                  ["status", "fully_paid", "Fully paid"],
                 ]
               : [
                   ["status", "outstanding", "Still to pay"],
