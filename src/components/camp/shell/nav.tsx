@@ -85,6 +85,34 @@ function RoomTabs({ base }: { base: string }) {
   );
 }
 
+// The pages inside Money, shown under it in the rail.
+const MONEY_TABS = [
+  ["", "Overview"],
+  ["/receipts", "Receipts"],
+] as const;
+
+function MoneyTabs({ base }: { base: string }) {
+  const pathname = usePathname();
+  const current = pathname.startsWith(`${base}/money/receipts`) ? "/receipts" : "";
+  return (
+    <div className="mb-1 ml-[21px] flex flex-col gap-0.5 border-l border-stone-border pl-2" role="group" aria-label="Money">
+      {MONEY_TABS.map(([t, label]) => (
+        <Link
+          key={t || "overview"}
+          href={`${base}/money${t}`}
+          aria-current={current === t ? "page" : undefined}
+          className={cn(
+            "flex h-9 items-center rounded-[8px] px-3 text-[14px] font-medium transition-colors",
+            current === t ? "bg-white text-ink-black shadow-[0_1px_2px_rgba(0,0,0,0.06),0_0_0_1px_#e8e6e5]" : "cm-hover text-warm-gray",
+          )}
+        >
+          {label}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 function useActive(base: string) {
   const pathname = usePathname();
   return (path: string) => (path === "" ? pathname === base : pathname.startsWith(base + path));
@@ -121,9 +149,14 @@ export function Rail({ base, leader, pastor = false, medical = false, requests, 
       </Link>
     );
   };
-  // Rooms opens up to its subtabs while you are inside it.
+  // Rooms and Money open up to their subtabs while you are inside them.
   const withSubtabs = (item: Item) =>
-    item.path === "/rooms" && !leader && !pastor && !medical && active("/rooms") ? (
+    item.path === "/money" && !leader && !pastor && !medical && active("/money") ? (
+      <div key={item.path} className="flex flex-col gap-0.5">
+        {link(item, true)}
+        <MoneyTabs base={base} />
+      </div>
+    ) : item.path === "/rooms" && !leader && !pastor && !medical && active("/rooms") ? (
       <div key={item.path} className="flex flex-col gap-0.5">
         {link(item, true)}
         <Suspense fallback={null}>

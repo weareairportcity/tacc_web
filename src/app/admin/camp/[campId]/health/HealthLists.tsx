@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { PersonPanel } from "../people/PersonPanel";
 import { headlineClass, inputClass } from "@/components/camp/ui";
-import { PeopleTabs } from "@/components/camp/PeopleTabs";
+import { saysNothing } from "@/lib/camp/health-words";
 import type { HealthRow } from "@/lib/camp/profile";
 import { cn } from "@/lib/utils";
 
@@ -19,12 +19,25 @@ const missingWhat = (r: HealthRow) => {
   return "Health";
 };
 
-const healthLabel = (r: HealthRow) => (r.health_none ? "No conditions" : r.health_notes.trim() || "—");
+/** Ticked "no conditions", or typed something that means it ("None", "N/A", "nil"). */
+const noConditions = (r: HealthRow) => r.health_none || saysNothing(r.health_notes);
 
-/** Two tables: who has answered, and who still needs to. Tap a name for their panel. */
+type Tab = "conditions" | "none" | "missing";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "conditions", label: "Has conditions" },
+  { id: "none", label: "No conditions" },
+  { id: "missing", label: "Not added yet" },
+];
+
+/**
+ * Three tabs: people with a health condition (what coordinators and the medical
+ * team need first), people with none, and people who haven't answered. Tap a
+ * name for their panel.
+ */
 export function HealthLists({ campId, added, missing }: { campId: string; added: HealthRow[]; missing: HealthRow[] }) {
   const router = useRouter();
   const [q, setQ] = useState("");
+  const [tab, setTab] = useState<Tab>("conditions");
   const [person, setPerson] = useState<string | null>(null);
   const term = q.trim().toLowerCase();
   const shownAdded = useMemo(
@@ -35,13 +48,17 @@ export function HealthLists({ campId, added, missing }: { campId: string; added:
     () => missing.filter((r) => !term || r.full_name.toLowerCase().includes(term) || r.fellowship.toLowerCase().includes(term)),
     [missing, term],
   );
-  const people = `/admin/camp/${campId}/people`;
+  const shown: Record<Tab, HealthRow[]> = {
+    conditions: shownAdded.filter((r) => !noConditions(r)),
+    none: shownAdded.filter(noConditions),
+    missing: shownMissing,
+  };
+  const emergency = (r: HealthRow) => (r.emergency_name ? `${r.emergency_name} · ${localPhone(r.emergency_phone)}` : "—");
 
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-3">
         <h1 className={`${headlineClass} text-[34px]`}>Health</h1>
-        <PeopleTabs base={people} current="health" health />
         <p className="text-[15px] text-warm-gray">
           {added.length} {added.length === 1 ? "person has" : "people have"} added an emergency contact and health details.
           {missing.length ? ` ${missing.length} ${missing.length === 1 ? "has" : "haven’t"} yet.` : ""}
@@ -53,23 +70,56 @@ export function HealthLists({ campId, added, missing }: { campId: string; added:
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or fellowship" aria-label="Search people" className={`${inputClass} pl-10`} />
       </label>
 
-      <HealthTable
-        title="Added"
-        empty="Nobody has added an emergency contact and health details yet."
-        rows={shownAdded}
-        columns={["Name", "Fellowship", "Emergency", "Health"]}
-        onOpen={setPerson}
-        cell={(r) => [r.full_name, r.fellowship, r.emergency_name ? `${r.emergency_name} · ${localPhone(r.emergency_phone)}` : "—", healthLabel(r)]}
-      />
+      <div role="tablist" aria-label="Health" className="flex gap-1 self-start overflow-x-auto rounded-full border border-stone-border bg-white p-1 shadow-seline-card">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={`health-tab-${t.id}`}
+            aria-selected={tab === t.id}
+            aria-controls="health-panel"
+            onClick={() => setTab(t.id)}
+            className={cn(
+              "cm-press inline-flex h-9 flex-none items-center gap-1.5 rounded-full px-4 text-sm font-medium",
+              tab === t.id ? "bg-soot text-white" : "text-warm-gray hover:text-soot",
+            )}
+          >
+            {t.label}
+            <span className={cn("tabular-nums", tab === t.id ? "text-white/70" : "text-ash-gray")}>{shown[t.id].length}</span>
+          </button>
+        ))}
+      </div>
 
-      <HealthTable
-        title="Not added yet"
-        empty="Everyone registered has added their emergency contact and health details."
-        rows={shownMissing}
-        columns={["Name", "Fellowship", "Still to add"]}
-        onOpen={setPerson}
-        cell={(r) => [r.full_name, r.fellowship, missingWhat(r)]}
-      />
+      <div role="tabpanel" id="health-panel" aria-labelledby={`health-tab-${tab}`}>
+        {tab === "conditions" && (
+          <HealthTable
+            empty={term ? "Nobody here matches that search." : "Nobody who has answered has a health condition."}
+            rows={shown.conditions}
+            columns={["Name", "Fellowship", "Health", "Emergency"]}
+            onOpen={setPerson}
+            cell={(r) => [r.full_name, r.fellowship, r.health_notes.trim(), emergency(r)]}
+          />
+        )}
+        {tab === "none" && (
+          <HealthTable
+            empty={term ? "Nobody here matches that search." : "Nobody has said they have no conditions yet."}
+            rows={shown.none}
+            columns={["Name", "Fellowship", "Emergency"]}
+            onOpen={setPerson}
+            cell={(r) => [r.full_name, r.fellowship, emergency(r)]}
+          />
+        )}
+        {tab === "missing" && (
+          <HealthTable
+            empty={term ? "Nobody here matches that search." : "Everyone registered has added their emergency contact and health details."}
+            rows={shown.missing}
+            columns={["Name", "Fellowship", "Still to add"]}
+            onOpen={setPerson}
+            cell={(r) => [r.full_name, r.fellowship, missingWhat(r)]}
+          />
+        )}
+      </div>
 
       <PersonPanel key={person ?? "none"} campId={campId} id={person} onClose={() => setPerson(null)} onChanged={() => router.refresh()} />
     </div>
@@ -77,14 +127,12 @@ export function HealthLists({ campId, added, missing }: { campId: string; added:
 }
 
 function HealthTable({
-  title,
   empty,
   rows,
   columns,
   onOpen,
   cell,
 }: {
-  title: string;
   empty: string;
   rows: HealthRow[];
   columns: string[];
@@ -93,10 +141,6 @@ function HealthTable({
 }) {
   return (
     <section className="flex flex-col gap-2.5">
-      <h2 className="flex items-baseline justify-between text-[15px] font-semibold">
-        {title}
-        <span className="font-sans text-[13px] font-normal text-warm-gray tabular-nums">{rows.length}</span>
-      </h2>
       {rows.length === 0 ? (
         <p className="rounded-[10px] border border-stone-border bg-white p-6 text-center text-[15px] text-warm-gray">{empty}</p>
       ) : (
