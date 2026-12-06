@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCamp, ID } from "@/lib/camp/camps";
 import { listComplaints } from "@/lib/camp/complaints";
@@ -5,6 +6,8 @@ import { scopeFor } from "@/lib/camp/reports";
 import { headlineClass } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../../access";
 import { ComplaintsList } from "./ComplaintsList";
+
+export const metadata: Metadata = { title: "Complaints" };
 
 /**
  * Complaints: everything people have reported, newest first, with when it came

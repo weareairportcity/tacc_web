@@ -4,7 +4,7 @@ import { CountToggle } from "@/components/camp/CountToggle";
 import { LegalPage } from "@/components/camp/LegalPage";
 import { LEGAL, legalContact } from "@/lib/camp/legal";
 
-export const metadata: Metadata = { title: "Privacy · Commune" };
+export const metadata: Metadata = { title: "Privacy" };
 
 /**
  * The privacy policy, in plain words, written for Ghana's Data Protection Act, 2012 (Act 843).

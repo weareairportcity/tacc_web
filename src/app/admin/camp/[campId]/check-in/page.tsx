@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { arrivalCounts, arrivalLists } from "@/lib/camp/checkin";
 import { getCamp, ID } from "@/lib/camp/camps";
@@ -6,6 +7,8 @@ import { daysUntil } from "@/lib/camp/registrations";
 import { formatDay } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../../access";
 import { CheckIn } from "./CheckIn";
+
+export const metadata: Metadata = { title: "Check-in" };
 
 /**
  * Scan: checking people in, and handing out T-shirts. The QR on an

@@ -6,7 +6,7 @@ import { GoBack } from "@/components/camp/GoBack";
 import { ReceiptCard, type ReceiptView } from "@/components/camp/ReceiptCard";
 import { ReceiptActions } from "./PrintButton";
 
-export const metadata: Metadata = { title: "Receipt · Commune", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Receipt", robots: { index: false, follow: false } };
 
 /**
  * The receipt for one payment (ReceiptCard, the same one coordinators see).

@@ -158,6 +158,25 @@ export function startFakeExpressPay(): Promise<Server> {
             if (!t) return send(200, { status: 0, code: "SS07", message: "Not found", data: { txstatus: 3 } });
             return send(200, { status: 1, data: { txstatus: t.txstatus, externalref: t.reference, transactionid: `PO${t.reference.slice(-8)}` } });
           }
+          if (path === "/open/account/status" && Number(b.type) === 2) {
+            return send(200, {
+              status: 1,
+              code: "ST08",
+              data: {
+                txcount: "1",
+                transactions: [
+                  {
+                    txstatus: 1,
+                    payer: "233241234567",
+                    amount: "50.00",
+                    externalref: "CAMP-TEST",
+                    transactionid: "3400",
+                    ts: "2026-12-02 12:00:00",
+                  },
+                ],
+              },
+            });
+          }
           return send(404, {});
         }
         if (req.headers["x-api-user"] !== TEST_MOOLRE_USER || req.headers["x-api-pubkey"] !== TEST_MOOLRE_PUBKEY) return send(200, { status: 0, code: "AIN01", message: "Invalid credentials" });

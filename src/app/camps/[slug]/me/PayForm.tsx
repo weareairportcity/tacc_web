@@ -68,10 +68,14 @@ export function PayForm({ slug, balance, fees, dueOn, moolre = false, phone = ""
         {momo.sheet}
         {!moolre && <HowToPayPicker state={how} disabled={pending} />}
         <button type="button" disabled={pending} aria-busy={pending} onClick={() => pay(pesewasToCedisInput(balance))} className={`${primaryButtonClass} h-14 w-full text-[17px]`}>
-          <Busy pending={pending} text={busyText}>Pay all {formatCedis(balance)}</Busy>
+          <Busy pending={pending} text={busyText}>Pay all {formatCedis(balance + allFee)}</Busy>
         </button>
         <p className="text-center text-[13px] text-warm-gray tabular-nums">
-          {allFee > 0 ? `${moolre ? "Moolre adds about" : "Plus"} ${formatCedis(allFee)} fee: ${moolre ? "about " : ""}${formatCedis(balance + allFee)} in total. ` : ""}
+          {allFee > 0
+            ? moolre
+              ? `Moolre adds about ${formatCedis(allFee)} (network + fee): about ${formatCedis(balance + allFee)} in total. `
+              : `${formatCedis(balance)} + ${formatCedis(allFee)} fee. `
+            : ""}
           {moolre ? "A MoMo prompt goes to your phone" : <PaidThrough state={how} />}.
         </p>
         <ErrorText>{error}</ErrorText>

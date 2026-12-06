@@ -117,6 +117,20 @@ export async function askExpressPay(references: string[]) {
   return (await post<{ results: ProviderAnswer[] }>("/v1/admin/camp/provider-check", { references })).results;
 }
 
+export type MoolreWalletTx = {
+  externalRef: string;
+  amountPesewas: number;
+  payer: string;
+  transactionId: string;
+  at: string;
+  rawStatus: number;
+};
+
+/** Recent successful credits on the Moolre wallet. Empty when statements aren't set up. */
+export function listMoolreTransactions(limit = 20) {
+  return worker<{ ready: boolean; transactions: MoolreWalletTx[] }>("/v1/admin/camp/moolre-transactions", { limit });
+}
+
 /**
  * Gives up on a payment nobody finished, after asking expressPay (see the
  * Worker's payCancel). "pending" means mobile money is still waiting for

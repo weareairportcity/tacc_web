@@ -627,13 +627,16 @@ export async function payForPeopleAction(campId: string, registrationIds: string
             }),
         )
       : undefined;
+    const pastor = staff.role === "pastor";
+    const from = pastor ? "pay" : "people";
+    const paidBack = `${await campOrigin()}${leader ? "/leaders" : "/admin/camp"}/${camp.id}/money/paid?from=${from}`;
     const checkout = await startBulkPayment({
       campId: camp.id,
       amounts: part,
       registrationIds: ids,
       paidBy: staff.email,
       note: String(note ?? ""),
-      callbackUrl: `${await campOrigin()}${leader ? "/leaders" : "/admin/camp"}/${camp.id}/money/paid`,
+      callbackUrl: paidBack,
       payer,
     });
     await batch("app", [
@@ -651,7 +654,8 @@ export async function payForPeopleOtpAction(campId: string, reference: string, o
     const camp = await getCamp(String(campId));
     if (!camp) throw new CampError("Unknown camp.");
     const leader = staff.role === "leader";
-    const back = `${await campOrigin()}${leader ? "/leaders" : "/admin/camp"}/${camp.id}/money/paid`;
+    const from = staff.role === "pastor" ? "pay" : "people";
+    const back = `${await campOrigin()}${leader ? "/leaders" : "/admin/camp"}/${camp.id}/money/paid?from=${from}`;
     return (await sendPaymentCode({ reference: String(reference), otp: String(otp), payer, callbackUrl: back, campId: camp.id })).authorization_url;
   });
 }

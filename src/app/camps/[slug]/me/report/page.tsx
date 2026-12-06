@@ -1,10 +1,14 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Check, ChevronDown, Clock, Lock } from "lucide-react";
 import { listMyComplaints } from "@/lib/camp/complaints";
 import { campAndAttendee } from "@/lib/camp/session";
 import { todayInGhana } from "@/lib/camp/registrations";
 import { Intro } from "@/components/camp/subpage";
+import { PayBalance } from "@/components/camp/PayBalance";
 import { ReportForm } from "./ReportForm";
+
+export const metadata: Metadata = { title: "Report" };
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
@@ -17,8 +21,10 @@ export default async function ReportPage({ params }: { params: Promise<{ slug: s
   if (!me) redirect(`/camps/${camp.slug}`);
   const mine = await listMyComplaints(me.id);
   const started = todayInGhana() >= camp.starts_on;
+  const balance = me.price_pesewas - me.paid_pesewas;
   return (
     <div className="flex flex-col gap-6">
+      <PayBalance slug={camp.slug} balance={balance} cancelled={me.status === "cancelled"} />
       <Intro
         slug={camp.slug}
         title={

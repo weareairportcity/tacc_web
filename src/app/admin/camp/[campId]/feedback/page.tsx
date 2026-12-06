@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Star } from "lucide-react";
 import { getCamp, ID } from "@/lib/camp/camps";
@@ -6,6 +7,8 @@ import { listPayExperience, payExperienceSummary } from "@/lib/camp/pay-experien
 import { formatDate, headlineClass } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../../access";
 import { SendThanks } from "./SendThanks";
+
+export const metadata: Metadata = { title: "Feedback" };
 
 // Each thank-you is its own text, so a full press can take a while.
 export const maxDuration = 300;

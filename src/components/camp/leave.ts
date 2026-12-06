@@ -7,5 +7,8 @@
 export function leaveTo(url: string): Promise<never> {
   window.addEventListener("pageshow", (e) => e.persisted && window.location.reload(), { once: true });
   window.location.assign(url);
+  window.setTimeout(() => {
+    if (document.visibilityState !== "hidden") window.location.assign(url);
+  }, 8000);
   return new Promise<never>(() => {});
 }

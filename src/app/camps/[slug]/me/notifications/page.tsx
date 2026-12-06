@@ -1,10 +1,14 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { listInbox } from "@/lib/camp/inbox";
 import { campAndAttendee } from "@/lib/camp/session";
 import { Intro } from "@/components/camp/subpage";
 import { InboxList } from "@/components/camp/inbox/InboxList";
 import { MarkRead } from "@/components/camp/inbox/MarkRead";
+import { PayBalance } from "@/components/camp/PayBalance";
 import { markInboxReadAction } from "../../actions";
+
+export const metadata: Metadata = { title: "Inbox" };
 
 /** An attendee's notifications: every app notification sent to them, to open again later. */
 export default async function MyNotificationsPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -14,15 +18,13 @@ export default async function MyNotificationsPage({ params }: { params: Promise<
   if (!me) redirect(`/camps/${camp.slug}`);
   const items = await listInbox(`attendee:${me.id}`);
   const unread = items.filter((i) => !i.read_at).length;
+  const balance = me.price_pesewas - me.paid_pesewas;
   return (
     <div className="flex flex-col gap-6">
+      <PayBalance slug={camp.slug} balance={balance} cancelled={me.status === "cancelled"} />
       <Intro
         slug={camp.slug}
-        title={
-          <>
-            Your <span className="text-cyan-edge">notifications</span>
-          </>
-        }
+        title="Inbox"
       >
         Everything Commune has sent to your phone, newest first. Tap one to open it.
       </Intro>

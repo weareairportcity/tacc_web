@@ -10,7 +10,7 @@ import { PayForSomeone } from "./PayForSomeone";
 import { PaymentsPaused } from "@/components/camp/PaymentsPaused";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
 
-export const metadata: Metadata = { title: "Pay for camp · Commune" };
+export const metadata: Metadata = { title: "Pay for camp" };
 
 /** A pay link a parent or sponsor opens without signing in. It pays this one registration only. */
 export default async function PayLinkPage({ params }: { params: Promise<{ slug: string; token: string }> }) {

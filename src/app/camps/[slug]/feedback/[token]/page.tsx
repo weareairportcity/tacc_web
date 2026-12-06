@@ -6,7 +6,7 @@ import { CampBackLink, CampBanner } from "@/components/camp/photos";
 import { formatDate, headlineClass } from "@/components/camp/ui";
 import { FeedbackForm } from "./FeedbackForm";
 
-export const metadata: Metadata = { title: "How was camp? · Commune" };
+export const metadata: Metadata = { title: "How was camp?" };
 
 /** The link in the thank-you text. No sign-in: the link names who it's for, and the answer is saved without it. */
 export default async function FeedbackPage({ params }: { params: Promise<{ slug: string; token: string }> }) {

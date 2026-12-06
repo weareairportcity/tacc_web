@@ -25,7 +25,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const { camp, me } = await campAndAttendee(slug);
   const pass = camp && me ? await appPass(me.id) : null;
-  return pass && camp ? { manifest: `/camps/${camp.slug}/manifest.webmanifest?t=${encodeURIComponent(pass)}` } : {};
+  const base = pass && camp ? { manifest: `/camps/${camp.slug}/manifest.webmanifest?t=${encodeURIComponent(pass)}` } : {};
+  return { ...base, title: "Your registration" };
 }
 
 export default async function MeLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {

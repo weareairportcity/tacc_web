@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { CommuneLoader } from "@/components/camp/brand";
-import { headlineClass } from "@/components/camp/ui";
+import { headlineClass, primaryButtonClass } from "@/components/camp/ui";
 import { checkLinkPaymentAction } from "../../../actions";
 
 export function LinkPaid({ slug, token, reference, first }: { slug: string; token: string; reference: string; first: string }) {
@@ -34,9 +35,9 @@ export function LinkPaid({ slug, token, reference, first }: { slug: string; toke
       ) : (
         <>
           <h1 className={`${headlineClass} text-[32px]`}>The payment didn&apos;t go through</h1>
-          <a href={`/camps/${slug}/pay/${token}`} className="underline underline-offset-[3px]">
+          <Link href={`/camps/${slug}/pay/${token}`} className={`${primaryButtonClass} h-12 w-full`}>
             Try again
-          </a>
+          </Link>
         </>
       )}
     </div>

@@ -348,7 +348,12 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
           {!cancelled && (
             <Tile href={`/camps/${camp.slug}/me/room`} icon={ArrowLeftRight} label="Your room type" sub={`${me.room_type_name} · ${formatCedis(me.price_pesewas)}`} />
           )}
-          {!cancelled && (todayInGhana() >= camp.starts_on ? <Tile href={`/camps/${camp.slug}/me/report`} icon={Megaphone} label="Report a problem" sub="Tell the coordinators and your leaders" /> : <Tile href={`/camps/${camp.slug}/me/report`} icon={Megaphone} label="Report a problem" sub={`Opens ${formatDay(camp.starts_on)}`} state="locked" />)}
+          {!cancelled &&
+            (todayInGhana() >= camp.starts_on ? (
+              <Tile href={`/camps/${camp.slug}/me/report`} icon={Megaphone} label="Report a problem" sub="Tell the coordinators and your leaders" />
+            ) : (
+              <Tile icon={Megaphone} label="Report a problem" sub={`Opens ${formatDay(camp.starts_on)}`} state="locked" />
+            ))}
           {(!cancelled || me.paid_pesewas > 0) && (
             <Tile href={`/camps/${camp.slug}/me/cancel`} icon={RotateCcw} label={cancelled ? "Ask for a refund" : "Cancel or refund"} sub="Ask for money back" />
           )}

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AlertTriangle, BedDouble, CalendarDays, ChevronRight, Inbox } from "lucide-react";
@@ -5,6 +6,8 @@ import { query } from "@/lib/cf";
 import { getCamp, ID } from "@/lib/camp/camps";
 import { formatCedis } from "@/lib/camp/money";
 import { daysUntil, registrationPhase, todayInGhana } from "@/lib/camp/registrations";
+import { getPaymentProvider } from "@/lib/camp/payment-switch";
+import { listMoolreTransactions } from "@/lib/camp/payments";
 import { getDashboard, getTodayNumbers } from "@/lib/camp/reports";
 import { Legend, StackedBar, formatDate, headlineClass, statusParts, type BarPart } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
@@ -12,6 +15,8 @@ import { NoAccess, pageStaff } from "../access";
 import { APP_STATE_SQL, type AppState } from "@/lib/camp/app-first";
 import { SummaryButton } from "./SummaryButton";
 import { PersonLink } from "@/components/camp/shell/PersonOnThisPage";
+
+export const metadata: Metadata = { title: "Today" };
 
 /** "ama.mensah@…" → "Ama". */
 const firstName = (email: string) => {
@@ -46,7 +51,7 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
   if (staff.role === "pastor") redirect(`/admin/camp/${campId}/report`);
   if (staff.role === "medical") redirect(`/leaders/${campId}/medical`);
 
-  const [camp, d, t, requests, apps, credits] = await Promise.all([
+  const [camp, d, t, requests, apps, credits, provider] = await Promise.all([
     getCamp(campId),
     getDashboard(campId),
     getTodayNumbers(campId),
@@ -57,8 +62,45 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
     ),
     query<{ app: AppState; n: number }>("app", `SELECT ${APP_STATE_SQL} AS app, COUNT(*) AS n FROM camp_registrations r WHERE r.camp_id = ? AND r.status <> 'cancelled' GROUP BY app`, [campId]),
     query<{ credits: number | null }>("app", "SELECT SUM(credits) AS credits FROM camp_sms_log WHERE camp_id = ?", [campId]),
+    getPaymentProvider(),
   ]);
   if (!camp) notFound();
+
+  type MoolreRow = { externalRef: string; amountPesewas: number; payer: string; at: string; registrationId?: string; fullName?: string };
+  let moolreNote: string | null = null;
+  let moolreRows: MoolreRow[] = [];
+  if (provider === "moolre") {
+    try {
+      const { ready, transactions } = await listMoolreTransactions(20);
+      if (!ready) moolreNote = "Couldn't reach Moolre";
+      else if (transactions.length) {
+        const refs = [...new Set(transactions.map((x) => x.externalRef).filter(Boolean))];
+        const matched = refs.length
+          ? await query<{ reference: string; registration_id: string; full_name: string }>(
+              "app",
+              `SELECT p.reference, p.registration_id, r.full_name
+               FROM camp_payments p JOIN camp_registrations r ON r.id = p.registration_id
+               WHERE r.camp_id = ? AND p.reference IN (${refs.map(() => "?").join(",")})`,
+              [camp.id, ...refs],
+            )
+          : [];
+        const byRef = new Map(matched.map((m) => [m.reference, m]));
+        moolreRows = transactions.map((tx) => {
+          const hit = byRef.get(tx.externalRef);
+          return {
+            externalRef: tx.externalRef,
+            amountPesewas: tx.amountPesewas,
+            payer: tx.payer,
+            at: tx.at,
+            registrationId: hit?.registration_id,
+            fullName: hit?.full_name,
+          };
+        });
+      }
+    } catch {
+      moolreNote = "Couldn't reach Moolre";
+    }
+  }
   const app = (k: AppState) => apps.find((a) => a.app === k)?.n ?? 0;
   const appTotal = apps.reduce((n, a) => n + a.n, 0);
   const appParts: BarPart[] = [
@@ -198,7 +240,7 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
           )}
         </Panel>
 
-        <Panel title="Payments" href={people}>
+        <Panel title="Payments" href={`${base}/money`}>
           <StackedBar parts={statusParts(d.status)} />
           <Legend columns={2} parts={statusParts(d.status)} />
           <dl className="mt-auto grid grid-cols-3 gap-3 border-t border-stone-border pt-3.5 text-[13px] tabular-nums">
@@ -281,8 +323,34 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
           </ul>
         </Panel>
 
-        <Panel title="Latest payments" href={`${base}/history?what=money`}>
-          {t.latestPayments.length ? (
+        <Panel title={provider === "moolre" ? "From Moolre" : "Latest payments"} href={`${base}/money`}>
+          {provider === "moolre" ? (
+            moolreNote ? (
+              <p className="text-sm text-warm-gray">{moolreNote}</p>
+            ) : moolreRows.length ? (
+              <ul className="flex flex-col text-sm">
+                {moolreRows.map((p) => (
+                  <li key={`${p.externalRef}.${p.at}`} className="border-t border-stone-border first:border-t-0">
+                    {p.registrationId ? (
+                      <PersonLink id={p.registrationId} className="cm-row -mx-2 flex min-h-10 items-center gap-3 rounded-[6px] px-2">
+                        <span className="flex-1 truncate">{p.fullName}</span>
+                        <span className="tabular-nums">{cedis(p.amountPesewas)}</span>
+                        <span className="w-12 text-right text-xs text-warm-gray">{since(p.at)}</span>
+                      </PersonLink>
+                    ) : (
+                      <span className="flex min-h-10 items-center gap-3 px-0 py-1">
+                        <span className="flex-1 truncate text-warm-gray">{p.payer.replace(/^233(\d{9})$/, "0$1")}</span>
+                        <span className="tabular-nums">{cedis(p.amountPesewas)}</span>
+                        <span className="w-12 text-right text-xs text-warm-gray">{since(p.at)}</span>
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-warm-gray">No payments on the wallet yet.</p>
+            )
+          ) : t.latestPayments.length ? (
             <ul className="flex flex-col text-sm">
               {t.latestPayments.map((p) => (
                 <li key={`${p.registration_id}.${p.paid_at}`} className="border-t border-stone-border first:border-t-0">

@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { GoBack } from "@/components/camp/GoBack";
 import { headlineClass } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../access";
 import { PrintButton } from "./PrintButton";
@@ -35,9 +34,7 @@ export default async function GuidePage() {
   return (
     <main className="mx-auto flex max-w-2xl flex-col gap-6 px-5 py-8 print:max-w-none print:p-0">
       <div className="flex items-center justify-between gap-3 print:hidden">
-        <Link href={leader ? "/leaders" : "/admin/camp"} className="cm-press -ml-1 inline-flex min-h-11 items-center gap-2 text-[15px]">
-          <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={1.7} aria-hidden="true" /> Back
-        </Link>
+        <GoBack fallback={leader ? "/leaders" : "/admin/camp"} label="Back" />
         <PrintButton />
       </div>
       <header className="flex flex-col gap-2">

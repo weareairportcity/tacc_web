@@ -10,7 +10,10 @@ import { launchImages } from "@/lib/camp/launch-devices";
 import "@/components/camp/commune.css";
 
 export const metadata: Metadata = {
-  title: "Commune · The Airport City Church camps",
+  title: {
+    default: "Commune · The Airport City Church camps",
+    template: "%s · Commune",
+  },
   robots: { index: false, follow: false },
   manifest: "/camps/manifest.webmanifest",
   icons: {

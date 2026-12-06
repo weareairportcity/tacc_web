@@ -21,13 +21,13 @@ Replace a spreadsheet-and-WhatsApp camp process with one place where attendees r
 ## Operating Context
 
 - Ghana: amounts in GHS (cedis), phones in 0XX XXX XXXX format, mobile money is the main way to pay.
-- Attendees sign in with an 8-character code sent by SMS, never a password. Group codes like `7K4-F2Q` are shared between friends.
+- Attendees sign in with the 10 numbers from the text sent by SMS, never a password. Group codes like `7K4-F2Q` are shared between friends.
 - The attendee journey is a sequence of steps: register → pay (one or more instalments) → Fully Paid → roommates (optional, before the deadline) → room assigned by a coordinator.
 - Payers choose Mobile money (1.5% fee) or Card (2.5%) in Commune, then pay on expressPay's own page. The payer covers the fee. Commune sends expressPay no email, because it needs a unique one per customer. Its Direct API needs PCI DSS certification, so Commune doesn't use it. Refunds are sent by hand (MoMo or bank) and recorded with a reference: expressPay has no refund API.
 
 ## Capabilities and Constraints
 
-- Statuses: Registered, Partially paid, Fully paid, Cancelled. Group states: Open, Locked, Final.
+- Statuses: Nothing paid, Part paid, Fully paid, Cancelled. Group states: Open, Locked, Final.
 - Rooms and groups are single-gender and tied to one room type.
 - expressPay's fee is added on top of each payment and shown before paying. The payer always covers it, never the church.
 - Built in Next.js 16 with Tailwind v4 and lucide-react icons, with no component library.

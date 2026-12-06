@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { OfflineHint } from "./OfflineHint";
 
 /**
  * Registers Commune's service worker (src/app/camps/sw.js). Whole-site scope
@@ -12,5 +13,5 @@ export function ServiceWorker() {
     const ownHost = location.hostname.startsWith("commune.");
     navigator.serviceWorker.register("/camps/sw.js", { scope: ownHost ? "/" : "/camps/" }).catch(() => null);
   }, []);
-  return null;
+  return <OfflineHint />;
 }

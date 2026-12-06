@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { NotifySettings, STAFF_KINDS } from "@/components/camp/notifications/NotifySettings";
 import { staffNotifyPrefsAction, staffPushRemoveAction, staffPushSubscribeAction } from "../../actions";
 import { notFound } from "next/navigation";
@@ -13,6 +14,8 @@ import { AppRules } from "./AppRules";
 import { SummaryPhone } from "./SummaryPhone";
 import { PaymentSwitch } from "../../PaymentSwitch";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
+
+export const metadata: Metadata = { title: "Settings" };
 
 function Section({ title, text, children }: { title: string; text: string; children: React.ReactNode }) {
   return (

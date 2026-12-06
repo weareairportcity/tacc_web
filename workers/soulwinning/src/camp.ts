@@ -836,6 +836,15 @@ export async function providerCheck(request: Request, env: AppEnv) {
   return json({ results: found });
 }
 
+/** Live wallet credits from Moolre for the coordinators' Today page. Read-only. */
+export async function moolreTransactions(request: Request, env: AppEnv) {
+  const { limit } = await readJson<{ limit?: unknown }>(request);
+  const n = typeof limit === "number" && limit > 0 ? Math.min(50, Math.floor(limit)) : 20;
+  if (!mo.statementsReady(env)) return json({ ready: false, transactions: [] });
+  const transactions = await mo.listTransactions(env, { limit: n });
+  return json({ ready: true, transactions });
+}
+
 export async function postReconcile(request: Request, env: AppEnv) {
   const { older_than_minutes } = await readJson<{ older_than_minutes?: unknown }>(request);
   const minutes = typeof older_than_minutes === "number" && older_than_minutes >= 0 ? older_than_minutes : 10;

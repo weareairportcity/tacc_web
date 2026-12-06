@@ -4,7 +4,7 @@ import { sendDailySummaries } from "./camp-summary";
 import { payoutCheck, payoutName, payoutReady, payoutRelease, payoutSend } from "./camp-payouts";
 import { leaderCodeCheck, leaderCodeNew, leaderCodeOff } from "./camp-leaders";
 import { arrivalSmsEndpoint } from "./camp-arrival";
-import { bulkCheck, payCancel, bulkInit, payCheck, payInit, payOtp, postReconcile, providerCheck } from "./camp";
+import { bulkCheck, payCancel, bulkInit, moolreTransactions, payCheck, payInit, payOtp, postReconcile, providerCheck } from "./camp";
 import { recount } from "./db";
 import { deletePhotos, signPaths } from "./photos";
 import { runSms, sendSms } from "./sms";
@@ -201,6 +201,8 @@ export async function handleAdmin(request: Request, env: AppEnv, path: string) {
       return arrivalSmsEndpoint(request, env);
     case "/v1/admin/camp/provider-check":
       return providerCheck(request, env);
+    case "/v1/admin/camp/moolre-transactions":
+      return moolreTransactions(request, env);
     case "/v1/admin/camp/notify":
       return notifyEndpoint(request, env);
     case "/v1/admin/camp/notify-many":

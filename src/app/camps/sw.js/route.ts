@@ -1,19 +1,51 @@
 /**
- * Commune's service worker. Network first, always: with signal, every
- * refresh is the latest version; without it, the last copy of a page (your
- * registration and pass, say) opens from the phone. Hashed build files are
- * cached for good since they never change. The check-in page is kept under
- * one address whatever pass it was opened with, so a pass scanned by the
- * camera app with no signal still opens it. Registered at "/" only on
+ * Commune's service worker. With signal, pages refresh in the background while
+ * a saved copy shows instantly; without it, the last visit still opens. Hashed
+ * build files are cached for good since they never change. The check-in page is
+ * kept under one address whatever pass it was opened with, so a pass scanned by
+ * the camera app with no signal still opens it. Registered at "/" only on
  * commune.theairportcitychurch.com, where every path is Commune. Also shows
  * app notifications and opens the right page when one is tapped.
  */
 
 const WORKER = `
-const CACHE = "commune-v3";
-const OFFLINE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Commune</title><body style="margin:0;background:#fafaf9;font:16px/1.6 system-ui,sans-serif;color:#0c0a09;display:grid;place-items:center;min-height:100vh;padding:24px;text-align:center"><div><p style="font-size:22px;margin:0 0 8px">No signal</p><p style="margin:0;color:#78716c">Open this page once while online and it will work offline next time.</p></div>';
+const CACHE = "commune-v4";
+const OFFLINE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · commune</title><body style="margin:0;background:#fafaf9;font:16px/1.6 Inter,ui-sans-serif,sans-serif;color:#0c0a09;display:grid;place-items:center;min-height:100vh;padding:24px;text-align:center"><div><p style="font-size:15px;font-weight:500;margin:0 0 20px;letter-spacing:-.01em">commune</p><p style="font-size:22px;margin:0 0 8px">No signal</p><p style="margin:0;color:#78716c;max-width:18em">Open this page once with signal and it will be here next time.</p></div>';
 
-self.addEventListener("install", () => self.skipWaiting());
+function mustBypass(url, request) {
+  if (request.method !== "GET" || url.origin !== self.location.origin) return true;
+  if (url.pathname.startsWith("/api/")) return true;
+  if (url.pathname.includes("/paid") || url.pathname.includes("/pay/") || url.href.includes("/pay?")) return true;
+  if (url.searchParams.has("reference") || url.searchParams.has("order-id") || url.searchParams.has("trxref")) return true;
+  return false;
+}
+
+function canStore(res) {
+  return res.ok && res.type === "basic" && !res.headers.get("Set-Cookie");
+}
+
+// Saved copy first, then refresh the cache quietly so the next open is current.
+function staleWhileRevalidate(cacheKey, request, event) {
+  return caches.open(CACHE).then(async (cache) => {
+    const cached = await cache.match(cacheKey);
+    const revalidate = fetch(request)
+      .then((res) => {
+        if (canStore(res)) cache.put(cacheKey, res.clone());
+        return res;
+      })
+      .catch(() => null);
+    if (cached) {
+      event.waitUntil(revalidate);
+      return cached;
+    }
+    return revalidate;
+  });
+}
+
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  event.waitUntil(caches.open(CACHE).then((c) => c.add("/commune/icon-192.png").catch(() => {})));
+});
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith("commune-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
@@ -54,38 +86,19 @@ self.addEventListener("notificationclick", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== self.location.origin) return;
-  // Payments, sign-in callbacks and APIs are never served from a cache.
-  if (url.pathname.startsWith("/api/") || url.pathname.includes("/paid") || url.pathname.includes("/pay/")) return;
+  if (mustBypass(url, request)) return;
 
-  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/commune/")) {
-    event.respondWith(
-      caches.match(request).then((hit) => hit || fetch(request).then((res) => {
-        // Copy before handing it to the page: once the page reads it, it can't be copied.
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(request, copy));
-        }
-        return res;
-      })),
-    );
-    return;
-  }
+  const isStatic = url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/commune/");
+  const isNavigate = request.mode === "navigate";
+  if (!isStatic && !isNavigate) return;
 
   // Check-in (…/check-in?t=PASS): one copy, whichever pass opened it. The page reads the pass from the address.
-  const key = request.mode === "navigate" && url.pathname.endsWith("/check-in") ? url.origin + url.pathname : request;
+  const key = isNavigate && url.pathname.endsWith("/check-in") ? url.origin + url.pathname : request;
+
   event.respondWith(
-    fetch(request)
-      .then((res) => {
-        if (res.ok && res.type === "basic") {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(key, copy));
-        }
-        return res;
-      })
-      .catch(() =>
-        caches.match(key).then((hit) => hit || (request.mode === "navigate" ? new Response(OFFLINE, { headers: { "Content-Type": "text/html; charset=utf-8" } }) : Response.error())),
-      ),
+    staleWhileRevalidate(key, request, event).then(
+      (res) => res || (isNavigate ? new Response(OFFLINE, { headers: { "Content-Type": "text/html; charset=utf-8" } }) : Response.error()),
+    ),
   );
 });
 `;

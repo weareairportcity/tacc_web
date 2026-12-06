@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/camp/LegalPage";
 
-export const metadata: Metadata = { title: "Cookies · Commune" };
+export const metadata: Metadata = { title: "Cookies" };
 
 const COOKIES: [string, string, string][] = [
   ["commune_attendee", "Keeps you signed in to your camp.", "Until 3 days after camp ends (at least 30 days)"],

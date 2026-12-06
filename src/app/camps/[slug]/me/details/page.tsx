@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ATTENDEE_KINDS, NotifySettings } from "@/components/camp/notifications/NotifySettings";
 import { notifyPrefsAction, pushRemoveAction, pushSubscribeAction } from "../../actions";
 import { notFound, redirect } from "next/navigation";
@@ -9,7 +10,10 @@ import { campAndAttendee } from "@/lib/camp/session";
 import { Intro } from "@/components/camp/subpage";
 import { campDays } from "@/lib/camp/arrival";
 import { PFCC_GROUPS } from "@/lib/fellowships";
+import { PayBalance } from "@/components/camp/PayBalance";
 import { DetailsForm } from "./DetailsForm";
+
+export const metadata: Metadata = { title: "Details" };
 
 export default async function DetailsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -17,8 +21,10 @@ export default async function DetailsPage({ params }: { params: Promise<{ slug: 
   if (!camp) notFound();
   if (!me) redirect(`/camps/${camp.slug}`);
   const [details, group, room] = await Promise.all([getPrivateDetails(me.id), getGroupFor(me.id), getMyRoom(me.id)]);
+  const balance = me.price_pesewas - me.paid_pesewas;
   return (
     <div className="flex flex-col gap-6">
+      <PayBalance slug={camp.slug} balance={balance} cancelled={me.status === "cancelled"} />
       <Intro
         slug={camp.slug}
         title={

@@ -6,7 +6,7 @@ import { CommuneLogo } from "@/components/camp/brand";
 import { formatDate } from "@/components/camp/ui";
 import { SignInForm } from "./SignInForm";
 
-export const metadata: Metadata = { title: "Sign in · Commune" };
+export const metadata: Metadata = { title: "Sign in" };
 
 /** The camp photo (people at camp, golden hour). Cropped to keep the faces. */
 const PHOTO = "/commune/sign-in-camp.webp";

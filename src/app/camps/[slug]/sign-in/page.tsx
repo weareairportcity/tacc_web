@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Save } from "lucide-react";
@@ -6,6 +7,8 @@ import { campAndAttendee } from "@/lib/camp/session";
 import { CampBackLink } from "@/components/camp/photos";
 import { SignIn } from "../SignIn";
 import { AppSignInHint } from "@/components/camp/notifications/AppSignInHint";
+
+export const metadata: Metadata = { title: "Sign in" };
 
 /** Signing in, on its own screen: the code, a reminder to keep it, and a new code by text. */
 export default async function SignInPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ next?: string; registered?: string }> }) {

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { LegalPage } from "@/components/camp/LegalPage";
 import { LEGAL, legalContact } from "@/lib/camp/legal";
 
-export const metadata: Metadata = { title: "Terms · Commune" };
+export const metadata: Metadata = { title: "Terms" };
 
 /** The terms of registering for a camp through Commune. A draft for the church to have checked. */
 export default function TermsPage() {

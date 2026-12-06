@@ -105,9 +105,8 @@ export function AppGate({
   /** Attendees only: "My phone can't do this". */
   textsOnly?: () => Promise<Result>;
   /**
-   * The team only: "My device can't do this", which opens the pages on this
-   * device without the app. Offered on a device too old for app notifications
-   * (`tooOld`), or once added if the device turns out not to support them.
+   * The team only: skip set-up and open pages here without app notifications.
+   * `tooOld` picks "My device can't do this"; otherwise "Continue without notifications".
    */
   noApp?: { run: () => Promise<Result>; tooOld: boolean };
 }) {
@@ -169,8 +168,8 @@ export function AppGate({
     );
   }
 
-  const skip = noApp ? <WithoutApp run={noApp.run} /> : null;
-  const escape = textsOnly ? <TextsInstead textsOnly={textsOnly} /> : noApp?.tooOld ? skip : null;
+  const skip = noApp ? <WithoutApp run={noApp.run} tooOld={noApp.tooOld} /> : null;
+  const escape = textsOnly ? <TextsInstead textsOnly={textsOnly} /> : noApp ? skip : null;
 
   // In the other Commune app (attendees' or the team's): this one is added separately, from the browser.
   if (push.installed && where.kind && where.kind !== app.kind) {
@@ -461,7 +460,7 @@ function TextsInstead({ textsOnly }: { textsOnly: () => Promise<Result> }) {
   );
 }
 
-function WithoutApp({ run }: { run: () => Promise<Result> }) {
+function WithoutApp({ run, tooOld }: { run: () => Promise<Result>; tooOld: boolean }) {
   const router = useRouter();
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
@@ -469,15 +468,16 @@ function WithoutApp({ run }: { run: () => Promise<Result> }) {
   if (!asking)
     return (
       <button type="button" onClick={() => setAsking(true)} className="cm-press mx-auto h-11 px-3 text-[15px] text-warm-gray underline decoration-stone-muted underline-offset-[3px]">
-        My device can&apos;t do this
+        {tooOld ? "My device can't do this" : "Continue without notifications"}
       </button>
     );
   return (
     <div className="cm-pop flex flex-col gap-3 rounded-2xl border border-stone-border bg-white p-5">
-      <p className="text-[17px] font-medium">Use Commune here instead?</p>
+      <p className="text-[17px] font-medium">{tooOld ? "Use Commune here instead?" : "Continue without notifications?"}</p>
       <p className="text-[15px] leading-relaxed text-warm-gray">
-        This device is too old for app notifications, so you won&apos;t get them here. Everything else works. To get notifications, update the device or use another
-        phone.
+        {tooOld
+          ? "This device is too old for app notifications, so you won't get them here. Everything else works. To get notifications, update the device or use another phone."
+          : "You can use the camp pages here without installing Commune Team or turning notifications on. You can set them up later if you change your mind."}
       </p>
       <ErrorText>{error}</ErrorText>
       <div className="flex gap-2">

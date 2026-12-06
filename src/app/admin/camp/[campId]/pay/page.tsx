@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { query } from "@/lib/cf";
 import { getCamp, ID } from "@/lib/camp/camps";
@@ -6,6 +7,8 @@ import { NoAccess, pageStaff } from "../../access";
 import { PastorPay, type PayRow } from "./PastorPay";
 import { PaymentsPaused } from "@/components/camp/PaymentsPaused";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
+
+export const metadata: Metadata = { title: "Pay" };
 
 /** Pay: the Pastor finds people, ticks them and pays their balance in one go. Each one is told "Pastor has paid for you". */
 export default async function PayPage({ params }: { params: Promise<{ campId: string }> }) {

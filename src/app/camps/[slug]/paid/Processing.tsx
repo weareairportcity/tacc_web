@@ -132,9 +132,14 @@ function Success({ slug, reference, check, camp, daysToCamp }: { slug: string; r
             </Link>
           </>
         ) : (
-          <Link href={`/camps/${slug}/me`} className={`${primaryButtonClass} h-[52px] w-full`}>
-            Back to your registration
-          </Link>
+          <>
+            <Link href={`/camps/${slug}/me#pay`} className={`${primaryButtonClass} h-[52px] w-full`}>
+              Pay the rest
+            </Link>
+            <Link href={`/camps/${slug}/me`} className={`${secondaryButtonClass} h-12 w-full`}>
+              Back to home
+            </Link>
+          </>
         )}
       </div>
 
@@ -186,7 +191,7 @@ function Failed({ slug, reference, check }: { slug: string; reference: string; c
             <dd className="font-medium">{formatCedis(check.price - check.paid)}</dd>
           </div>
         </dl>
-        <Link href={`/camps/${slug}/me`} className={`${primaryButtonClass} h-[52px] w-full`}>
+        <Link href={`/camps/${slug}/me#pay`} className={`${primaryButtonClass} h-[52px] w-full`}>
           Try again
         </Link>
       </section>

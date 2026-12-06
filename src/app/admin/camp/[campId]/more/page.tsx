@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BookOpen, Bus, ChevronRight, Megaphone, Clock, CreditCard, HeartPulse, Inbox, MessageSquare, MessageSquareHeart, Settings, Smartphone } from "lucide-react";
@@ -8,6 +9,8 @@ import { SignOutButton } from "@/components/camp/SignOutButton";
 import { headlineClass } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../../access";
 
+export const metadata: Metadata = { title: "More" };
+
 /** Phones: the pages that don't fit in the bottom bar. */
 export default async function MorePage({ params }: { params: Promise<{ campId: string }> }) {
   const staff = await pageStaff("coordinator");
@@ -17,10 +20,10 @@ export default async function MorePage({ params }: { params: Promise<{ campId: s
   const [{ requests }, complaints] = await Promise.all([navCounts(campId), unreadComplaints(campId, staff.email)]);
   const base = `/admin/camp/${campId}`;
   const items = [
+    { href: `${base}/money`, icon: CreditCard, label: "Money", count: 0 },
     { href: `${base}/requests`, icon: Inbox, label: "Requests", count: requests },
     { href: `${base}/arrivals`, icon: Bus, label: "Arrivals", count: 0 },
     { href: `${base}/complaints`, icon: Megaphone, label: "Complaints", count: complaints },
-    { href: `${base}/money`, icon: CreditCard, label: "Money", count: 0 },
     { href: `${base}/app`, icon: Smartphone, label: "The app", count: 0 },
     { href: `${base}/health`, icon: HeartPulse, label: "Health", count: 0 },
     { href: `${base}/texts`, icon: MessageSquare, label: "Texts", count: 0 },

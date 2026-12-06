@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCamp, ID } from "@/lib/camp/camps";
 import { listRecipients } from "@/lib/camp/broadcast";
@@ -9,6 +10,8 @@ import { TextsView } from "./TextsView";
 import { LeadersMessage } from "./LeadersMessage";
 import { ScheduledList } from "./ScheduledList";
 import { query } from "@/lib/cf";
+
+export const metadata: Metadata = { title: "Texts" };
 
 // Sending to a few hundred people takes a while.
 export const maxDuration = 300;

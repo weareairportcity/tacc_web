@@ -133,6 +133,7 @@ export function CheckIn({
   const video = useRef<HTMLVideoElement>(null);
   const busy = useRef(false);
   const w = WORDS[mode];
+  const pageTitle = leader && mode === "checkin" ? "Scan" : w.title;
   const bump = (m: ScanMode, by: number) => setCounts((c) => (m === "checkin" ? { ...c, here: Math.max(0, c.here + by) } : { ...c, shirts: Math.max(0, c.shirts + by) }));
   const atOf = (p: Arrival, m: ScanMode) => (m === "checkin" ? p.checked_in_at : p.shirt_given_at);
   // Someone was just scanned (or un-scanned) on this phone: move them in the lists.
@@ -363,7 +364,7 @@ export function CheckIn({
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className={`${headlineClass} text-[34px]`}>{w.title}</h1>
+        <h1 className={`${headlineClass} text-[34px]`}>{pageTitle}</h1>
         <div role="tablist" aria-label="What you're doing" className="flex gap-1 rounded-full border border-stone-border bg-white p-[3px]">
           {(["checkin", "shirt"] as const).map((m) => (
             <button
@@ -375,7 +376,7 @@ export function CheckIn({
               className={cn("cm-press flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium", mode === m ? "bg-soot text-white" : "")}
             >
               {m === "checkin" ? <ScanLine className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> : <Shirt className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" />}
-              {m === "checkin" ? "Check-in" : "T-shirts"}
+              {m === "checkin" ? (leader ? "Scan" : "Check-in") : "T-shirts"}
             </button>
           ))}
         </div>
@@ -389,7 +390,7 @@ export function CheckIn({
           <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent px-5 pt-4 pb-8">
             <div className="flex items-center justify-between gap-3">
               <span className="flex flex-col gap-0.5" aria-live="polite">
-                <span className="text-[13px] text-stone-muted">{w.title}</span>
+                <span className="text-[13px] text-stone-muted">{pageTitle}</span>
                 <span className="font-display text-[26px] leading-tight tracking-[-0.02em]">
                   <span className="tabular-nums">{done}</span> of {counts.expected} {mode === "checkin" ? "here" : "given"}
                 </span>
@@ -472,7 +473,7 @@ export function CheckIn({
                 className={`${primaryButtonClass} h-14 w-full text-base`}
               >
                 <Camera className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
-                {cameraError ? "Try the camera again" : "Scan with this device"}
+                {cameraError ? "Try the camera again" : leader && mode === "checkin" ? w.scan : "Scan with this device"}
               </button>
             )
           ) : (

@@ -239,14 +239,14 @@ export async function paymentMoved(env: AppEnv, o: { from_id: string; to_id: str
       ? {
           title: "Money was moved off your page",
           body: `We moved ${amount} from your page to ${to.full_name}'s. ${owing ? `You have ${cedis(outstanding(from))} outstanding.` : "You're still paid in full."}`,
-          text: `Hi ${firstName(from.full_name)}, we've moved ${amount} from your page to ${to.full_name}'s for ${from.camp_name}. ${owing ? `You have ${cedis(outstanding(from))} outstanding. Pay here: ${communeOrigin(env)}/camps/${from.slug}/pay` : "You're still paid in full."} - The Airport City Church`,
-          url: owing ? `/camps/${from.slug}/pay` : `/camps/${from.slug}/me`,
+          text: `Hi ${firstName(from.full_name)}, we've moved ${amount} from your page to ${to.full_name}'s for ${from.camp_name}. ${owing ? `You have ${cedis(outstanding(from))} outstanding. Pay here: ${communeOrigin(env)}/camps/${from.slug}/me#pay` : "You're still paid in full."} - The Airport City Church`,
+          url: owing ? `/camps/${from.slug}/me#pay` : `/camps/${from.slug}/me`,
         }
       : {
           title: "A payment was moved off your page",
           body: `The ${amount} on your page was ${to.full_name}'s payment, so we moved it to them. You have ${cedis(outstanding(from))} outstanding.`,
-          text: `Hi ${firstName(from.full_name)}, the ${amount} on your page was ${to.full_name}'s payment, so we moved it to them. You still have ${cedis(outstanding(from))} outstanding for ${from.camp_name}. Pay here: ${communeOrigin(env)}/camps/${from.slug}/pay - The Airport City Church`,
-          url: `/camps/${from.slug}/pay`,
+          text: `Hi ${firstName(from.full_name)}, the ${amount} on your page was ${to.full_name}'s payment, so we moved it to them. You still have ${cedis(outstanding(from))} outstanding for ${from.camp_name}. Pay here: ${communeOrigin(env)}/camps/${from.slug}/me#pay - The Airport City Church`,
+          url: `/camps/${from.slug}/me#pay`,
         };
     await Promise.all([
       gets(o.to_id, to, toWords.title, toWords.body, toWords.text, toWords.url),
@@ -479,7 +479,7 @@ export async function bulkPaymentReceived(env: AppEnv, b: { id: string; referenc
   await toStaff(env, "payment", {
     title: "Payment received",
     body: `${who} paid ${cedis(b.amount_pesewas)} for ${people} ${people === 1 ? "person" : "people"}${b.note ? ` (${b.note})` : ""}.`,
-    url: `/admin/camp/${b.camp_id}/money/paid?reference=${encodeURIComponent(b.reference)}`,
+    url: `/admin/camp/${b.camp_id}/money/paid?reference=${encodeURIComponent(b.reference)}&from=money`,
     lines: [
       ["Paid by", who],
       ["For", `${people} ${people === 1 ? "person" : "people"}`],

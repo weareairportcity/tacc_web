@@ -123,6 +123,6 @@ export function historyReceiptHref(action: string, reference: string | null | un
   const ref = String(reference ?? "").trim();
   if (!ref) return null;
   if (action === "payment.success") return `/camps/r/${encodeURIComponent(ref)}`;
-  if (action === "payment.bulk_success") return `/admin/camp/${campId}/money/paid?reference=${encodeURIComponent(ref)}`;
+  if (action === "payment.bulk_success") return `/admin/camp/${campId}/money/paid?reference=${encodeURIComponent(ref)}&from=history`;
   return null;
 }

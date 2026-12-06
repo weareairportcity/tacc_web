@@ -127,7 +127,72 @@ export async function status(env: AppEnv, externalRef: string): Promise<Answer |
 /** Switched on by hand: Moolre must first enable transfers and whitelist our IP. */
 export const payoutsReady = (env: AppEnv) => Boolean(env.MOOLRE_PAYOUTS === "on" && env.MOOLRE_USER && env.MOOLRE_KEY && env.MOOLRE_ACCOUNT);
 
+/** Wallet statements (type 2 on /open/account/status): user, private key, account — no payout switch. */
+export const statementsReady = (env: AppEnv) => Boolean(env.MOOLRE_USER && env.MOOLRE_KEY && env.MOOLRE_ACCOUNT);
+
 const money = (pesewas: number) => `${Math.floor(pesewas / 100)}.${String(pesewas % 100).padStart(2, "0")}`;
+
+export type StatementTx = {
+  externalRef: string;
+  amountPesewas: number;
+  payer: string;
+  transactionId: string;
+  at: string;
+  rawStatus: number;
+};
+
+/** Null when no readable answer came back, which never means the request failed. */
+async function statementCall(env: AppEnv, path: string, body: Record<string, unknown>) {
+  if (!statementsReady(env)) throw new HttpError(503, "Moolre statements aren't set up.");
+  const base = apiBase(env).replace(/\/+$/, "");
+  try {
+    const res = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-API-USER": env.MOOLRE_USER!,
+        "X-API-KEY": env.MOOLRE_KEY!,
+      },
+      body: JSON.stringify({ ...body, accountnumber: env.MOOLRE_ACCOUNT }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const raw = (await res.text()).slice(0, 20_000);
+    const data = JSON.parse(raw) as Record<string, unknown>;
+    const d = (data.data && typeof data.data === "object" ? data.data : {}) as Record<string, unknown>;
+    return { data, d, raw, status: Number(data.status), code: String(data.code ?? ""), message: typeof data.message === "string" ? data.message : "" };
+  } catch (err) {
+    console.error("Moolre", path, err);
+    return null;
+  }
+}
+
+const statementWhen = (t: Record<string, unknown>) => {
+  const raw = typeof t.ts === "string" ? t.ts : typeof t.created_at === "string" ? t.created_at : "";
+  if (!raw) return new Date().toISOString();
+  const iso = raw.includes("T") ? raw : raw.replace(" ", "T") + (raw.includes("+") ? "" : "Z");
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? new Date().toISOString() : new Date(ms).toISOString();
+};
+
+/** Recent successful wallet credits, newest first. Empty when Moolre couldn't be asked. */
+export async function listTransactions(env: AppEnv, input?: { limit?: number }): Promise<StatementTx[]> {
+  const limit = Math.min(50, Math.max(1, input?.limit ?? 20));
+  const a = await statementCall(env, "/open/account/status", { type: 2, limit, status: 1 });
+  if (!a || a.status !== 1) return [];
+  const list = Array.isArray(a.d.transactions) ? a.d.transactions : [];
+  return list
+    .filter((row): row is Record<string, unknown> => row && typeof row === "object")
+    .map((t) => ({
+      externalRef: String(t.externalref ?? ""),
+      amountPesewas: toPesewas(t.amount),
+      payer: String(t.payer ?? ""),
+      transactionId: String(t.transactionid ?? ""),
+      at: statementWhen(t),
+      rawStatus: Number(t.txstatus),
+    }))
+    .filter((t) => t.externalRef || t.transactionId);
+}
 
 /** Null when no readable answer came back, which never means the request failed. */
 async function privateCall(env: AppEnv, path: string, body: Record<string, unknown>, idempotencyKey?: string) {

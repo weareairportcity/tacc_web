@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Bus, Check, Footprints } from "lucide-react";
@@ -8,6 +9,8 @@ import { headlineClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 import { NoAccess, pageStaff } from "../../access";
 import { PersonLink } from "@/components/camp/shell/PersonOnThisPage";
+
+export const metadata: Metadata = { title: "Arrivals" };
 
 /**
  * Coordinators: who is arriving on which day (a tab per camp day, checked-in
@@ -94,7 +97,7 @@ function Transport({ campId, people, days }: { campId: string; people: ArrivalPe
     <div className="flex flex-col gap-6">
       {[
         { title: "By bus", icon: Bus, rows: bus },
-        { title: "By themselves", icon: Footprints, rows: self },
+        { title: "Own way", icon: Footprints, rows: self },
       ].map(({ title, icon: Icon, rows }) => (
         <section key={title} className="flex flex-col gap-3">
           <h2 className="flex items-center gap-2 text-[17px] font-medium">

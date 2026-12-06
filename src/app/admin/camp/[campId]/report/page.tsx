@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronRight } from "lucide-react";
@@ -10,6 +11,8 @@ import { Legend, RegistrationStatus, StackedBar, formatDate, headlineClass, stat
 import { cn } from "@/lib/utils";
 import { NoAccess, pageStaff } from "../../access";
 import { SummaryButton } from "../SummaryButton";
+
+export const metadata: Metadata = { title: "Report" };
 
 const who = (g: string) => (g === "male" ? "Men" : "Women");
 

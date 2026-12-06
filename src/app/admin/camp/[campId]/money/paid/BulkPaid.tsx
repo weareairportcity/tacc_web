@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Clock } from "lucide-react";
+import { ArrowLeft, Check, Clock } from "lucide-react";
 import type { BulkReceipt } from "@/lib/camp/reports";
 import { actorName } from "@/lib/camp/history-words";
 import { formatCedis } from "@/lib/camp/money";
@@ -12,18 +12,77 @@ import { formatAccraWhen, headlineClass, primaryButtonClass } from "@/components
 import { cn } from "@/lib/utils";
 import { checkBulkAction } from "../../../actions";
 
+export type BulkPaidFrom = "people" | "money" | "history" | "pay" | "report";
+
 type State = { status: "pending" | "success" | "failed"; people: number; credited: number; receipt: BulkReceipt | null } | { error: string } | null;
 
 const when = (iso: string) => formatAccraWhen(iso);
+
+const outlineClass = "cm-press inline-flex h-12 items-center rounded-full border border-stone-border bg-white px-5 text-sm font-medium";
+
+function wayfinding(from: BulkPaidFrom, campId: string, leader: boolean, pastor: boolean) {
+  const peopleHref = `${leader ? "/leaders" : "/admin/camp"}/${campId}/people`;
+  const base = `/admin/camp/${campId}`;
+  switch (from) {
+    case "people":
+      return {
+        parentHref: peopleHref,
+        parentLabel: "People",
+        primary: "Back to People",
+        secondaries: !leader && !pastor ? [{ href: `${base}/money`, label: "Money" }] : [],
+      };
+    case "money":
+      return {
+        parentHref: `${base}/money`,
+        parentLabel: "Money",
+        primary: "Back to Money",
+        secondaries: [{ href: peopleHref, label: "People" }],
+      };
+    case "history":
+      return {
+        parentHref: `${base}/history?what=money`,
+        parentLabel: "History",
+        primary: "Back to History",
+        secondaries: [{ href: `${base}/money`, label: "Money" }],
+      };
+    case "pay":
+      return {
+        parentHref: `${base}/pay`,
+        parentLabel: "Pay",
+        primary: "Back to Pay",
+        secondaries: [{ href: `${base}/report`, label: "Back to the report" }],
+      };
+    case "report":
+      return {
+        parentHref: `${base}/report`,
+        parentLabel: "Report",
+        primary: "Back to the report",
+        secondaries: [{ href: `${base}/pay`, label: "Pay" }],
+      };
+  }
+}
 
 /**
  * Where expressPay sends a coordinator back after paying for several people,
  * and the receipt for one of those payments (from Money). Waits for expressPay
  * to confirm; the webhook is what really credits it.
  */
-export function BulkPaid({ campId, reference, leader, pastor = false }: { campId: string; reference: string; leader: boolean; pastor?: boolean }) {
+export function BulkPaid({
+  campId,
+  reference,
+  leader,
+  pastor = false,
+  from,
+}: {
+  campId: string;
+  reference: string;
+  leader: boolean;
+  pastor?: boolean;
+  from: BulkPaidFrom;
+}) {
   const router = useRouter();
   const [state, setState] = useState<State>(null);
+  const nav = wayfinding(from, campId, leader, pastor);
   useEffect(() => {
     let tries = 0;
     let timer: ReturnType<typeof setTimeout>;
@@ -43,6 +102,10 @@ export function BulkPaid({ campId, reference, leader, pastor = false }: { campId
   const done = state && "status" in state && state.status === "success";
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-6 pt-6">
+      <Link href={nav.parentHref} className="cm-press -ml-1 inline-flex min-h-11 items-center gap-2 self-start text-[15px]">
+        <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={1.7} aria-hidden="true" /> {nav.parentLabel}
+      </Link>
+
       <div className="flex flex-col items-start gap-3">
         {!state || ("status" in state && state.status === "pending") ? (
           <>
@@ -115,17 +178,14 @@ export function BulkPaid({ campId, reference, leader, pastor = false }: { campId
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Link
-          href={pastor ? `/admin/camp/${campId}/report` : `${leader ? "/leaders" : "/admin/camp"}/${campId}/people`}
-          className={`${primaryButtonClass} h-12`}
-        >
-          {pastor ? "Back to the report" : "Back to People"}
+        <Link href={nav.parentHref} className={`${primaryButtonClass} h-12`}>
+          {nav.primary}
         </Link>
-        {!leader && !pastor && (
-          <Link href={`/admin/camp/${campId}/money`} className="cm-press inline-flex h-12 items-center rounded-full border border-stone-border bg-white px-5 text-sm font-medium">
-            Money
+        {nav.secondaries.map((s) => (
+          <Link key={s.href} href={s.href} className={outlineClass}>
+            {s.label}
           </Link>
-        )}
+        ))}
       </div>
     </div>
   );

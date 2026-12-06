@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Check, Link2, Lock, Plus } from "lucide-react";
 import { getGroupFor } from "@/lib/camp/groups";
@@ -12,6 +13,8 @@ import { unreadCount } from "@/lib/camp/inbox";
 import { formatDay } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 import { AnyRoom, CreateGroup, LeaveGroup, RemoveMember, ShareLink } from "./RoommateControls";
+
+export const metadata: Metadata = { title: "Roommates" };
 
 const initials = (name: string) =>
   name

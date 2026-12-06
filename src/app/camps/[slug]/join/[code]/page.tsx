@@ -120,7 +120,7 @@ export default async function JoinPage({ params }: { params: Promise<{ slug: str
     return (
       <>
         <RememberJoin slug={camp.slug} code={code} />
-        <Problem camp={camp} back={home} icon={Lock} title="You can join once you've paid in full" primary={{ href: home, label: `Pay ${formatCedis(me.price_pesewas - me.paid_pesewas)}` }}>
+        <Problem camp={camp} back={home} icon={Lock} title="You can join once you've paid in full" primary={{ href: `${home}#pay`, label: `Pay ${formatCedis(me.price_pesewas - me.paid_pesewas)}` }}>
           {formatCedis(me.price_pesewas - me.paid_pesewas)} left to pay. We&apos;ll remember {ownerName}&apos;s link: once you&apos;ve paid, your home page asks if you
           want to join.
         </Problem>

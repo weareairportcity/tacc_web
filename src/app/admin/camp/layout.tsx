@@ -11,7 +11,10 @@ import "@/components/camp/commune.css";
 export async function generateMetadata(): Promise<Metadata> {
   const leader = await onLeadersSide();
   return {
-    title: leader ? "Commune Team · Leaders" : "Commune Team · Coordinators",
+    title: {
+      default: leader ? "Commune Team · Leaders" : "Commune Team · Coordinators",
+      template: "%s · Commune Team",
+    },
     robots: { index: false, follow: false },
     manifest: `/admin/camp/manifest.webmanifest${leader ? "?side=leader" : ""}`,
     icons: {

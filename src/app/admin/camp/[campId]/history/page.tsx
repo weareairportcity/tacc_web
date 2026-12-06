@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeftRight, BedDouble, Clock, CreditCard, RotateCcw, Settings, UserRound, Users, HeartPulse } from "lucide-react";
@@ -8,6 +9,8 @@ import { HISTORY_KINDS, historyActors, listHistory, type HistoryKind } from "@/l
 import { headlineClass } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../../access";
 import { HistoryFilters } from "./HistoryFilters";
+
+export const metadata: Metadata = { title: "History" };
 
 const KIND_WORDS: Record<HistoryKind, string> = { money: "Money", people: "People", rooms: "Rooms", groups: "Roommate groups", settings: "Settings", medical: "Medical team" };
 

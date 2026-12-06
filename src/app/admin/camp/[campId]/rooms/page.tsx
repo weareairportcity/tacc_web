@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getCampBoard, listRoomsWithOccupants } from "@/lib/camp/assignments";
@@ -12,6 +13,8 @@ import { AllRooms } from "./AllRooms";
 import { AssignBoard } from "./AssignBoard";
 import { KeyBearers } from "./KeyBearers";
 import { RoomTypesTab } from "./RoomTypesTab";
+
+export const metadata: Metadata = { title: "Rooms" };
 
 // Texting rooms sends one mNotify request per room, a few at a time.
 export const maxDuration = 60;

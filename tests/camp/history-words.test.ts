@@ -29,7 +29,7 @@ describe("history copy", () => {
   it("opens the receipt for a confirmed payment", () => {
     expect(historyReceiptHref("payment.success", "CAMP-250E6E0A7DBBB54A", "camp")).toBe("/camps/r/CAMP-250E6E0A7DBBB54A");
     expect(historyReceiptHref("payment.bulk_success", "CAMP-B0123456789ABCDEF", "camp-id")).toBe(
-      "/admin/camp/camp-id/money/paid?reference=CAMP-B0123456789ABCDEF",
+      "/admin/camp/camp-id/money/paid?reference=CAMP-B0123456789ABCDEF&from=history",
     );
     expect(historyReceiptHref("registration.create", "CAMP-250E6E0A7DBBB54A", "camp")).toBeNull();
   });

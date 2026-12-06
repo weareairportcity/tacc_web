@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCamp, ID } from "@/lib/camp/camps";
 import { headlineClass } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../../access";
 import { MedicalSearch } from "./MedicalSearch";
+
+export const metadata: Metadata = { title: "Medical" };
 
 /** Find: the medical team looks anyone up for their health notes, emergency contact and room. */
 export default async function MedicalPage({ params }: { params: Promise<{ campId: string }> }) {

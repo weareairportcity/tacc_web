@@ -112,8 +112,8 @@ export default async function CampLanding({ params, searchParams }: { params: Pr
           <h2 className={`${titleClass} text-[22px]`}>How it works</h2>
           <ol className="flex flex-col">
             {[
-              ["Register", "Your name, phone and fellowship. Two minutes."],
-              ["Pay", `MoMo or card. All at once, or bit by bit before ${formatWeekday(camp.payment_due_on)}.`],
+              ["Register", "Your name, phone, fellowship and a few details."],
+              ["Pay", `MoMo or card—you cover a small fee, shown before you pay. All at once, or bit by bit before ${formatWeekday(camp.payment_due_on)}.`],
               ["Choose roommates", "Once you've paid in full. Send friends your group link."],
               ["Get your room", "We text you your room number before camp."],
             ].map(([title, text], i, all) => (
@@ -158,7 +158,7 @@ export default async function CampLanding({ params, searchParams }: { params: Pr
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-border bg-stone-canvas/95 shadow-[0_-8px_24px_rgba(0,0,0,.05)] backdrop-blur">
           <div className="mx-auto flex max-w-xl items-center gap-3 px-5 pt-3 pb-[max(env(safe-area-inset-bottom),16px)]">
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="text-[13px] text-warm-gray">{from !== null ? `From ${formatCedis(from)} · 2 minutes` : "2 minutes"}</span>
+              <span className="text-[13px] text-warm-gray">{from !== null ? `From ${formatCedis(from)} · fee at pay` : "A few details"}</span>
               <span className="truncate text-[15px] font-medium">{camp.name}</span>
             </span>
             <Link href={`/camps/${camp.slug}/register`} className={`${primaryButtonClass} h-[52px] flex-none px-6`}>

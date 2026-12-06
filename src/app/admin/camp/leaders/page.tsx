@@ -5,7 +5,7 @@ import { currentLeader } from "@/lib/camp/leaders";
 import CampAdminHome from "../page";
 import { LeaderSignIn } from "./LeaderSignIn";
 
-export const metadata: Metadata = { title: "Leaders · Commune" };
+export const metadata: Metadata = { title: "Leaders" };
 
 /**
  * commune…/leaders: fellowship and PFCC leaders sign in here, with the code

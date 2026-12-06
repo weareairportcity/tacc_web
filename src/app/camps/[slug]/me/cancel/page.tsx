@@ -1,8 +1,12 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { listMyRequests } from "@/lib/camp/requests";
 import { campAndAttendee } from "@/lib/camp/session";
 import { Intro } from "@/components/camp/subpage";
+import { PayBalance } from "@/components/camp/PayBalance";
 import { CancelForm } from "./CancelForm";
+
+export const metadata: Metadata = { title: "Cancel" };
 
 /** Cancelling, asking for money back, and the refund policy. */
 export default async function CancelPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -12,8 +16,10 @@ export default async function CancelPage({ params }: { params: Promise<{ slug: s
   if (!me) redirect(`/camps/${camp.slug}`);
   const waiting = (await listMyRequests(me)).find((r) => r.kind === "refund" && r.status === "pending");
   const cancelled = me.status === "cancelled";
+  const balance = me.price_pesewas - me.paid_pesewas;
   return (
     <div className="flex flex-col gap-6">
+      <PayBalance slug={camp.slug} balance={balance} cancelled={cancelled} />
       <Intro
         slug={camp.slug}
         title={

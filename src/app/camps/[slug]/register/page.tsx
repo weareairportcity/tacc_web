@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { campDays } from "@/lib/camp/arrival";
 import { registrationOpen } from "@/lib/camp/registrations";
@@ -7,6 +8,8 @@ import { CHURCHES, PFCC_GROUPS } from "@/lib/fellowships";
 import { CampBackLink } from "@/components/camp/photos";
 import { headlineClass } from "@/components/camp/ui";
 import { RegisterForm } from "./RegisterForm";
+
+export const metadata: Metadata = { title: "Register" };
 
 export default async function RegisterPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ another?: string }> }) {
   const { slug } = await params;

@@ -16,8 +16,8 @@ const WHY = {
 /**
  * Commune Team, for coordinators and leaders: on a phone, the camp's pages
  * open once Commune Team is on the Home Screen with notifications on. No way
- * past on a phone, except a device too old for app notifications ("My
- * device can't do this"); computers aren't asked. Returns the set-up screen, or
+ * past on a phone without app notifications ("Continue without notifications",
+ * or "My device can't do this" on an older device); computers aren't asked. Returns the set-up screen, or
  * null to show the page (with the install tracker).
  */
 export async function teamGate(staff: Staff, campName: string) {
