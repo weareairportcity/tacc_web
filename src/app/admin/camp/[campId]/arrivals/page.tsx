@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Bus, Check, Footprints } from "lucide-react";
+import { Bus, Check, Download, Footprints } from "lucide-react";
 import { campDays, TIME_WORDS, ARRIVAL_TIMES, type ArrivalTime } from "@/lib/camp/arrival";
 import { listArrivals, type ArrivalPerson } from "@/lib/camp/arrivals";
 import { getCamp, ID } from "@/lib/camp/camps";
@@ -42,7 +42,21 @@ export default async function ArrivalsPage({ params, searchParams }: { params: P
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-3">
-        <h1 className={`${headlineClass} text-[34px]`}>Arrivals</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className={`${headlineClass} text-[34px]`}>Arrivals</h1>
+          <div className="flex gap-2">
+            {(["csv", "pdf"] as const).map((f) => (
+              <a
+                key={f}
+                href={`${base}/export?tab=${encodeURIComponent(current)}&format=${f}`}
+                download
+                className="cm-press inline-flex h-10 items-center gap-2 rounded-full border border-stone-border bg-white px-4 text-[13px] font-medium text-ink-black hover:border-stone-muted"
+              >
+                <Download className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> {f.toUpperCase()}
+              </a>
+            ))}
+          </div>
+        </div>
         <p className="text-[15px] text-warm-gray">
           {answered.length} of {people.length} have said when and how they&apos;re coming. {arrived(people)} {arrived(people) === 1 ? "has" : "have"} checked in.
         </p>

@@ -40,6 +40,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "leader_code.off": "turned off a leader code",
   "people.export": "downloaded the people list",
   "people.summary": "downloaded the camp summary",
+  "arrivals.export": "downloaded an Arrivals list",
   "view.save": "saved a People view",
   "view.delete": "removed a People view",
   "registration.delete_details": "deleted their details",

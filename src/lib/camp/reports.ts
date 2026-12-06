@@ -584,7 +584,7 @@ export const HISTORY_KINDS = ["money", "people", "rooms", "groups", "settings", 
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 const KIND_PREFIXES: Record<HistoryKind, string[]> = {
   money: ["payment.", "registration.refund"],
-  people: ["registration.", "leader.", "people.", "view."],
+  people: ["registration.", "leader.", "people.", "view.", "arrivals."],
   rooms: ["room.", "room_type."],
   groups: ["group."],
   settings: ["camp.", "staff."],

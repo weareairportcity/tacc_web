@@ -1,6 +1,8 @@
 /**
- * Commune's service worker. With signal, pages refresh in the background while
- * a saved copy shows instantly; without it, the last visit still opens. Hashed
+ * Commune's service worker. With signal, pages always come fresh from the
+ * network (so an update shows the moment someone is online) and a copy is
+ * saved; with no signal, or one too weak to answer in 4 seconds, the saved
+ * copy opens instead, so the last visit still works offline. Hashed
  * build files are cached for good since they never change. The check-in page is
  * kept under one address whatever pass it was opened with, so a pass scanned by
  * the camera app with no signal still opens it. Registered at "/" only on
@@ -10,6 +12,7 @@
 
 const WORKER = `
 const CACHE = "commune-v4";
+const SLOW_MS = 4000;
 const OFFLINE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · commune</title><body style="margin:0;background:#fafaf9;font:16px/1.6 Inter,ui-sans-serif,sans-serif;color:#0c0a09;display:grid;place-items:center;min-height:100vh;padding:24px;text-align:center"><div><p style="font-size:15px;font-weight:500;margin:0 0 20px;letter-spacing:-.01em">commune</p><p style="font-size:22px;margin:0 0 8px">No signal</p><p style="margin:0;color:#78716c;max-width:18em">Open this page once with signal and it will be here next time.</p></div>';
 
 function mustBypass(url, request) {
@@ -39,6 +42,30 @@ function staleWhileRevalidate(cacheKey, request, event) {
       return cached;
     }
     return revalidate;
+  });
+}
+
+// Pages: the network first, saving each fresh copy. The saved copy only when the
+// network fails or is too slow; the network keeps going so the copy is updated anyway.
+function networkFirst(cacheKey, request, event) {
+  return caches.open(CACHE).then((cache) => {
+    const fresh = fetch(request).then((res) => {
+      if (canStore(res)) cache.put(cacheKey, res.clone());
+      return res;
+    });
+    event.waitUntil(fresh.catch(() => null));
+    const saved = () => cache.match(cacheKey).then((hit) => hit || null);
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (res) => {
+        if (!done && res) {
+          done = true;
+          resolve(res);
+        }
+      };
+      fresh.then(finish, () => saved().then((hit) => { finish(hit); if (!done) { done = true; resolve(null); } }));
+      setTimeout(() => saved().then(finish), SLOW_MS);
+    });
   });
 }
 
@@ -96,7 +123,7 @@ self.addEventListener("fetch", (event) => {
   const key = isNavigate && url.pathname.endsWith("/check-in") ? url.origin + url.pathname : request;
 
   event.respondWith(
-    staleWhileRevalidate(key, request, event).then(
+    (isNavigate ? networkFirst(key, request, event) : staleWhileRevalidate(key, request, event)).then(
       (res) => res || (isNavigate ? new Response(OFFLINE, { headers: { "Content-Type": "text/html; charset=utf-8" } }) : Response.error()),
     ),
   );
