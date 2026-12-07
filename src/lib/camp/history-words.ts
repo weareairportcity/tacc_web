@@ -41,6 +41,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "people.export": "downloaded the people list",
   "people.summary": "downloaded the camp summary",
   "arrivals.export": "downloaded an Arrivals list",
+  "health.cleared": "cleared everyone's health notes and emergency contacts, 30 days after camp",
   "view.save": "saved a People view",
   "view.delete": "removed a People view",
   "registration.delete_details": "deleted their details",

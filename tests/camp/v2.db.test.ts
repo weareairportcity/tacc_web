@@ -46,7 +46,11 @@ describe("profile", () => {
   it("can require an emergency contact and a health answer", async () => {
     expect(detailsComplete({ emergency_name: "", emergency_phone: "233245550101", health_notes: "", health_none: 0 })).toBe(false);
     expect(detailsComplete({ emergency_name: "Mum", emergency_phone: "233245550101", health_notes: "", health_none: 1 })).toBe(true);
-    expect(mustGiveDetails({ details_required: 0 }, { status: "registered" }, { emergency_name: "", emergency_phone: "", health_notes: "", health_none: 0 })).toBe(false);
+    const none = { emergency_name: "", emergency_phone: "", health_notes: "", health_none: 0 };
+    expect(mustGiveDetails({ details_required: 0, ends_on: "2026-12-20" }, { status: "registered" }, none, "2026-12-07")).toBe(false);
+    expect(mustGiveDetails({ details_required: 1, ends_on: "2026-12-20" }, { status: "registered" }, none, "2026-12-20")).toBe(true);
+    // Once camp is over nobody is asked again (the details are cleared 30 days on).
+    expect(mustGiveDetails({ details_required: 1, ends_on: "2026-12-20" }, { status: "registered" }, none, "2026-12-21")).toBe(false);
 
     const { camp, roomTypeId } = await openCamp();
     const { id } = await register(camp, attendee(roomTypeId));

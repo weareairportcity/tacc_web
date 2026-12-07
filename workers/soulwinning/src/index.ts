@@ -1,4 +1,5 @@
 import { handleAdmin } from "./admin";
+import { clearHealthAfterCamp } from "./camp-retention";
 import { expressPayNotice, moolreNotice, reconcile } from "./camp";
 import { runScheduledSends } from "./camp-arrival";
 import { sendDailySummaries } from "./camp-summary";
@@ -133,6 +134,14 @@ export default {
       return;
     }
     ctx.waitUntil(runSms(env as AppEnv, new Date(controller.scheduledTime)).then((r) => console.log("sms", r)));
+    // Once a day, at 03:00 Ghana time: health notes and emergency contacts go 30 days after a camp ends.
+    if (new Date(controller.scheduledTime).getUTCHours() === 3) {
+      ctx.waitUntil(
+        clearHealthAfterCamp(env as AppEnv, new Date(controller.scheduledTime))
+          .then((r) => console.log("health cleared", JSON.stringify(r)))
+          .catch((e) => console.error("health clearing failed", e)),
+      );
+    }
     ctx.waitUntil(
       sendDailySummaries(env as AppEnv, new Date(controller.scheduledTime))
         .then((r) => console.log("camp summary", JSON.stringify(r)))

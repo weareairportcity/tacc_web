@@ -45,8 +45,14 @@ export function detailsComplete(d: Pick<PrivateDetails, "emergency_name" | "emer
 }
 
 /** This camp asks for details, they haven't cancelled, and they haven't answered yet. */
-export function mustGiveDetails(camp: Pick<Camp, "details_required">, me: Pick<Registration, "status">, details: Pick<PrivateDetails, "emergency_name" | "emergency_phone" | "health_notes" | "health_none">) {
-  if (!camp.details_required || me.status === "cancelled") return false;
+export function mustGiveDetails(
+  camp: Pick<Camp, "details_required" | "ends_on">,
+  me: Pick<Registration, "status">,
+  details: Pick<PrivateDetails, "emergency_name" | "emergency_phone" | "health_notes" | "health_none">,
+  today = new Date().toISOString().slice(0, 10),
+) {
+  // After camp they're no longer needed (and are cleared 30 days on), so nobody is asked again.
+  if (!camp.details_required || me.status === "cancelled" || camp.ends_on < today) return false;
   return !detailsComplete(details);
 }
 

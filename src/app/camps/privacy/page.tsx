@@ -27,8 +27,9 @@ export default function PrivacyPage() {
         <ul>
           <li><strong className="font-medium">When you register:</strong> your name, phone, email, gender, fellowship, church, room type and T-shirt size.</li>
           <li><strong className="font-medium">If you&rsquo;re under 18:</strong> your parent or guardian&rsquo;s name and phone, and that they agreed to you coming.</li>
-          <li><strong className="font-medium">If you add them:</strong> an emergency contact, and health notes (allergies, medicine or a health need). Health notes are &ldquo;special personal data&rdquo;, so we only keep them if you tick that you agree.</li>
-          <li><strong className="font-medium">Payments:</strong> how much you paid, when, and expressPay&rsquo;s reference. Card details go to expressPay, never to us. If you pay by MoMo in Commune, we pass your MoMo number to expressPay to send the approval prompt, and don&rsquo;t keep it.</li>
+          <li><strong className="font-medium">If you add them:</strong> an emergency contact, and health notes (allergies, medicine or a health need). Health notes are &ldquo;special personal data&rdquo;, so we only keep them if you tick that you agree, and we delete them 30 days after camp.</li>
+          <li><strong className="font-medium">Payments:</strong> how much you paid, when, and the payment company&rsquo;s reference. You pay by MoMo through Moolre: we pass your MoMo number to Moolre to send the approval prompt, and keep it with the payment so a refund can go back to it. Payments made earlier through expressPay keep expressPay&rsquo;s reference.</li>
+          <li><strong className="font-medium">Room keys:</strong> if you hold your room&rsquo;s key, who handed it to you and when.</li>
           <li><strong className="font-medium">At camp:</strong> when you checked in, your room and your roommate group.</li>
           <li><strong className="font-medium">Signing in:</strong> when you signed in or out, the town and country your internet connection is in, and the kind of phone (&ldquo;Android 15 · Chrome&rdquo;). We keep this for 90 days, to keep accounts safe.</li>
           <li><strong className="font-medium">Visits:</strong> which screens were opened, which buttons were used, how long things took to load, and errors, counted without your name or sign-in. See &ldquo;Counting visits&rdquo; below.</li>
@@ -55,8 +56,10 @@ export default function PrivacyPage() {
         <h2>Who sees it</h2>
         <ul>
           <li><strong className="font-medium">Camp coordinators</strong> see everything about the people in their camps, so they can run it.</li>
-          <li><strong className="font-medium">Fellowship and PFCC leaders</strong> see their own people&rsquo;s names, phone numbers, payments, rooms and whether they have the app with notifications on, and get app notifications when their people register, pay or ask for something. They don&rsquo;t see health notes, emergency contacts or guardian details.</li>
-          <li><strong className="font-medium">The companies Commune runs on</strong>, only to do their part: expressPay (payments), mNotify (texts), Cloudflare (stores the camp&rsquo;s information), Vercel (runs the website), Supabase (coordinators&rsquo; sign-in), Apple, Google or your browser&rsquo;s maker (deliver app notifications to your phone, sealed so only your phone can read them) and Telegram (the coordinators&rsquo; private group, which gets updates with attendees&rsquo; names, payments and requests). Some of them store information outside Ghana, under their own security and privacy commitments.</li>
+          <li><strong className="font-medium">The medical team at camp</strong> sees your health notes, emergency contact, guardian, room and roommates, so they can look after you. Each time they look, it&rsquo;s recorded.</li>
+          <li><strong className="font-medium">Key distributors</strong>, who check people in and hand out room keys, see the names, phone numbers, payments, rooms and check-in of the people in their rooms. They don&rsquo;t see health notes, emergency contacts or guardian details.</li>
+          <li><strong className="font-medium">Fellowship, PFCC and Group leaders, and the Pastor,</strong> see their own people&rsquo;s (the Pastor: everyone&rsquo;s) names, phone numbers, payments, rooms and whether they have the app with notifications on, and get app notifications when their people register, pay or ask for something. They don&rsquo;t see health notes, emergency contacts or guardian details.</li>
+          <li><strong className="font-medium">The companies Commune runs on</strong>, only to do their part: Moolre (payments, and expressPay before it), mNotify (texts), Cloudflare (stores the camp&rsquo;s information), Vercel (runs the website), Supabase (coordinators&rsquo; sign-in), Apple, Google or your browser&rsquo;s maker (deliver app notifications to your phone, sealed so only your phone can read them) and Telegram (the coordinators&rsquo; private group, which gets updates with attendees&rsquo; names, payments and requests). Some of them store information outside Ghana, under their own security and privacy commitments.</li>
         </ul>
       </section>
 
@@ -65,6 +68,7 @@ export default function PrivacyPage() {
         <ul>
           <li>The sign-in log and each visit&rsquo;s counts: 90 days. After that only daily totals are kept, which name no one.</li>
           <li>Your registration: until you or a coordinator deletes your details. You can do it any time from Your details on your camp page. That also removes your app details, your phones&rsquo; notification addresses and any comment you wrote when rating Commune.</li>
+          <li>Health notes and emergency contacts: deleted 30 days after the camp ends, or sooner if you remove them. You won&rsquo;t be asked for them again for a camp that&rsquo;s over.</li>
           <li>A phone&rsquo;s notification address: until you turn notifications off, or it stops working.</li>
           <li>Payment records stay after your details are deleted, without your contact details, because the church must keep its accounts.</li>
         </ul>

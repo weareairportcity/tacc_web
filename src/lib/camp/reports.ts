@@ -588,7 +588,7 @@ const KIND_PREFIXES: Record<HistoryKind, string[]> = {
   rooms: ["room.", "room_type."],
   groups: ["group."],
   settings: ["camp.", "staff."],
-  medical: ["medical."],
+  medical: ["medical.", "health."],
 };
 
 export type HistoryFilters = { who?: string; kind?: HistoryKind; days?: number; before?: number };
