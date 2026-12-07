@@ -130,7 +130,8 @@ self.addEventListener("fetch", (event) => {
 });
 `;
 
-export const dynamic = "force-static";
+// Never kept at Vercel's edge: a cached copy outlived a deploy (7 Dec 2026), so phones kept the old worker.
+export const dynamic = "force-dynamic";
 
 export function GET() {
   return new Response(WORKER, {
@@ -138,6 +139,8 @@ export function GET() {
       "Content-Type": "text/javascript; charset=utf-8",
       // A changed worker is picked up on the next visit.
       "Cache-Control": "no-cache",
+      "CDN-Cache-Control": "no-store",
+      "Vercel-CDN-Cache-Control": "no-store",
       "Service-Worker-Allowed": "/",
     },
   });
