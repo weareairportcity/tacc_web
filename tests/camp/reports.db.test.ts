@@ -1,11 +1,13 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { query } from "@/lib/cf";
+import { batch, query } from "@/lib/cf";
+import { auditStatement } from "@/lib/camp/audit";
 import { assignGroup, unassign } from "@/lib/camp/assignments";
 import { toCsv } from "@/lib/camp/csv";
 import { createGroup, getGroupFor, joinByCode } from "@/lib/camp/groups";
 import { cancelRegistration, register } from "@/lib/camp/registrations";
 import {
   getDashboard,
+  historyActors,
   leaderCsv,
   listPeople,
   listPeopleForLeader,
@@ -236,5 +238,23 @@ describe("CSV", () => {
     expect(toCsv([["=SUM(A1)", '+1 "x"', "-2", "@cmd", "plain", null, 3]])).toBe(
       `﻿"'=SUM(A1)","'+1 ""x""","'-2","'@cmd","plain","","3"\r\n`,
     );
+  });
+
+  it("History's Who filter lists only the coordinators, skipping attendees and leaders", async () => {
+    const { camp: c } = await openCamp();
+    const log = (actor: string) => auditStatement({ actor, campId: c.id, action: "test.thing", entity: "camp", entityId: c.id });
+    await batch("app", [
+      log("attendee:11111111-1111-4111-8111-111111111111"),
+      log("attendee:22222222-2222-4222-8222-222222222222"),
+      log("leader:fellowship:Hand of God"),
+      log("leader:keys:Aba Johnson"),
+      log("zed@test.local"),
+      log("amy@test.local"),
+      log("attendee.fan@test.local"),
+      log("attendeez@test.local"),
+      log("amy@test.local"),
+      log("expresspay"),
+    ]);
+    expect(await historyActors(c.id)).toEqual(["amy@test.local", "attendee.fan@test.local", "attendeez@test.local", ACTOR, "zed@test.local"]);
   });
 });

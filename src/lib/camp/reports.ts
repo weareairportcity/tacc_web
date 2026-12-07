@@ -670,7 +670,15 @@ export async function listHistory(campId: string, filters: HistoryFilters): Prom
 export async function historyActors(campId: string): Promise<string[]> {
   const rows = await query<{ actor: string }>(
     "app",
-    "SELECT DISTINCT actor FROM camp_audit_log WHERE camp_id = ? AND actor LIKE '%@%' ORDER BY actor",
+    // Jumps from one actor to the next on (camp_id, actor), skipping the attendee: and leader: blocks
+    // whole, so it reads about one row per coordinator instead of the camp's whole log.
+    `WITH RECURSIVE a(actor) AS (
+       SELECT MIN(actor) FROM camp_audit_log WHERE camp_id = ?1
+       UNION ALL
+       SELECT (SELECT MIN(actor) FROM camp_audit_log WHERE camp_id = ?1
+                 AND actor > (CASE WHEN a.actor LIKE 'attendee:%' THEN 'attendee;' WHEN a.actor LIKE 'leader:%' THEN 'leader;' ELSE a.actor END))
+       FROM a WHERE a.actor IS NOT NULL)
+     SELECT actor FROM a WHERE actor LIKE '%@%' ORDER BY actor`,
     [checkId(campId, "camp")],
   );
   return rows.map((r) => r.actor);
