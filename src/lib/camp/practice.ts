@@ -13,7 +13,7 @@ import type { Camp, Gender, RegistrationStatus } from "./types";
 
 export type PracticeDistributor = { id: string; name: string; room_type_id: string; room_type_name: string; gender: Gender | null };
 
-type Person = { id: string; full_name: string; status: RegistrationStatus; gender: Gender; fellowship: string; pfcc: string; room_type_id: string; checked_in_at: string | null; room: string | null };
+type Person = { id: string; full_name: string; status: RegistrationStatus; gender: Gender; fellowship: string; pfcc: string; room_type_id: string; checked_in_at: string | null; room: string | null; key_owner: string | null };
 
 export type PracticePass = {
   key: "new" | "noroom" | "here" | "cancelled" | "type" | "half";
@@ -39,7 +39,8 @@ export async function practicePasses(camp: Camp, who: PracticeDistributor): Prom
   if (camp.status !== "draft") return [];
   const people = await query<Person>(
     "app",
-    `SELECT r.id, r.full_name, r.status, r.gender, r.fellowship, r.pfcc, r.room_type_id, r.checked_in_at, x.label AS room
+    `SELECT r.id, r.full_name, r.status, r.gender, r.fellowship, r.pfcc, r.room_type_id, r.checked_in_at, x.label AS room,
+       (SELECT o.holder_name FROM camp_key_owners o WHERE o.room_id = x.id) AS key_owner
      FROM camp_registrations r
      LEFT JOIN camp_room_assignments a ON a.registration_id = r.id
      LEFT JOIN camp_rooms x ON x.id = a.room_id
@@ -47,7 +48,7 @@ export async function practicePasses(camp: Camp, who: PracticeDistributor): Prom
      ORDER BY x.label IS NULL, x.label, r.full_name`,
     [camp.id],
   );
-  const scope: Scope = { kind: "room_type", value: who.room_type_id, gender: who.gender };
+  const scope: Scope = { kind: "room_type", value: who.room_type_id, gender: who.gender, holder: who.name };
   const mine = people.filter((p) => inScope(p, scope));
   const due = (p: Person) => p.status === "fully_paid" && !p.checked_in_at;
   const placed = (p: Person) => p.status === "fully_paid" && !!p.room;
@@ -73,7 +74,7 @@ export async function practicePasses(camp: Camp, who: PracticeDistributor): Prom
   const here = mine.find((p) => p.checked_in_at);
   const cancelled = mine.find((p) => p.status === "cancelled");
   const otherType = people.find((p) => p.room_type_id !== who.room_type_id && placed(p));
-  const otherHalf = who.gender ? people.find((p) => p.room_type_id === who.room_type_id && p.gender !== who.gender && placed(p)) : undefined;
+  const otherHalf = people.find((p) => p.room_type_id === who.room_type_id && placed(p) && !inScope(p, scope));
 
   return [
     pass("new", "Arriving, has a room", arriving, `Checks them in and shows room ${arriving?.room ?? ""}.`),
@@ -81,6 +82,6 @@ export async function practicePasses(camp: Camp, who: PracticeDistributor): Prom
     pass("here", "Scanned a second time", here, "Says they're already checked in. Nothing changes."),
     pass("cancelled", "Cancelled", cancelled, cancelled ? `Refuses: ${cancelled.full_name}'s registration is cancelled.` : ""),
     pass("type", "Another room type", otherType, `Refuses: ${await refusal(otherType)}`),
-    ...(who.gender ? [pass("half", who.gender === "male" ? "Women's side of your room type" : "Men's side of your room type", otherHalf, `Refuses: ${await refusal(otherHalf)}`)] : []),
+    ...(otherHalf ? [pass("half", "Your room type, someone else's room", otherHalf, `Refuses: ${await refusal(otherHalf)}`)] : []),
   ];
 }

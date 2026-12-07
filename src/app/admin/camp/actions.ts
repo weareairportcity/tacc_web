@@ -1,5 +1,6 @@
 "use server";
 
+import { addKeyDistributor, moveKeyRooms } from "@/lib/camp/key-split";
 import { notifyPrefs, removePushSub, savePushSub } from "@/lib/camp/push";
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
@@ -1041,6 +1042,23 @@ export async function newLeaderCodeAction(kind: "fellowship" | "pfcc" | "group" 
       holder === undefined ? undefined : String(holder),
       gender === "male" || gender === "female" ? gender : null,
     );
+  });
+}
+
+/** Rooms › Keys › Distributors: a new key distributor, with an even share of the room type's rooms. */
+export async function addKeyDistributorAction(campId: string, roomTypeId: string, name: string) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    await once(staff.email, "addKeyDistributorAction", [roomTypeId, name]);
+    return addKeyDistributor(staff.email, String(campId), String(roomTypeId), String(name));
+  });
+}
+
+/** Rooms › Keys › Move rooms. */
+export async function moveKeyRoomsAction(campId: string, roomIds: string[], to: string | null) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    return moveKeyRooms(staff.email, String(campId), roomIds, to === null ? null : String(to));
   });
 }
 

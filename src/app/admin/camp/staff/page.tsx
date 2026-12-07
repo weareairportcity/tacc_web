@@ -70,7 +70,7 @@ export default async function CampStaffPage() {
         <h2 className={titleClass}>Key distributors</h2>
         <p className="text-sm text-warm-gray">
           Each key distributor gets their own code for one room type, at the same address. They scan in people of that room type (only those who&apos;ve paid in
-          full) and hand out its room keys. Each handover tells the distributor who handed it over and texts the key bearer.
+          full) and hand out its room keys. Each handover tells the distributor who handed it over and texts the room rep.
         </p>
         <ToastProvider>
           <KeyDistributorCodes roomTypes={roomTypes} codes={codes} />

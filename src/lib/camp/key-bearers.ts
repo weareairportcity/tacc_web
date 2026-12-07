@@ -4,7 +4,7 @@ import { listRoomsWithOccupants } from "./assignments";
 import { checkId } from "./camps";
 
 /**
- * Each room's key bearer: the person who made the room (when they're in it),
+ * Each room's room rep: the person who made the room (when they're in it),
  * otherwise the first person put in it. Rooms opened at check-in have no
  * maker, so their first person holds the key. Worked out from the rooms and
  * the log of who made them; nothing extra is stored.

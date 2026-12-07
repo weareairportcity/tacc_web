@@ -39,7 +39,7 @@ describe("key distributors", () => {
     expect(me).toMatchObject({ role: "keys", email: "leader:keys:Aba Johnson", codeId: id });
     expect(leaderName(me.email)).toBe("Aba Johnson (key distributor)");
     expect(teamOwner(me)).toBe(`leader:${id}`);
-    expect(scopeFor(me)).toEqual({ kind: "room_type", value: roomTypeId, gender: null });
+    expect(scopeFor(me)).toEqual({ kind: "room_type", value: roomTypeId, gender: null, holder: "Aba Johnson" });
     // Its own role: not a leader's or coordinator's pages; leaders don't get Scan.
     for (const role of ["leader", "coordinator", "medical", "admin"] as const) expect(() => assertRole(me, [role])).toThrow(CampError);
     expect(assertRole(me, ["coordinator", "keys"])).toBe(me);
@@ -142,7 +142,7 @@ describe("key distributors", () => {
     await signInLeader(eunice.code);
     const me = (await currentLeader())!;
     const scope = scopeFor(me);
-    expect(scope).toEqual({ kind: "room_type", value: roomTypeId, gender: "male" });
+    expect(scope).toEqual({ kind: "room_type", value: roomTypeId, gender: "male", holder: "Eunice Attabra" });
 
     // Only the men's rooms, and only men check in with her.
     expect((await listKeyRooms(camp.id, scope)).map((r) => r.label)).toEqual(["C1-323"]);

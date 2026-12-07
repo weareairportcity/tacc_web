@@ -6,12 +6,12 @@ import { listRoomsWithOccupants } from "./assignments";
 import { leaderActor, leaderName } from "./leader-name";
 import { sendCampText } from "./sms-log";
 import { firstName, SIGN_OFF } from "./sms";
-import type { Scope } from "./scope";
+import { inScope, type Scope } from "./scope";
 import { CampError, type Occupant, type RoomWithOccupants } from "./types";
 
 /**
  * Where each room's key is: with the key distributors (no row, or a row with
- * no bearer), or with one person in the room (the key bearer). A coordinator
+ * no bearer), or with one person in the room (the room rep). A coordinator
  * can move any room's key; a key distributor only their room type's. Every
  * change is in the History ('key.give' / 'key.take') and is told to the key
  * distributor who handed it over (app; not the coordinators) and the key
@@ -33,6 +33,8 @@ export type KeyRoom = Omit<RoomWithOccupants, "occupants"> & {
   given_at: string | null;
   /** The key distributors this room belongs to, by name: who has its key while it isn't handed out. */
   distributors: string[];
+  /** The one distributor it was given to (Keys › Move rooms, or a new distributor's share); null if it goes by room type. */
+  key_owner: string | null;
 };
 
 /** A key distributor and how they're getting on, for Rooms › Keys. */
@@ -67,8 +69,23 @@ const distributorCodes = (campId: string) =>
     [campId],
   );
 
-const covers = (c: DistributorCode, room: { room_type_id: string; gender: string }) =>
-  room.room_type_id === c.scope_value && (!c.scope_gender || room.gender === c.scope_gender);
+type Placed = { room_type_id: string; gender: string; key_owner?: string | null };
+
+/** Whether a room (or someone in it) is this distributor's. */
+const covers = (c: DistributorCode, p: Placed) =>
+  p.room_type_id === c.scope_value && (p.key_owner ? p.key_owner === c.holder_name : !c.scope_gender || p.gender === c.scope_gender);
+
+/** Rooms given to one distributor, by room id. */
+const keyOwners = async (campId: string) =>
+  new Map(
+    (
+      await query<{ room_id: string; holder_name: string }>(
+        "app",
+        "SELECT o.room_id, o.holder_name FROM camp_key_owners o JOIN camp_rooms x ON x.id = o.room_id WHERE x.camp_id = ?",
+        [campId],
+      )
+    ).map((o) => [o.room_id, o.holder_name]),
+  );
 
 export type KeyEvent = { at: string; action: "give" | "take"; by: string; bearer: string };
 
@@ -77,13 +94,13 @@ type Holder = { room_id: string; bearer_id: string | null; full_name: string | n
 const who = (actor: string | null) => (actor ? (leaderName(actor) ?? actor.split("@")[0]) : null);
 
 /** A key distributor's rooms: their room type, and their half of it (men's or women's) when they share it. */
-export const roomInScope = (room: { room_type_id: string; gender: string }, scope: Scope) =>
-  scope.kind === "all" || (scope.kind === "room_type" && room.room_type_id === scope.value && (!scope.gender || room.gender === scope.gender));
+export const roomInScope = (room: Placed, scope: Scope) =>
+  scope.kind === "all" || (scope.kind === "room_type" && inScope({ ...room, fellowship: "", pfcc: "" }, scope));
 
 /** Every room, empty ones too, with where its key is. A key distributor's scope keeps it to their rooms. */
 export async function listKeyRooms(campId: string, scope: Scope): Promise<KeyRoom[]> {
   checkId(campId, "camp");
-  const [rooms, makers, phones, holders, codes] = await Promise.all([
+  const [rooms, makers, phones, holders, codes, owners] = await Promise.all([
     listRoomsWithOccupants(campId),
     query<{ entity_id: string; actor: string }>("app", "SELECT entity_id, actor FROM camp_audit_log WHERE camp_id = ? AND action = 'room.create'", [campId]),
     query<{ id: string; phone: string }>(
@@ -98,11 +115,13 @@ export async function listKeyRooms(campId: string, scope: Scope): Promise<KeyRoo
       [campId],
     ),
     distributorCodes(campId),
+    keyOwners(campId),
   ]);
   const maker = new Map(makers.map((m) => [m.entity_id, m.actor.startsWith("attendee:") ? m.actor.slice("attendee:".length) : null]));
   const phone = new Map(phones.map((p) => [p.id, p.phone]));
   const held = new Map(holders.map((h) => [h.room_id, h]));
   return rooms
+    .map((r) => ({ ...r, key_owner: owners.get(r.id) ?? null }))
     .filter((r) => roomInScope(r, scope))
     .map((r): KeyRoom => {
       const h = held.get(r.id);
@@ -128,10 +147,13 @@ export async function listKeyDistributors(campId: string, rooms: KeyRoom[]): Pro
   const codes = await distributorCodes(campId);
   if (!codes.length) return [];
   const [people, seen] = await Promise.all([
-    query<{ room_type_id: string; gender: string; coming: number; checked_in: number }>(
+    query<{ room_type_id: string; gender: string; key_owner: string | null; coming: number; checked_in: number }>(
       "app",
-      `SELECT room_type_id, gender, COUNT(*) AS coming, SUM(checked_in_at IS NOT NULL) AS checked_in
-       FROM camp_registrations WHERE camp_id = ? AND status <> 'cancelled' AND deleted_at IS NULL GROUP BY room_type_id, gender`,
+      `SELECT r.room_type_id, r.gender, o.holder_name AS key_owner, COUNT(*) AS coming, SUM(r.checked_in_at IS NOT NULL) AS checked_in
+       FROM camp_registrations r
+       LEFT JOIN camp_room_assignments a ON a.registration_id = r.id
+       LEFT JOIN camp_key_owners o ON o.room_id = a.room_id
+       WHERE r.camp_id = ? AND r.status <> 'cancelled' AND r.deleted_at IS NULL GROUP BY r.room_type_id, r.gender, o.holder_name`,
       [campId],
     ),
     query<{ actor: string; last_seen: string }>(
@@ -181,9 +203,10 @@ export async function keyHistory(campId: string, roomId: string, scope: Scope): 
 }
 
 async function roomFor(campId: string, roomId: string, scope: Scope) {
-  const [room] = await query<{ id: string; label: string; gender: string; room_type_id: string; room_type_name: string; slug: string; camp_name: string }>(
+  const [room] = await query<{ id: string; label: string; gender: string; room_type_id: string; room_type_name: string; slug: string; camp_name: string; key_owner: string | null }>(
     "app",
-    `SELECT x.id, x.label, x.gender, x.room_type_id, t.name AS room_type_name, c.slug, c.name AS camp_name
+    `SELECT x.id, x.label, x.gender, x.room_type_id, t.name AS room_type_name, c.slug, c.name AS camp_name,
+       (SELECT o.holder_name FROM camp_key_owners o WHERE o.room_id = x.id) AS key_owner
      FROM camp_rooms x JOIN camp_room_types t ON t.id = x.room_type_id JOIN camps c ON c.id = x.camp_id
      WHERE x.id = ? AND x.camp_id = ?`,
     [checkId(roomId, "room"), checkId(campId, "camp")],
@@ -246,7 +269,7 @@ export async function giveKey(actor: string, owner: string, campId: string, room
     title: `Key for ${room.label} handed over`,
     body: `${by} gave the key for room ${room.label} to ${person.full_name}.`,
     url: `/admin/camp/${campId}/keys?room=${room.id}`,
-    lines: [["Room", `${room.label} · ${room.room_type_name}`], ["Key bearer", person.full_name], ["Handed over by", by]],
+    lines: [["Room", `${room.label} · ${room.room_type_name}`], ["Room rep", person.full_name], ["Handed over by", by]],
     owners: [owner, before?.given_owner ?? null],
   });
   await text(campId, person.phone, `Hi ${firstName(person.full_name)}, you now hold the key for room ${room.label} at ${room.camp_name}. Please keep it safe and hand it back before you leave. ${SIGN_OFF}`);
@@ -274,7 +297,7 @@ export async function takeKey(actor: string, owner: string, campId: string, room
     }),
   ]);
   const by = who(actor) ?? actor;
-  const name = before.full_name ?? "the key bearer";
+  const name = before.full_name ?? "the room rep";
   await tell(campId, {
     title: `Key for ${room.label} taken back`,
     body: `${by} took the key for room ${room.label} back from ${name}.`,

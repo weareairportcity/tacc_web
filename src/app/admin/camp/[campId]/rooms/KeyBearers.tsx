@@ -29,8 +29,8 @@ const ago = (iso: string) => {
   return days === 1 ? "yesterday" : `${days} days ago`;
 };
 
-const half = (g: KeyDistributor["gender"]) => (g === "male" ? " · men's rooms" : g === "female" ? " · women's rooms" : "");
-const theirs = (d: KeyDistributor, r: KeyRoom) => r.room_type_id === d.room_type_id && (!d.gender || r.gender === d.gender);
+const half = (g: KeyDistributor["gender"]) => (g === "male" ? " · men's side" : g === "female" ? " · women's side" : "");
+const theirs = (d: KeyDistributor, r: KeyRoom) => r.room_type_id === d.room_type_id && r.distributors.includes(d.name);
 
 /** Where a key is that isn't handed out: with its distributor, by name (coordinators), or "key distributor" (the distributor's own view). */
 export const keyWith = (r: KeyRoom, distributor: boolean) =>
@@ -38,7 +38,7 @@ export const keyWith = (r: KeyRoom, distributor: boolean) =>
 
 /**
  * Each room's key: with the key distributors, or with one person in the room
- * (the key bearer). Every room shows, empty ones too, as the building plan
+ * (the room rep). Every room shows, empty ones too, as the building plan
  * (one dot per bed, as on Rooms › All rooms) or as a list. Search by room or
  * name; show all, or only the keys still with the distributors, or only those
  * handed out. Tap a room to hand its key over (to someone checked in, so fully
@@ -76,7 +76,7 @@ export function KeyBearers({ campId, rows, distributor = false, team }: { campId
   const SHOWS: [Show, string][] = [
     ["all", "All rooms"],
     ["distributor", "With key distributor"],
-    ["bearer", "With key bearer"],
+    ["bearer", "With room rep"],
   ];
 
   return (
@@ -352,7 +352,7 @@ function RoomKey({
           {(
             [
               ["distributor", distributor || !room.distributors.length ? "With key distributor" : `With ${room.distributors.join(" or ")}`],
-              ["bearer", "With key bearer"],
+              ["bearer", "With room rep"],
             ] as const
           ).map(([s, label]) => (
             <button

@@ -20,6 +20,8 @@ import { CampError, type RegistrationStatus } from "./types";
 export type ScanMode = "checkin" | "shirt";
 
 export type Arrival = {
+  /** The key distributor their room was given to, if one. */
+  key_owner?: string | null;
   id: string;
   camp_id: string;
   full_name: string;
@@ -43,7 +45,8 @@ export type Arrival = {
 const SELECT = `SELECT r.id, r.camp_id, r.full_name, r.fellowship, r.pfcc, r.status, r.price_pesewas, r.paid_pesewas, r.room_type_id, r.gender, t.name AS room_type_name,
     x.label AS room_label, bl.name AS room_block, r.health_notes, r.checked_in_at, r.shirt_size, r.shirt_given_at,
     (SELECT group_concat(o.full_name, ', ') FROM camp_room_assignments b JOIN camp_registrations o ON o.id = b.registration_id
-       WHERE b.room_id = a.room_id AND b.registration_id <> r.id) AS roommates
+       WHERE b.room_id = a.room_id AND b.registration_id <> r.id) AS roommates,
+    (SELECT ko.holder_name FROM camp_key_owners ko WHERE ko.room_id = a.room_id) AS key_owner
   FROM camp_registrations r
   JOIN camp_room_types t ON t.id = r.room_type_id
   LEFT JOIN camp_room_assignments a ON a.registration_id = r.id
@@ -74,6 +77,11 @@ async function personFor(campId: string, registrationId: string, scope: Scope) {
 
 /** A key distributor scanned someone of another room type (or the other half of a shared one): who to send them to. */
 async function otherRoomType(person: Arrival, mine: string) {
+  // Their room was given to one distributor: that's who.
+  if (person.key_owner) {
+    const where = person.room_type_id === mine ? `room ${person.room_label}, which is ${person.key_owner}'s` : person.room_type_name;
+    return `${person.full_name} is in ${where}. Send them to ${person.key_owner}.`;
+  }
   const names = await query<{ holder_name: string }>(
     "app",
     `SELECT holder_name FROM camp_leader_codes WHERE scope_kind = 'keys' AND scope_value = ? AND (scope_gender IS NULL OR scope_gender = ?)
@@ -204,7 +212,11 @@ export async function markScan(actor: string, campId: string, registrationId: st
   ]);
   // Checking in gives a bed: their own room if they have one, else one is found or opened for them.
   const room = mode === "checkin" ? await roomOnCheckIn(actor, person.id) : null;
-  return { person: forViewer((await getArrival(person.id))!, scope), already: false, room };
+  const after = (await getArrival(person.id))!;
+  // A distributor checked in someone whose new bed is in another distributor's room: say who has that key.
+  const elsewhere = room && scope.kind === "room_type" && scope.holder && after.key_owner && after.key_owner !== scope.holder;
+  const told = elsewhere ? { ...room, warning: [room.warning, `Room ${after.room_label} is ${after.key_owner}'s. Send them to ${after.key_owner} for the key.`].filter(Boolean).join(" ") } : room;
+  return { person: forViewer(after, scope), already: false, room: told };
 }
 
 export async function undoScan(actor: string, campId: string, registrationId: string, mode: ScanMode, scope: Scope = ALL) {

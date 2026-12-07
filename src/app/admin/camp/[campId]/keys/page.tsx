@@ -25,7 +25,9 @@ export default async function KeysPage({ params, searchParams }: { params: Promi
   if (!camp) notFound();
   const scope = scopeFor(staff);
   const rows = await listKeyRooms(camp.id, scope);
-  const half = scope.kind === "room_type" && scope.gender ? (scope.gender === "male" ? " · men's rooms" : " · women's rooms") : "";
+  // Say men's or women's only when all their rooms are; rooms can be moved between people.
+  const genders = new Set(rows.map((r) => r.gender));
+  const half = genders.size === 1 && scope.kind === "room_type" && (scope.gender || rows.some((r) => r.key_owner)) ? (genders.has("male") ? " · men's rooms" : " · women's rooms") : "";
   const type = rows[0] ? `${rows[0].room_type_name}${half}` : "";
   return (
     <div className="flex flex-col gap-5">

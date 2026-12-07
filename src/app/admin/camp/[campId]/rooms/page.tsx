@@ -13,6 +13,7 @@ import { NoAccess, pageStaff } from "../../access";
 import { AllRooms } from "./AllRooms";
 import { AssignBoard } from "./AssignBoard";
 import { KeyBearers } from "./KeyBearers";
+import { Distributors, MoveRooms } from "./KeySplit";
 import { RoomTypesTab } from "./RoomTypesTab";
 
 export const metadata: Metadata = { title: "Rooms" };
@@ -35,7 +36,7 @@ export default async function RoomsPage({
   searchParams,
 }: {
   params: Promise<{ campId: string }>;
-  searchParams: Promise<{ tab?: string; pool?: string; who?: string; type?: string }>;
+  searchParams: Promise<{ tab?: string; view?: string; pool?: string; who?: string; type?: string }>;
 }) {
   const staff = await pageStaff("coordinator");
   if (!staff) return <NoAccess />;
@@ -55,7 +56,42 @@ export default async function RoomsPage({
   if (tab === "types") body = <RoomTypesTab campId={camp.id} roomTypes={roomTypes} blocks={blocks} />;
   else if (tab === "keys") {
     const rows = await listKeyRooms(camp.id, { kind: "all" });
-    const keys = <KeyBearers campId={camp.id} rows={rows} team={await listKeyDistributors(camp.id, rows)} />;
+    const team = await listKeyDistributors(camp.id, rows);
+    const view = query.view === "distributors" || query.view === "move" ? query.view : "";
+    const types = [...roomTypes]
+      .sort((a, b) => a.capacity - b.capacity || a.name.localeCompare(b.name))
+      .map((t) => ({ id: t.id, name: t.name, rooms: rows.filter((r) => r.room_type_id === t.id).length }));
+    const inner =
+      view === "distributors" ? (
+        <Distributors campId={camp.id} types={types} team={team} />
+      ) : view === "move" ? (
+        <MoveRooms campId={camp.id} types={types} rows={rows} team={team} />
+      ) : (
+        <KeyBearers campId={camp.id} rows={rows} team={team} />
+      );
+    const keys = (
+      <>
+        <nav aria-label="Keys" className="flex gap-6 overflow-x-auto border-b border-stone-border">
+          {(
+            [
+              ["", "Room keys"],
+              ["distributors", "Distributors"],
+              ["move", "Move rooms"],
+            ] as const
+          ).map(([v, label]) => (
+            <Link
+              key={v}
+              href={v ? `?tab=keys&view=${v}` : "?tab=keys"}
+              aria-current={view === v ? "page" : undefined}
+              className={cn("-mb-px flex h-11 flex-none items-center border-b-2 text-sm font-medium", view === v ? "border-soot text-ink-black" : "border-transparent text-warm-gray hover:text-ink-black")}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+        {inner}
+      </>
+    );
     // A draft camp is a practice camp: its distributors rehearse by scanning passes off this screen.
     body =
       camp.status === "draft" ? (
