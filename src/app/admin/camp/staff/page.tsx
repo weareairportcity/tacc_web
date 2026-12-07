@@ -66,7 +66,7 @@ export default async function CampStaffPage() {
           <MedicalCode codes={codes} />
         </ToastProvider>
       </section>
-      <section className="flex flex-col gap-3 pt-4">
+      <section id="key-distributors" className="flex scroll-mt-20 flex-col gap-3 pt-4">
         <h2 className={titleClass}>Key distributors</h2>
         <p className="text-sm text-warm-gray">
           Each key distributor gets their own code for one room type, at the same address. They scan in people of that room type (only those who&apos;ve paid in

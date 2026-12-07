@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { KeyRound, LayoutGrid, List, MessageSquare, Phone, Search } from "lucide-react";
+import { KeyRound, LayoutGrid, List, MessageSquare, Phone, Search, Settings2 } from "lucide-react";
 import { Busy } from "@/components/camp/brand";
 import { Sheet } from "@/components/camp/sheet";
 import { useToast } from "@/components/camp/toast";
 import { formatAccraWhen, inputClass, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
-import type { KeyEvent, KeyRoom } from "@/lib/camp/room-keys";
+import type { KeyDistributor, KeyEvent, KeyRoom } from "@/lib/camp/room-keys";
 import { cn } from "@/lib/utils";
 import { giveKeyAction, keyHistoryAction, takeKeyAction } from "../../actions";
 import { PersonPanel, type Mode } from "../people/PersonPanel";
@@ -17,6 +18,23 @@ import { Building, blockRuns } from "./AllRooms";
 const localPhone = (p: string) => (/^233\d{9}$/.test(p) ? `0${p.slice(3, 5)} ${p.slice(5, 8)} ${p.slice(8)}` : p);
 
 type Show = "all" | "distributor" | "bearer";
+
+const ago = (iso: string) => {
+  const mins = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+  if (mins < 2) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+};
+
+const half = (g: KeyDistributor["gender"]) => (g === "male" ? " · men's rooms" : g === "female" ? " · women's rooms" : "");
+const theirs = (d: KeyDistributor, r: KeyRoom) => r.room_type_id === d.room_type_id && (!d.gender || r.gender === d.gender);
+
+/** Where a key is that isn't handed out: with its distributor, by name (coordinators), or "key distributor" (the distributor's own view). */
+export const keyWith = (r: KeyRoom, distributor: boolean) =>
+  r.holder ? r.holder.full_name : distributor ? "With key distributor" : r.distributors.length ? `With ${r.distributors.join(" or ")}` : "With the coordinators";
 
 /**
  * Each room's key: with the key distributors, or with one person in the room
@@ -27,12 +45,15 @@ type Show = "all" | "distributor" | "bearer";
  * paid), take it back, and see its history. Coordinators see every room; a
  * key distributor their own (their room type, or its men's or women's half).
  */
-export function KeyBearers({ campId, rows, distributor = false }: { campId: string; rows: KeyRoom[]; distributor?: boolean }) {
+export function KeyBearers({ campId, rows, distributor = false, team }: { campId: string; rows: KeyRoom[]; distributor?: boolean; team?: KeyDistributor[] }) {
   const router = useRouter();
   const params = useSearchParams();
   const [q, setQ] = useState("");
   const [show, setShow] = useState<Show>("all");
   const [view, setView] = useState<"plan" | "list">("plan");
+  // Coordinators: one distributor's rooms only.
+  const [whoId, setWhoId] = useState<string | null>(null);
+  const who = team?.find((d) => d.id === whoId) ?? null;
   const [roomId, setRoomId] = useState<string | null>(params.get("room"));
   const [person, setPerson] = useState<{ id: string; mode: Mode } | null>(null);
   const room = rows.find((r) => r.id === roomId) ?? null;
@@ -42,12 +63,13 @@ export function KeyBearers({ campId, rows, distributor = false }: { campId: stri
     () =>
       rows.filter(
         (r) =>
-          !term ||
+          (!who || theirs(who, r)) &&
+          (!term ||
           r.label.toLowerCase().includes(term) ||
           r.room_type_name.toLowerCase().includes(term) ||
-          r.occupants.some((o) => o.full_name.toLowerCase().includes(term) || o.fellowship.toLowerCase().includes(term)),
+          r.occupants.some((o) => o.full_name.toLowerCase().includes(term) || o.fellowship.toLowerCase().includes(term))),
       ),
-    [rows, term],
+    [rows, term, who],
   );
   const counts = { all: matching.length, distributor: matching.filter((r) => !r.holder).length, bearer: matching.filter((r) => r.holder).length };
   const shown = matching.filter((r) => show === "all" || (show === "bearer" ? r.holder : !r.holder));
@@ -60,8 +82,74 @@ export function KeyBearers({ campId, rows, distributor = false }: { campId: stri
   return (
     <div className="flex flex-col gap-4">
       <p className="text-[15px] text-warm-gray">
-        {rows.length} {rows.length === 1 ? "room" : "rooms"}, {rows.filter((r) => r.occupied > 0).length} with people in. {counts.bearer} {counts.bearer === 1 ? "key is" : "keys are"} handed out.
+        {rows.length} {rows.length === 1 ? "room" : "rooms"}, {rows.filter((r) => r.occupied > 0).length} with people in. {rows.filter((r) => r.holder).length}{" "}
+        {rows.filter((r) => r.holder).length === 1 ? "key is" : "keys are"} handed out.
       </p>
+
+      {team && (
+        <section aria-labelledby="key-team" className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="key-team" className="text-[17px] font-medium">
+              Key distributors <span className="font-normal text-warm-gray tabular-nums">{team.length}</span>
+            </h2>
+            <Link href="/admin/camp/staff#key-distributors" className="cm-press inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-cyan-deep hover:bg-cyan-tint">
+              <Settings2 className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> Manage codes
+            </Link>
+          </div>
+          {team.length === 0 ? (
+            <p className="rounded-[10px] border border-stone-border bg-white px-4 py-3.5 text-[15px] text-warm-gray">No key distributors yet. Make their codes in Staff.</p>
+          ) : (
+            <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {team.map((d) => {
+                const on = whoId === d.id;
+                return (
+                  <li key={d.id}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setWhoId(on ? null : d.id)}
+                      className={cn(
+                        "cm-press flex w-full flex-col gap-1 rounded-[12px] border bg-white px-4 py-3 text-left transition-colors",
+                        on ? "border-soot ring-1 ring-soot" : "border-stone-border hover:border-stone-muted",
+                      )}
+                    >
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="truncate font-medium">{d.name}</span>
+                        <span className="flex-none text-[12px] text-warm-gray" suppressHydrationWarning>
+                          {d.last_seen ? `Seen ${ago(d.last_seen)}` : "Not signed in yet"}
+                        </span>
+                      </span>
+                      <span className="truncate text-[13px] text-warm-gray">
+                        {d.room_type_name}
+                        {half(d.gender)}
+                      </span>
+                      <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-[13px] tabular-nums">
+                        <span>
+                          <strong className="font-medium">{d.keys_in}</strong> <span className="text-warm-gray">keys in hand</span>
+                        </span>
+                        <span>
+                          <strong className="font-medium">{d.keys_out}</strong> <span className="text-warm-gray">out</span>
+                        </span>
+                        <span>
+                          <strong className="font-medium">{d.checked_in}</strong> <span className="text-warm-gray">of {d.coming} checked in</span>
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {who && (
+            <p className="text-[14px] text-warm-gray">
+              Showing {who.name}&apos;s {who.rooms} {who.rooms === 1 ? "room" : "rooms"}.{" "}
+              <button type="button" onClick={() => setWhoId(null)} className="font-medium text-cyan-deep underline-offset-2 hover:underline">
+                Show every room
+              </button>
+            </p>
+          )}
+        </section>
+      )}
 
       <label className="relative flex">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-warm-gray" strokeWidth={1.6} aria-hidden="true" />
@@ -132,7 +220,11 @@ export function KeyBearers({ campId, rows, distributor = false }: { campId: stri
               rooms={b.rooms}
               onOpen={(r) => setRoomId(r.id)}
               action="Open for its key."
-              mark={(r) => (r.holder ? { node: <KeyRound className="h-3.5 w-3.5 text-cyan-edge" strokeWidth={2} />, words: `Key with ${r.holder.full_name}` } : null)}
+              mark={(r) =>
+                r.holder
+                  ? { node: <KeyRound className="h-3.5 w-3.5 text-cyan-edge" strokeWidth={2} />, words: `Key with ${r.holder.full_name}` }
+                  : { node: null, words: `Key ${keyWith(r, distributor).toLowerCase()}` }
+              }
             />
           ))}
         </div>
@@ -143,7 +235,7 @@ export function KeyBearers({ campId, rows, distributor = false }: { campId: stri
               <button type="button" onClick={() => setRoomId(r.id)} className="cm-row flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left text-sm">
                 <KeyRound className={cn("h-[18px] w-[18px] flex-none", r.holder ? "text-cyan-edge" : "text-ash-gray")} strokeWidth={1.6} aria-hidden="true" />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium">{r.holder ? r.holder.full_name : "With key distributor"}</span>
+                  <span className="truncate font-medium">{keyWith(r, distributor)}</span>
                   <span className="truncate text-[13px] text-warm-gray">
                     {r.holder
                       ? `Key bearer · given by ${r.given_by ?? "a coordinator"}`
@@ -256,7 +348,7 @@ function RoomKey({
         <div role="radiogroup" aria-label="Where the key is" className="grid grid-cols-2 gap-1 rounded-full border border-stone-border bg-white p-1">
           {(
             [
-              ["distributor", "With key distributor"],
+              ["distributor", distributor || !room.distributors.length ? "With key distributor" : `With ${room.distributors.join(" or ")}`],
               ["bearer", "With key bearer"],
             ] as const
           ).map(([s, label]) => (

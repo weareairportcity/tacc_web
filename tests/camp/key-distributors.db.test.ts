@@ -18,7 +18,7 @@ const { scopeFor } = await import("@/lib/camp/reports");
 const { assertRole } = await import("@/lib/camp/roles");
 const { createRoom, createRoomType } = await import("@/lib/camp/rooms");
 const { assignPerson } = await import("@/lib/camp/assignments");
-const { giveKey, keyHistory, listKeyRooms, takeKey } = await import("@/lib/camp/room-keys");
+const { giveKey, keyHistory, listKeyDistributors, listKeyRooms, takeKey } = await import("@/lib/camp/room-keys");
 const { register } = await import("@/lib/camp/registrations");
 const { teamOwner } = await import("@/lib/camp/team-app");
 const { validateStaff } = await import("@/lib/camp/staff");
@@ -151,6 +151,20 @@ describe("key distributors", () => {
 
     // Keys: her rooms only.
     expect(await giveKey(me.email, teamOwner(me), camp.id, men, kofi.id, scope)).toEqual({ already: false });
+
+    // Coordinators' Rooms › Keys: each room names its distributor, and each distributor has their numbers.
+    const all = await listKeyRooms(camp.id, { kind: "all" });
+    expect(all.map((r) => [r.label, r.distributors, r.holder?.full_name ?? null])).toEqual([
+      ["C1-323", ["Eunice Attabra"], "Kofi Man"],
+      ["C2-371", ["Nana Yaa Amoakohene"], null],
+    ]);
+    const team = await listKeyDistributors(camp.id, all);
+    expect(team.map((d) => [d.name, d.gender, d.rooms, d.keys_in, d.keys_out, d.checked_in, d.coming])).toEqual([
+      ["Eunice Attabra", "male", 1, 0, 1, 1, 1],
+      ["Nana Yaa Amoakohene", "female", 1, 1, 0, 0, 1],
+    ]);
+    // Eunice signed in above. (Nana Yaa's "last seen" is kept by name, so the shared test database may remember an earlier run.)
+    expect(team[0].last_seen).not.toBeNull();
     await markScan(ACTOR, camp.id, ama.id, "checkin");
     await expect(giveKey(me.email, teamOwner(me), camp.id, women, ama.id, scope)).rejects.toThrow(/isn't one of yours/);
   });

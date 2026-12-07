@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Keys" };
 
 /**
  * A key distributor's keys: every room of their room type with someone in
- * it. Coordinators have the same list under Rooms › Key bearers (a key
+ * it. Coordinators have the same list under Rooms › Keys (a key
  * notification's link sends them there).
  */
 export default async function KeysPage({ params, searchParams }: { params: Promise<{ campId: string }>; searchParams: Promise<{ room?: string }> }) {

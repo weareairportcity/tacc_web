@@ -3,7 +3,7 @@ import { auditStatement } from "./audit";
 import { checkId } from "./camps";
 import { CONTACT_PHONE_SQL } from "./contact";
 import { listRoomsWithOccupants } from "./assignments";
-import { leaderName } from "./leader-name";
+import { leaderActor, leaderName } from "./leader-name";
 import { sendCampText } from "./sms-log";
 import { firstName, SIGN_OFF } from "./sms";
 import type { Scope } from "./scope";
@@ -31,7 +31,44 @@ export type KeyRoom = Omit<RoomWithOccupants, "occupants"> & {
   /** Who handed it over ("Aba Johnson (key distributor)" or a coordinator), and when. */
   given_by: string | null;
   given_at: string | null;
+  /** The key distributors this room belongs to, by name: who has its key while it isn't handed out. */
+  distributors: string[];
 };
+
+/** A key distributor and how they're getting on, for Rooms › Keys. */
+export type KeyDistributor = {
+  id: string;
+  name: string;
+  room_type_id: string;
+  room_type_name: string;
+  /** Their half of a shared room type, or null for all of it. */
+  gender: "male" | "female" | null;
+  rooms: number;
+  /** Keys still with them, and keys they (or a coordinator) have handed to bearers. */
+  keys_in: number;
+  keys_out: number;
+  /** People of their room type (or half) checked in, of everyone coming. */
+  checked_in: number;
+  coming: number;
+  /** When they last had Commune open, or signed in; null if never. */
+  last_seen: string | null;
+};
+
+type DistributorCode = { id: string; holder_name: string; scope_value: string; scope_gender: "male" | "female" | null; room_type_name: string; last_used_at: string | null };
+
+/** This camp's key distributor codes that are on, with their room type. */
+const distributorCodes = (campId: string) =>
+  query<DistributorCode>(
+    "app",
+    `SELECT k.id, k.holder_name, k.scope_value, k.scope_gender, t.name AS room_type_name, k.last_used_at
+     FROM camp_leader_codes k JOIN camp_room_types t ON t.id = k.scope_value
+     WHERE k.scope_kind = 'keys' AND k.revoked_at IS NULL AND k.holder_name IS NOT NULL AND t.camp_id = ?
+     ORDER BY t.capacity, t.name, k.scope_gender DESC, k.holder_name COLLATE NOCASE`,
+    [campId],
+  );
+
+const covers = (c: DistributorCode, room: { room_type_id: string; gender: string }) =>
+  room.room_type_id === c.scope_value && (!c.scope_gender || room.gender === c.scope_gender);
 
 export type KeyEvent = { at: string; action: "give" | "take"; by: string; bearer: string };
 
@@ -46,7 +83,7 @@ export const roomInScope = (room: { room_type_id: string; gender: string }, scop
 /** Every room, empty ones too, with where its key is. A key distributor's scope keeps it to their rooms. */
 export async function listKeyRooms(campId: string, scope: Scope): Promise<KeyRoom[]> {
   checkId(campId, "camp");
-  const [rooms, makers, phones, holders] = await Promise.all([
+  const [rooms, makers, phones, holders, codes] = await Promise.all([
     listRoomsWithOccupants(campId),
     query<{ entity_id: string; actor: string }>("app", "SELECT entity_id, actor FROM camp_audit_log WHERE camp_id = ? AND action = 'room.create'", [campId]),
     query<{ id: string; phone: string }>(
@@ -60,6 +97,7 @@ export async function listKeyRooms(campId: string, scope: Scope): Promise<KeyRoo
        FROM camp_room_keys k LEFT JOIN camp_registrations r ON r.id = k.bearer_id WHERE k.camp_id = ?`,
       [campId],
     ),
+    distributorCodes(campId),
   ]);
   const maker = new Map(makers.map((m) => [m.entity_id, m.actor.startsWith("attendee:") ? m.actor.slice("attendee:".length) : null]));
   const phone = new Map(phones.map((p) => [p.id, p.phone]));
@@ -79,8 +117,49 @@ export async function listKeyRooms(campId: string, scope: Scope): Promise<KeyRoo
         holder: h?.bearer_id && h.full_name ? { registration_id: h.bearer_id, full_name: h.full_name } : null,
         given_by: h?.bearer_id ? who(h.given_by) : null,
         given_at: h?.bearer_id ? h.given_at : null,
+        distributors: codes.filter((c) => covers(c, r)).map((c) => c.holder_name),
       };
     });
+}
+
+/** Rooms › Keys: each key distributor of the camp with their keys in hand and out, check-ins and when last seen. */
+export async function listKeyDistributors(campId: string, rooms: KeyRoom[]): Promise<KeyDistributor[]> {
+  checkId(campId, "camp");
+  const codes = await distributorCodes(campId);
+  if (!codes.length) return [];
+  const [people, seen] = await Promise.all([
+    query<{ room_type_id: string; gender: string; coming: number; checked_in: number }>(
+      "app",
+      `SELECT room_type_id, gender, COUNT(*) AS coming, SUM(checked_in_at IS NOT NULL) AS checked_in
+       FROM camp_registrations WHERE camp_id = ? AND status <> 'cancelled' AND deleted_at IS NULL GROUP BY room_type_id, gender`,
+      [campId],
+    ),
+    query<{ actor: string; last_seen: string }>(
+      "app",
+      `SELECT actor, last_seen FROM camp_presence WHERE actor IN (${codes.map(() => "?").join(", ")})`,
+      codes.map((c) => leaderActor("keys", c.scope_value, c.holder_name)),
+    ),
+  ]);
+  const lastSeen = new Map(seen.map((s) => [s.actor, s.last_seen]));
+  return codes.map((c) => {
+    const mine = rooms.filter((r) => covers(c, r));
+    const group = people.filter((p) => covers(c, p));
+    const presence = lastSeen.get(leaderActor("keys", c.scope_value, c.holder_name)) ?? null;
+    const latest = [presence, c.last_used_at].filter((x): x is string => !!x).sort().pop() ?? null;
+    return {
+      id: c.id,
+      name: c.holder_name,
+      room_type_id: c.scope_value,
+      room_type_name: c.room_type_name,
+      gender: c.scope_gender,
+      rooms: mine.length,
+      keys_in: mine.filter((r) => !r.holder).length,
+      keys_out: mine.filter((r) => r.holder).length,
+      checked_in: group.reduce((n, g) => n + Number(g.checked_in ?? 0), 0),
+      coming: group.reduce((n, g) => n + Number(g.coming), 0),
+      last_seen: latest,
+    };
+  });
 }
 
 /** One room's key history, newest first. */

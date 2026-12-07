@@ -65,7 +65,7 @@ const BAR = ["", "/people", "/check-in", "/rooms"];
 const ROOM_TABS = [
   ["", "All rooms"],
   ["assign", "Place people"],
-  ["keys", "Key bearers"],
+  ["keys", "Keys"],
   ["types", "Room types"],
 ] as const;
 
