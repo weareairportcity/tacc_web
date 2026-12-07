@@ -61,6 +61,8 @@ describe("camp migrations", () => {
     await apply();
     expect(await tables()).toEqual(expected);
 
+    await down("0045_read_indexes");
+    expect(await tables()).toEqual(expected);
     await down("0044_camp_key_gender");
     expect(await tables()).toEqual(expected);
     await down("0043_camp_key_distributors");
