@@ -11,6 +11,7 @@ import { ArrivalFields } from "@/components/camp/ArrivalFields";
 import type { ArrivalInput } from "@/lib/camp/arrival";
 import { changeMyFellowshipAction, changeMyGenderAction, updateMyArrivalAction, updateMyDetailsAction } from "../../actions";
 import { DeleteMe } from "../DeleteMe";
+import { PhoneChange } from "./PhoneChange";
 
 const fieldset = "m-0 flex flex-col gap-4 rounded-2xl border border-stone-border bg-white p-5 shadow-seline-card";
 
@@ -168,9 +169,7 @@ export function DetailsForm({
           <Field label="Full name">
             <input required autoComplete="name" className={inputClass} value={v.full_name} onChange={set("full_name")} />
           </Field>
-          <Field label="Phone number" hint="To change it, ask a coordinator.">
-            <input readOnly aria-readonly className={`${inputClass} bg-stone-canvas text-[#57534e]`} value={/^233\d{9}$/.test(phone) ? `0${phone.slice(3)}` : phone} />
-          </Field>
+          <PhoneChange slug={slug} phone={phone} />
           <Field label="Email" hint="For your receipts.">
             <input required type="email" autoComplete="email" className={inputClass} value={v.email} onChange={set("email")} />
           </Field>

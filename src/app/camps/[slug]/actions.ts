@@ -18,6 +18,7 @@ import { createComplaint, MAX_COMPLAINT } from "@/lib/camp/complaints";
 import { putMedia } from "@/lib/cf";
 import { changeFellowship } from "@/lib/camp/fellowship";
 import { changeGender } from "@/lib/camp/gender";
+import { confirmPhoneChange, startPhoneChange } from "@/lib/camp/phone-change";
 import { askForRefund, askForRoomChange, withdrawRequest } from "@/lib/camp/requests";
 import { makeToken, readToken } from "@/lib/camp/tokens";
 import { campOrigin as origin } from "@/lib/camp/origin";
@@ -321,6 +322,16 @@ function mine<T>(slug: string, fn: (me: Registration, camp: Awaited<ReturnType<t
 
 export async function updateMyDetailsAction(slug: string, input: ProfileInput) {
   return mine(slug, (me) => updateProfile(`attendee:${me.id}`, me.id, input).then(() => null));
+}
+
+/** Your details › Phone number: texts a code to the new number. */
+export async function startPhoneChangeAction(slug: string, phone: string) {
+  return mine(slug, (me, camp) => startPhoneChange(me, camp.name, String(phone ?? "")));
+}
+
+/** …and switches to it once the code is typed back. */
+export async function confirmPhoneChangeAction(slug: string, token: string, code: string) {
+  return mine(slug, (me, camp) => confirmPhoneChange(me, camp.name, String(token ?? ""), String(code ?? "")));
 }
 
 /** When and how they get to camp. Editable any time. */
