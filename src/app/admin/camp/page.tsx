@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowRight, CalendarDays, MapPin, Users } from "lucide-react";
 import { listCamps } from "@/lib/camp/camps";
+import { getRoomType } from "@/lib/camp/rooms";
 import { registrationPhase } from "@/lib/camp/registrations";
 import type { Camp } from "@/lib/camp/types";
 import { AdminTopBar } from "@/components/camp/AdminTopBar";
@@ -33,8 +34,11 @@ export default async function CampAdminHome() {
   const running = camps.filter((c) => c.status === "open" || c.status === "closed");
   // The medical team goes straight to its search.
   if (staff.role === "medical" && running.length >= 1) redirect(`/leaders/${running[0].id}/medical`);
-  // Key distributors go straight to Scan.
-  if (staff.role === "keys" && running.length >= 1) redirect(`/leaders/${running[0].id}/check-in`);
+  // Key distributors go straight to Scan, in the camp their room type belongs to (a draft practice camp included).
+  if (staff.role === "keys") {
+    const type = staff.scope_value ? await getRoomType(staff.scope_value) : null;
+    if (type) redirect(`/leaders/${type.camp_id}/check-in`);
+  }
   if (leader && running.length === 1) redirect(`/leaders/${running[0].id}/people`);
   // The Pastor goes straight to the running camp's report.
   if (pastor && running.length >= 1) redirect(`/admin/camp/${running[0].id}/report`);
