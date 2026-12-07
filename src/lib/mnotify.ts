@@ -18,6 +18,9 @@ function formatGhanaPhone(phone: string): string {
   return '233' + digits; // assume missing leading 0
 }
 
+/** Made-up numbers for test people: never texted. */
+export const isTestPhone = (phone: string) => /^(?:\+?233|0)00/.test(String(phone).replace(/\s/g, ''));
+
 /** Commune's (camp) texts come from their own approved sender ID. */
 export const COMMUNE_SENDER = 'Commune';
 
@@ -28,7 +31,9 @@ export async function sendSMS(recipient: string | string[], message: string, sen
     return false;
   }
 
-  const recipients = (Array.isArray(recipient) ? recipient : [recipient]).map(formatGhanaPhone);
+  // 233000…: made-up numbers for test people (Commune's key test camp). No real number starts 000, and none is ever texted.
+  const recipients = (Array.isArray(recipient) ? recipient : [recipient]).map(formatGhanaPhone).filter((p) => !isTestPhone(p));
+  if (!recipients.length) return false;
   // Logged without the full number: Vercel logs aren't the place for phone numbers.
   const formattedPhone = recipients.length === 1 ? `…${recipients[0].slice(-3)}` : `${recipients.length} recipients`;
   const url = `https://api.mnotify.com/api/sms/quick?key=${MNOTIFY_API_KEY}`;
