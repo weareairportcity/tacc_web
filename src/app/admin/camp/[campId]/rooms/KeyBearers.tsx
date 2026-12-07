@@ -234,20 +234,23 @@ export function KeyBearers({ campId, rows, distributor = false, team }: { campId
             <li key={r.id} className="border-t border-stone-border first:border-t-0">
               <button type="button" onClick={() => setRoomId(r.id)} className="cm-row flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left text-sm">
                 <KeyRound className={cn("h-[18px] w-[18px] flex-none", r.holder ? "text-cyan-edge" : "text-ash-gray")} strokeWidth={1.6} aria-hidden="true" />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium">{keyWith(r, distributor)}</span>
-                  <span className="truncate text-[13px] text-warm-gray">
+                {/* The room leads; where its key is follows. */}
+                <span className="flex flex-none flex-col">
+                  <span className="text-[16px] leading-tight font-medium tabular-nums whitespace-nowrap">{r.label}</span>
+                  <span className="text-[13px] tabular-nums text-warm-gray">
+                    {r.occupied} of {r.capacity} · {r.gender === "male" ? "men" : "women"}
+                  </span>
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col items-end text-right">
+                  <span className={cn("max-w-full truncate font-medium", r.holder ? "text-ink-black" : "text-warm-gray")}>
+                    {r.holder ? `Key with ${r.holder.full_name}` : keyWith(r, distributor)}
+                  </span>
+                  <span className="max-w-full truncate text-[13px] text-warm-gray">
                     {r.holder
-                      ? `Key bearer · given by ${r.given_by ?? "a coordinator"}`
+                      ? `Given by ${r.given_by ?? "a coordinator"}`
                       : r.suggested
                         ? `Suggested: ${r.occupants.find((o) => o.registration_id === r.suggested)?.full_name ?? ""}`
                         : "Empty room"}
-                  </span>
-                </span>
-                <span className="flex flex-col items-end">
-                  <span className="font-medium">{r.label}</span>
-                  <span className="text-[13px] tabular-nums text-warm-gray">
-                    {r.occupied} of {r.capacity} · {r.gender === "male" ? "men" : "women"}
                   </span>
                 </span>
               </button>
