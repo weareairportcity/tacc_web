@@ -6,7 +6,8 @@ import { getCamp, ID } from "@/lib/camp/camps";
 import { listKeyDistributors, listKeyRooms } from "@/lib/camp/room-keys";
 import { listRoomSmsPending } from "@/lib/camp/room-sms";
 import { listRoomBlocks, listRoomTypes } from "@/lib/camp/rooms";
-import { headlineClass } from "@/components/camp/ui";
+import { ScanLine } from "lucide-react";
+import { headlineClass, secondaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 import { NoAccess, pageStaff } from "../../access";
 import { AllRooms } from "./AllRooms";
@@ -54,7 +55,19 @@ export default async function RoomsPage({
   if (tab === "types") body = <RoomTypesTab campId={camp.id} roomTypes={roomTypes} blocks={blocks} />;
   else if (tab === "keys") {
     const rows = await listKeyRooms(camp.id, { kind: "all" });
-    body = <KeyBearers campId={camp.id} rows={rows} team={await listKeyDistributors(camp.id, rows)} />;
+    const keys = <KeyBearers campId={camp.id} rows={rows} team={await listKeyDistributors(camp.id, rows)} />;
+    // A draft camp is a practice camp: its distributors rehearse by scanning passes off this screen.
+    body =
+      camp.status === "draft" ? (
+        <>
+          <Link href={`/admin/camp/${camp.id}/practice`} className={`${secondaryButtonClass} h-11 self-start`}>
+            <ScanLine className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> Practice passes to scan
+          </Link>
+          {keys}
+        </>
+      ) : (
+        keys
+      );
   } else if (tab === "") body = <AllRooms campId={camp.id} rooms={await listRoomsWithOccupants(camp.id)} roomTypes={roomTypes} blocks={blocks} />;
   else
     body = (
