@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createComplaint, listComplaints, listMyComplaints, markComplaintRead, openComplaintCount, resolveComplaint, unreadComplaints } from "@/lib/camp/complaints";
+import { createComplaint, listComplaints, listMyComplaints, markComplaintRead, openComplaintCount, reportingOpen, resolveComplaint, setReporting, unreadComplaints } from "@/lib/camp/complaints";
+import { getCamp } from "@/lib/camp/camps";
 import { listHistory } from "@/lib/camp/reports";
 import { getRegistration, register } from "@/lib/camp/registrations";
 import { ACTOR, attendee, openCamp } from "./helpers";
@@ -76,5 +77,19 @@ describe("complaints", () => {
     const entry = (await listHistory(camp.id, {})).find((e) => e.action === "complaint.resolve")!;
     expect([entry.actor, entry.person, entry.note]).toEqual([ACTOR, "Ama Mensah", "(Plumber came)"]);
     expect(await unreadComplaints(camp.id, "other@test.local")).toBe(0);
+  });
+});
+
+describe("the reporting switch", () => {
+  it("follows the camp dates until a coordinator turns it on or off", async () => {
+    const { camp } = await openCamp();
+    expect(camp.reporting).toBeNull();
+    expect(reportingOpen(camp, "2000-01-01")).toBe(false);
+    expect(reportingOpen(camp, camp.starts_on)).toBe(true);
+
+    await setReporting(ACTOR, camp.id, true);
+    expect(reportingOpen((await getCamp(camp.id))!, "2000-01-01")).toBe(true);
+    await setReporting(ACTOR, camp.id, false);
+    expect(reportingOpen((await getCamp(camp.id))!, camp.starts_on)).toBe(false);
   });
 });

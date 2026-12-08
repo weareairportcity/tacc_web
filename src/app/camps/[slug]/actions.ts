@@ -14,7 +14,7 @@ import { createGroup, joinByCode, leaveGroup, removeMember } from "@/lib/camp/gr
 import { AlreadyRegistered, findByCode, getRegistration, listPayments, register, resetCode, todayInGhana } from "@/lib/camp/registrations";
 import { assertReadyDetails, cancelMine, deleteMyDetails, setAnyRoom, setFullName, updateArrival, updateProfile } from "@/lib/camp/profile";
 import type { ArrivalInput } from "@/lib/camp/arrival";
-import { createComplaint, MAX_COMPLAINT } from "@/lib/camp/complaints";
+import { createComplaint, MAX_COMPLAINT, reportingOpen } from "@/lib/camp/complaints";
 import { putMedia } from "@/lib/cf";
 import { changeFellowship } from "@/lib/camp/fellowship";
 import { changeGender } from "@/lib/camp/gender";
@@ -526,7 +526,7 @@ const COMPLAINT_PHOTO_MAX = 450 * 1024;
 export async function submitComplaintAction(slug: string, form: FormData) {
   return mine(slug, async (me) => {
     const camp = await getCamp(me.camp_id);
-    if (camp && todayInGhana() < camp.starts_on) throw new CampError("Reporting opens when camp starts.");
+    if (camp && !reportingOpen(camp)) throw new CampError("Reporting is closed right now. Call the coordinators if you need something.");
     const text = String(form.get("body") ?? "");
     if (text.trim().length < 3) throw new CampError("Tell us what the problem is.");
     if (text.trim().length > MAX_COMPLAINT) throw new CampError(`Keep it to ${MAX_COMPLAINT} characters.`);

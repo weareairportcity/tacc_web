@@ -3,9 +3,9 @@ import { CONTACT_PHONE_SQL } from "./contact";
 import { auditStatement } from "./audit";
 import { checkId, getCamp } from "./camps";
 import { complaintReceived, complaintResolved } from "./notify";
-import { getRegistration } from "./registrations";
+import { getRegistration, todayInGhana } from "./registrations";
 import { inScope, scopeSql, type Scope } from "./scope";
-import { CampError, type Registration } from "./types";
+import { CampError, type Camp, type Registration } from "./types";
 
 /**
  * Complaints: an attendee reports a problem (words, and one small photo if
@@ -13,6 +13,18 @@ import { CampError, type Registration } from "./types";
  * PFCC are told in the app (never a text). A coordinator marks it resolved and
  * the person is thanked in the app. Everything has a time.
  */
+
+/** Whether people can send a report: the coordinators' switch, otherwise from the first day of camp. */
+export const reportingOpen = (camp: Pick<Camp, "starts_on" | "reporting">, today = todayInGhana()) => (camp.reporting === null ? today >= camp.starts_on : camp.reporting === 1);
+
+export async function setReporting(actor: string, campId: string, on: boolean) {
+  const camp = await getCamp(checkId(campId, "camp"));
+  if (!camp) throw new CampError("Unknown camp.");
+  await batch("app", [
+    { sql: "UPDATE camps SET reporting = ? WHERE id = ?", params: [on ? 1 : 0, camp.id] },
+    auditStatement({ actor, campId: camp.id, action: "camp.reporting", entity: "camp", entityId: camp.id, before: { reporting: camp.reporting }, after: { reporting: on ? 1 : 0 } }),
+  ]);
+}
 
 export type Complaint = {
   /** This viewer hasn't opened it yet. Only set when a viewer was given. */

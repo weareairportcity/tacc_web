@@ -51,6 +51,8 @@ export type Camp = {
   leader_reminders: number;
   /** 1: attendees must add an emergency contact and answer health before paying or picking roommates (Settings). */
   details_required: number;
+  /** Report a problem: null follows the camp dates, 1 on, 0 off. */
+  reporting: number | null;
   /** The arrival day that pays half (YYYY-MM-DD), or empty. See migration 0047. */
   half_price_day: string;
 };
@@ -60,7 +62,7 @@ export const CAMP_PHOTOS = ["logo", "banner", "venue_photo"] as const;
 export type CampPhoto = (typeof CAMP_PHOTOS)[number];
 
 /** What a coordinator fills in; id, slug and created_at are set on save. */
-export type CampInput = Omit<Camp, "id" | "created_at" | "slug" | "shirt_paid_only" | "shirts_on" | "help_phone" | "app_required" | "leader_reminders" | "details_required" | "half_price_day" | "momo_fee_bps" | `${CampPhoto}_url` | `${CampPhoto}_credit`> & {
+export type CampInput = Omit<Camp, "id" | "created_at" | "slug" | "shirt_paid_only" | "shirts_on" | "reporting" | "help_phone" | "app_required" | "leader_reminders" | "details_required" | "half_price_day" | "momo_fee_bps" | `${CampPhoto}_url` | `${CampPhoto}_credit`> & {
   /** Defaults to fee_bps. */
   momo_fee_bps?: number;
 };

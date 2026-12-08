@@ -14,6 +14,7 @@ import { batch } from "@/lib/cf";
 import { auditStatement } from "@/lib/camp/audit";
 import { requireCampRole } from "@/lib/camp/auth";
 import { createCamp, getCamp, setAppSwitch, setCampPhoto, setShirtPaidOnly, setShirtsOn, updateCamp, setHelpPhone, type AppSwitch } from "@/lib/camp/camps";
+import { setReporting } from "@/lib/camp/complaints";
 import { appDetails, sendBroadcast, sendLeaderToPerson, sendToPeople, type Audience, type Delivery } from "@/lib/camp/broadcast";
 import { notifyLeaders, pushMany } from "@/lib/camp/notify";
 import { leaderOwners, markTeamInstalled, teamOwner } from "@/lib/camp/team-app";
@@ -172,7 +173,15 @@ export async function setShirtRuleAction(campId: string, on: boolean) {
   });
 }
 
-/** Settings: whether registration asks for a T-shirt size. The scanner stays either way. */
+/** Complaints: whether people can send a report now. */
+export async function setReportingAction(campId: string, on: boolean) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    await setReporting(staff.email, String(campId), on === true);
+    return null;
+  });
+}
+
 /** Settings: the app and details switches. */
 export async function setAppSwitchAction(campId: string, which: AppSwitch, on: boolean) {
   return run(async () => {

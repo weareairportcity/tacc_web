@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeftRight, CalendarDays, Megaphone, Check, ChevronDown, ChevronRight, CircleSlash, Clock, Download, Lock, MessageSquareHeart, QrCode, RotateCcw, UserRound, Users, type LucideIcon } from "lucide-react";
 import { dayName } from "@/lib/camp/arrival";
 import { getMyRoom } from "@/lib/camp/assignments";
+import { reportingOpen } from "@/lib/camp/complaints";
 import { feedbackOpen, hasAnswered } from "@/lib/camp/feedback";
 import { getGroupFor } from "@/lib/camp/groups";
 import { formatCedis } from "@/lib/camp/money";
@@ -370,10 +371,10 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
             <Tile href={`/camps/${camp.slug}/me/room`} icon={ArrowLeftRight} label="Your room type" sub={`${me.room_type_name} · ${formatCedis(me.price_pesewas)}`} />
           )}
           {!cancelled &&
-            (todayInGhana() >= camp.starts_on ? (
+            (reportingOpen(camp) ? (
               <Tile href={`/camps/${camp.slug}/me/report`} icon={Megaphone} label="Report a problem" sub="Tell the coordinators and your leaders" />
             ) : (
-              <Tile icon={Megaphone} label="Report a problem" sub={`Opens ${formatDay(camp.starts_on)}`} state="locked" />
+              <Tile icon={Megaphone} label="Report a problem" sub={camp.reporting === null ? `Opens ${formatDay(camp.starts_on)}` : "Closed for now"} state="locked" />
             ))}
           {(!cancelled || me.paid_pesewas > 0) && (
             <Tile href={`/camps/${camp.slug}/me/cancel`} icon={RotateCcw} label={cancelled ? "Ask for a refund" : "Cancel or refund"} sub="Ask for money back" />

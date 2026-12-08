@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Check, ChevronDown, Clock, Lock } from "lucide-react";
-import { listMyComplaints } from "@/lib/camp/complaints";
+import { listMyComplaints, reportingOpen } from "@/lib/camp/complaints";
 import { campAndAttendee } from "@/lib/camp/session";
 import { todayInGhana } from "@/lib/camp/registrations";
 import { Intro } from "@/components/camp/subpage";
@@ -20,7 +20,9 @@ export default async function ReportPage({ params }: { params: Promise<{ slug: s
   if (!camp) notFound();
   if (!me) redirect(`/camps/${camp.slug}`);
   const mine = await listMyComplaints(me.id);
-  const started = todayInGhana() >= camp.starts_on;
+  const open = reportingOpen(camp);
+  // Before camp, with nobody having touched the switch, say when it opens.
+  const waiting = camp.reporting === null && todayInGhana() < camp.starts_on;
   const balance = me.price_pesewas - me.paid_pesewas;
   return (
     <div className="flex flex-col gap-6">
@@ -35,12 +37,12 @@ export default async function ReportPage({ params }: { params: Promise<{ slug: s
       >
         Tell us what&apos;s wrong. The coordinators and your leaders see it straight away, and you&apos;ll get a notification when it&apos;s resolved.
       </Intro>
-      {started ? (
+      {open ? (
         <ReportForm slug={camp.slug} />
       ) : (
         <p className="flex items-start gap-3 rounded-2xl border border-dashed border-stone-muted p-5 text-[15px] leading-relaxed text-warm-gray">
           <Lock className="mt-0.5 h-[18px] w-[18px] flex-none" strokeWidth={1.7} aria-hidden="true" />
-          <span>Reporting opens when camp starts on {day(camp.starts_on)}. Until then, call the coordinators if you need something.</span>
+          <span>{waiting ? `Reporting opens when camp starts on ${day(camp.starts_on)}. Until then,` : "Reporting is closed right now."} {waiting ? "call" : "Call"} the coordinators if you need something.</span>
         </p>
       )}
       {mine.length > 0 && (

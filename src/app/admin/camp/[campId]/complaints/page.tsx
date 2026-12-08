@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCamp, ID } from "@/lib/camp/camps";
-import { listComplaints } from "@/lib/camp/complaints";
+import { listComplaints, reportingOpen } from "@/lib/camp/complaints";
 import { scopeFor } from "@/lib/camp/reports";
 import { headlineClass } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../../access";
 import { ComplaintsList } from "./ComplaintsList";
+import { ReportingSwitch } from "./ReportingSwitch";
+import { todayInGhana } from "@/lib/camp/registrations";
 
 export const metadata: Metadata = { title: "Complaints" };
 
@@ -28,6 +30,13 @@ export default async function ComplaintsPage({ params, searchParams }: { params:
   return (
     <div className="flex flex-col gap-5">
       <h1 className={`${headlineClass} text-[34px]`}>Complaints</h1>
+      {!leader && (
+        <ReportingSwitch
+          campId={camp.id}
+          open={reportingOpen(camp)}
+          startsOn={camp.reporting === null && todayInGhana() < camp.starts_on ? new Date(`${camp.starts_on}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }) : null}
+        />
+      )}
       <ComplaintsList campId={camp.id} rows={rows} start={c ?? null} leader={leader} />
     </div>
   );
