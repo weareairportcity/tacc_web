@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { ServiceWorker } from "@/components/camp/ServiceWorker";
-import { Collector } from "@/components/camp/Collector";
 import { CookieNotice } from "@/components/camp/CookieNotice";
 import { Seen } from "@/components/camp/Seen";
 import { onLeadersSide } from "@/lib/camp/auth";
@@ -39,8 +38,7 @@ export default async function CampAdminLayout({ children }: { children: React.Re
       <AppKindMarker />
       {children}
       <ServiceWorker />
-      <Collector area={leader ? "leader" : "coordinator"} />
-      <Seen staff />
+      <Seen />
       <CookieNotice raised />
     </div>
   );

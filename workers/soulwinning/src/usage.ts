@@ -15,9 +15,6 @@ import { LIMITS, overLimit, periodStart, type Metric, type Month } from "./usage
  */
 
 const ACCOUNT_ID = "6e70b4f40ddf212a330df4b52379fbe9";
-/** Today's counts, which the stats job watches. */
-export type Usage = { day: string; worker_requests: number; d1_rows_read: number; d1_rows_written: number };
-
 type UsageEnv = AppEnv & { CF_ANALYTICS_TOKEN?: string; ALERT_PHONE?: string };
 
 // R2 charges writes and listings ("class A") apart from reads; deleting is free.
@@ -74,59 +71,11 @@ export async function readMonth(env: UsageEnv, now = new Date()): Promise<Month 
   };
 }
 
-export async function readUsage(env: UsageEnv, now = new Date()): Promise<Usage | null> {
-  if (!env.CF_ANALYTICS_TOKEN) return null;
-  const day = now.toISOString().slice(0, 10);
-  const query = `query ($account: String!, $start: Time!, $end: Time!, $day: Date!) {
-    viewer {
-      accounts(filter: { accountTag: $account }) {
-        workersInvocationsAdaptive(limit: 100, filter: { datetime_geq: $start, datetime_leq: $end }) {
-          sum { requests }
-        }
-        d1AnalyticsAdaptiveGroups(limit: 100, filter: { date_geq: $day, date_leq: $day }) {
-          sum { rowsRead rowsWritten }
-        }
-      }
-    }
-  }`;
-  const res = await fetch("https://api.cloudflare.com/client/v4/graphql", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` },
-    body: JSON.stringify({
-      query,
-      variables: { account: ACCOUNT_ID, start: `${day}T00:00:00Z`, end: now.toISOString(), day },
-    }),
-  });
-  const body = (await res.json()) as {
-    data?: {
-      viewer?: {
-        accounts?: {
-          workersInvocationsAdaptive?: { sum: { requests: number } }[];
-          d1AnalyticsAdaptiveGroups?: { sum: { rowsRead: number; rowsWritten: number } }[];
-        }[];
-      };
-    };
-    errors?: { message: string }[];
-  };
-  if (!res.ok || body.errors?.length) {
-    throw new Error(`analytics: ${body.errors?.map((e) => e.message).join("; ") ?? res.status}`);
-  }
-  const account = body.data?.viewer?.accounts?.[0];
-  const sum = <T,>(rows: T[] | undefined, pick: (r: T) => number) =>
-    (rows ?? []).reduce((n, r) => n + (pick(r) || 0), 0);
-  return {
-    day,
-    worker_requests: sum(account?.workersInvocationsAdaptive, (r) => r.sum.requests),
-    d1_rows_read: sum(account?.d1AnalyticsAdaptiveGroups, (r) => r.sum.rowsRead),
-    d1_rows_written: sum(account?.d1AnalyticsAdaptiveGroups, (r) => r.sum.rowsWritten),
-  };
-}
-
 /** Reads usage and texts ALERT_PHONE for anything newly past a warning level. */
 export async function checkUsage(env: UsageEnv, opts: { notify?: boolean } = {}) {
   const now = new Date();
-  const [usage, month] = await Promise.all([readUsage(env, now), readMonth(env, now)]);
-  if (!usage || !month) return { skipped: "CF_ANALYTICS_TOKEN not set" };
+  const month = await readMonth(env, now);
+  if (!month) return { skipped: "CF_ANALYTICS_TOKEN not set" };
 
   const since = periodStart(now);
   const report = (Object.keys(LIMITS) as Metric[]).map((metric) => ({
@@ -152,5 +101,5 @@ export async function checkUsage(env: UsageEnv, opts: { notify?: boolean } = {})
       if (await sendSms(env, env.ALERT_PHONE, message)) alerted.push(metric);
     }
   }
-  return { day: usage.day, since, report, alerted, usage };
+  return { since, report, alerted };
 }

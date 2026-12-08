@@ -10,7 +10,7 @@ export const LEGAL = {
   email: "",
   phone: "",
   dpcNumber: "",
-  updated: "7 December 2026",
+  updated: "8 December 2026",
 };
 
 export const legalContact = () =>

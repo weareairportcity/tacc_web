@@ -8,8 +8,8 @@ import { bulkCheck, payCancel, bulkInit, moolreTransactions, payCheck, payInit, 
 import { recount } from "./db";
 import { deletePhotos, signPaths } from "./photos";
 import { runSms, sendSms } from "./sms";
-import { statsHourly, statsToday } from "./stats";
-import { checkUsage, type Usage } from "./usage";
+import { statsHourly } from "./stats";
+import { checkUsage } from "./usage";
 import { HttpError, UUID, json, readJson, timingSafeEqual, type AppEnv } from "./util";
 
 /**
@@ -166,12 +166,10 @@ export async function handleAdmin(request: Request, env: AppEnv, path: string) {
       } while (cursor);
       return json({ removed });
     }
-    case "/v1/admin/stats/today":
-      return statsToday(env);
     case "/v1/admin/stats/hourly": {
-      // The hourly stats job on demand (tests; or to add a day up now). usage: pretend today's usage.
-      const { usage, now } = await readJson<{ usage?: Usage | null; now?: string }>(request);
-      return json(await statsHourly(env, usage ?? null, now ? new Date(now) : new Date()));
+      // The hourly tidy-up on demand (tests).
+      const { now } = await readJson<{ now?: string }>(request);
+      return json(await statsHourly(env, now ? new Date(now) : new Date()));
     }
     case "/v1/admin/usage": {
       // This month's usage against what the plan includes. notify:false = just look.

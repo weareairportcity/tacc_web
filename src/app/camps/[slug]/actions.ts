@@ -24,7 +24,7 @@ import { makeToken, readToken } from "@/lib/camp/tokens";
 import { campOrigin as origin } from "@/lib/camp/origin";
 import { campAndAttendee, currentAttendee, endAttendeeSession, signedInRegistration, startAttendeeSession } from "@/lib/camp/session";
 import { markAllRead } from "@/lib/camp/inbox";
-import { noteAccess, noteActive } from "@/lib/camp/logs";
+import { noteAccess } from "@/lib/camp/logs";
 import { CampError, type PaymentStatus, type Gender, type ProfileInput, type Registration, type RegistrationInput } from "@/lib/camp/types";
 import { sendCampText } from "@/lib/camp/sms-log";
 import { markInstalled, setTextsOnly } from "@/lib/camp/app-first";
@@ -150,13 +150,6 @@ export async function signOutAction() {
   const me = await signedInRegistration().catch(() => null);
   if (me) await noteAccess({ actor: `attendee:${me.id}`, role: "attendee", event: "sign_out", campId: me.camp_id });
   await endAttendeeSession();
-}
-
-/** "Came today", for active users and retention. The page calls it once a day per phone (Seen.tsx). */
-export async function attendeeSeenAction() {
-  const me = await signedInRegistration().catch(() => null);
-  if (me) noteActive(`attendee:${me.id}`, "attendee", me.camp_id);
-  return Boolean(me);
 }
 
 /** MoMo or card: sets the fee. Anything else counts as card, the dearer one. */

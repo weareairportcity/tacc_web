@@ -6,7 +6,7 @@ import { sendDailySummaries } from "./camp-summary";
 import { sendReminders } from "./notify";
 import { telegramHook } from "./telegram";
 import { deleteMedia, getMedia, postSongEvent, putMedia } from "./media";
-import { postVisit, statsHourly } from "./stats";
+import { statsHourly } from "./stats";
 import { getPhoto, putPhoto } from "./photos";
 import {
   getCampaign,
@@ -56,7 +56,7 @@ async function route(request: Request, env: AppEnv): Promise<Response> {
     return getMedia(request, env, decodeURIComponent(path.slice(1)));
   }
   if (method === "POST" && path === "/v1/sotw/events") return postSongEvent(request, env);
-  if (method === "POST" && path === "/v1/c/v") return postVisit(request, env);
+  if (method === "POST" && path === "/v1/c/v") return new Response(null, { status: 204 }); // pages opened before counting stopped
   // expressPay's post-url (the notice that a payment finished).
   if ((method === "POST" || method === "GET") && path === "/v1/camp/ep") return expressPayNotice(request, env);
   // Moolre's callback: only a nudge to ask Moolre again (src/camp.ts).
@@ -152,19 +152,15 @@ export default {
         .then((r) => console.log("camp reminders", JSON.stringify(r)))
         .catch((e) => console.error("camp reminders failed", e)),
     );
-    // Commune's counts go after the usage check: they pause themselves when today is busy.
     ctx.waitUntil(
       checkUsage(env as AppEnv)
-        .catch((e) => {
-          console.error("usage check failed", e);
-          return null;
-        })
-        .then((r) => {
-          if (r) console.log("usage", JSON.stringify({ ...r, usage: undefined }));
-          return statsHourly(env as AppEnv, (r && "usage" in r ? r.usage : null) ?? null, new Date(controller.scheduledTime));
-        })
-        .then((r) => console.log("stats", JSON.stringify(r)))
-        .catch((e) => console.error("stats failed", e)),
+        .then((r) => console.log("usage", JSON.stringify(r)))
+        .catch((e) => console.error("usage check failed", e)),
+    );
+    ctx.waitUntil(
+      statsHourly(env as AppEnv, new Date(controller.scheduledTime))
+        .then((r) => console.log("tidy-up", JSON.stringify(r)))
+        .catch((e) => console.error("tidy-up failed", e)),
     );
   },
 } satisfies ExportedHandler<Env>;

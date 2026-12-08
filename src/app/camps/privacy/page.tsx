@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CountToggle } from "@/components/camp/CountToggle";
 import { LegalPage } from "@/components/camp/LegalPage";
 import { LEGAL, legalContact } from "@/lib/camp/legal";
 
@@ -32,7 +31,6 @@ export default function PrivacyPage() {
           <li><strong className="font-medium">Room keys:</strong> if you hold your room&rsquo;s key, who handed it to you and when.</li>
           <li><strong className="font-medium">At camp:</strong> when you checked in, your room and your roommate group.</li>
           <li><strong className="font-medium">Signing in:</strong> when you signed in or out, the town and country your internet connection is in, and the kind of phone (&ldquo;Android 15 · Chrome&rdquo;). We keep this for 90 days, to keep accounts safe.</li>
-          <li><strong className="font-medium">Visits:</strong> which screens were opened, which buttons were used, how long things took to load, and errors, counted without your name or sign-in. See &ldquo;Counting visits&rdquo; below.</li>
           <li><strong className="font-medium">The Commune app:</strong> when you first opened Commune from your Home Screen, and the kind of phone (iPhone or Android). If you turn on notifications, an address for your phone from its notification service (Apple&rsquo;s, Google&rsquo;s or your browser&rsquo;s), and which kinds of notification you switched off. If you tap &ldquo;My phone can&rsquo;t do this&rdquo;, that you chose texts instead, and when.</li>
           <li><strong className="font-medium">Rating Commune</strong> after you&rsquo;ve paid in full, if you choose to: the stars and any comment, with your name, so we can help if something went wrong.</li>
           <li><strong className="font-medium">Messages from coordinators:</strong> the words of a message sent to many people, and how many got it in the app or by text. Who got each text isn&rsquo;t kept.</li>
@@ -46,7 +44,7 @@ export default function PrivacyPage() {
           <li>To run the camp: your place, payments, rooms, check-in and the messages about it.</li>
           <li>To send you updates about camp in the app, which is free, and only text people who can&rsquo;t get them there, since every text costs the church.</li>
           <li>To keep you safe at camp: emergency contacts, health notes and guardian details.</li>
-          <li>To keep Commune secure and working: the sign-in log, and noticing errors and slow screens.</li>
+          <li>To keep Commune secure and working: the sign-in log.</li>
           <li>To make Commune better: visit counts, as totals.</li>
         </ul>
         <p>We don&rsquo;t sell your information or use it for advertising.</p>
@@ -72,16 +70,6 @@ export default function PrivacyPage() {
           <li>A phone&rsquo;s notification address: until you turn notifications off, or it stops working.</li>
           <li>Payment records stay after your details are deleted, without your contact details, because the church must keep its accounts.</li>
         </ul>
-      </section>
-
-      <section>
-        <h2>Counting visits</h2>
-        <p>
-          Commune counts visits to learn which screens people use, where they get stuck, and what&rsquo;s slow. A visit is sent in one go when you put the page away. It
-          has the screens and buttons, your phone type, language and connection type, and the town and network your internet connection is in. It has no name, phone
-          number, code or sign-in, and no cookie is used for it, so a visit can&rsquo;t be traced back to you. You can switch it off here:
-        </p>
-        <CountToggle />
       </section>
 
       <section>

@@ -8,10 +8,9 @@ const TABS = [
   ["staff", "Staff"],
   ["logs", "Logs"],
   ["online", "Online"],
-  ["activity", "Activity"],
 ] as const;
 
-/** The admin's pages outside any one camp: Staff, Logs, Online and Activity, one tab each. */
+/** The admin's pages outside any one camp: Staff, Logs and Online, one tab each. */
 export function AdminPage({
   email,
   tab,

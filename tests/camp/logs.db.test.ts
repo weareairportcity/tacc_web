@@ -4,11 +4,10 @@ import { createCamp } from "@/lib/camp/camps";
 import { accessStatements, listLogs, listPresence, presenceStatements } from "@/lib/camp/logs";
 import { getPrivateDetails, updateProfile } from "@/lib/camp/profile";
 import { register } from "@/lib/camp/registrations";
-import { getActivity } from "@/lib/camp/stats";
 import { TEST_WORKER_URL } from "../setup/constants";
 import { ACTOR, attendee, openCamp } from "./helpers";
 
-// The sign-in log, who's online, the visit counts, and the consent an under-18's guardian
+// The sign-in log, who's online, and the consent an under-18's guardian
 // and anyone writing health notes give (migration 0020, tacc_stats).
 
 const where = { place: "Accra, GH", device: "Android 15 · Chrome" };
@@ -75,85 +74,16 @@ describe("who's online", () => {
   });
 });
 
-describe("visit counts", () => {
-  const visit = (over: Record<string, unknown> = {}) =>
-    fetch(`${TEST_WORKER_URL}/v1/c/v`, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain" },
-      body: JSON.stringify({
-        area: "attendee",
-        camp: "youth-camp-2026",
-        dur: 95_000,
-        flow: ["/:camp", "/:camp/register", "/:camp/me"],
-        taps: { "/:camp · Register now": 1, "/:camp/me · Pay 0551112222": 1 },
-        errors: [{ screen: "/:camp/me", message: "Load failed", stack: "at x" }],
-        perf: { ttfb: 300, load: 1800, lcp: 2100, nav: 400, tap: 900 },
-        dev: { device: "phone", os: "Android", osVersion: "15", browser: "Chrome", model: "SM-S921B", conn: "4g", lang: "en-GB" },
-        src: "flyer",
-        ...over,
-      }),
-    });
+describe("visit counting, switched off", () => {
+  it("keeps nothing from a page that still sends, and still deletes what's old", async () => {
+    const count = async () => (await query<{ n: number }>("stats", "SELECT count(*) AS n FROM visits"))[0].n;
+    const before = await count();
+    expect((await fetch(`${TEST_WORKER_URL}/v1/c/v`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: "{}" })).status).toBe(204);
+    expect(await count()).toBe(before);
 
-  it("keeps a visit as one row, without numbers that could be a phone or a code", async () => {
-    expect((await visit()).status).toBe(204);
-    const [row] = await query<{ flow: string; taps: string; errors: number; src: string; model: string }>(
-      "stats",
-      "SELECT flow, taps, errors, src, model FROM visits ORDER BY id DESC LIMIT 1",
-    );
-    expect(JSON.parse(row.flow)).toEqual(["/:camp", "/:camp/register", "/:camp/me"]);
-    expect(Object.keys(JSON.parse(row.taps))).toEqual(["/:camp · Register now", "/:camp/me · Pay #"]);
-    expect(row).toMatchObject({ errors: 1, src: "flyer", model: "SM-S921B" });
-    expect((await visit({ area: "hacker" })).status).toBe(400);
-    expect((await visit({ flow: ["not a screen"] })).status).toBe(400);
-  });
-
-  it("adds finished days up, once, and deletes visits after 90 days", async () => {
-    const day = "2026-01-10";
-    await query("stats", "DELETE FROM meta WHERE k = 'rolled'");
-    await query("stats", "UPDATE visits SET day = ?", [day]);
-    await query("stats", "UPDATE errors SET day = ?", [day]);
-    const n = (await query<{ n: number }>("stats", "SELECT count(*) AS n FROM visits"))[0].n;
-
-    const run = (now: string, usage: unknown = null) => post<{ rolled?: string[]; paused?: string }>("/v1/admin/stats/hourly", { now, usage });
-    expect((await run("2026-01-11T05:00:00Z")).rolled).toEqual([day]);
-    // A rerun adds nothing twice: the day is done.
-    expect((await run("2026-01-11T06:00:00Z")).rolled).toEqual([]);
-    const total = (await query<{ n: number }>("stats", "SELECT count(*) AS n FROM daily WHERE day = ?", [day]))[0].n;
-    const daily = await query<{ dim: string; key: string; n: number; ms: number }>("stats", "SELECT dim, key, n, ms FROM daily WHERE day = ? AND area = 'attendee'", [day]);
-    const get = (dim: string, key: string) => daily.find((r) => r.dim === dim && r.key === key);
-    expect(get("visits", "")?.n).toBe(n);
-    expect(get("screen", "/:camp/register")?.n).toBe(n);
-    expect(get("flow", "/:camp/register → /:camp/me")?.n).toBe(n);
-    expect(get("exit", "/:camp/me")?.n).toBe(n);
-    expect(get("tap", "/:camp · Register now")?.n).toBe(n);
-    expect(get("perf", "lcp")).toMatchObject({ n, ms: 2100 * n });
-    expect(get("os", "Android 15")?.n).toBe(n);
-    expect(get("error", "Load failed")?.n).toBe(n);
-
-    // 90 days on, the day's visits go; its totals stay.
-    await query("app", "INSERT OR IGNORE INTO camp_active_days (day, actor, role) VALUES (?, 'attendee:old', 'attendee')", [day]);
-    await run("2026-06-01T05:00:00Z");
-    expect((await query<{ n: number }>("stats", "SELECT count(*) AS n FROM visits WHERE day = ?", [day]))[0].n).toBe(0);
+    await query("app", "INSERT OR IGNORE INTO camp_active_days (day, actor, role) VALUES ('2026-01-10', 'attendee:old', 'attendee')");
+    await post("/v1/admin/stats/hourly", { now: "2026-06-01T05:00:00Z" });
     expect((await query("app", "SELECT * FROM camp_active_days WHERE actor = 'attendee:old'")).length).toBe(0);
-    expect((await query<{ n: number }>("stats", "SELECT count(*) AS n FROM daily WHERE day = ?", [day]))[0].n).toBe(total);
-  });
-
-  it("shows today's visits on the Activity page before the day is added up", async () => {
-    await visit({ area: "coordinator", flow: ["/admin/:camp", "/admin/:camp/people"], camp: "" });
-    const a = await getActivity(7, "coordinator");
-    expect(a.dims.screen.find((c) => c.key === "/admin/:camp/people")?.n).toBeGreaterThan(0);
-    expect(a.visitsByDay).toHaveLength(7);
-  });
-
-  it("stops counting for the day when the free limits are close", async () => {
-    const today = new Date().toISOString().slice(0, 10);
-    const busy = { day: today, worker_requests: 0, d1_rows_read: 0, d1_rows_written: 80_000 };
-    expect(await post("/v1/admin/stats/hourly", { usage: busy })).toEqual({ paused: today });
-    const before = (await query<{ n: number }>("stats", "SELECT count(*) AS n FROM visits"))[0].n;
-    expect((await visit()).status).toBe(204);
-    expect((await query<{ n: number }>("stats", "SELECT count(*) AS n FROM visits"))[0].n).toBe(before);
-    expect((await getActivity(7, null)).paused).toBe(true);
-    await query("stats", "DELETE FROM meta WHERE k = 'paused'");
   });
 });
 

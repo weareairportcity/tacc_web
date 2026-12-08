@@ -3,9 +3,7 @@ import Link from "next/link";
 import { CommuneLogo } from "@/components/camp/brand";
 import { ServiceWorker } from "@/components/camp/ServiceWorker";
 import { AppKindMarker } from "@/components/camp/notifications/AppKindMarker";
-import { Collector } from "@/components/camp/Collector";
 import { CookieNotice } from "@/components/camp/CookieNotice";
-import { Seen } from "@/components/camp/Seen";
 import { launchImages } from "@/lib/camp/launch-devices";
 import "@/components/camp/commune.css";
 
@@ -49,8 +47,6 @@ export default function CampsLayout({ children }: { children: React.ReactNode })
           <Link href="/camps/cookies" className="min-h-8 py-1.5 underline decoration-stone-muted underline-offset-[3px]">Cookies</Link>
         </nav>
       </footer>
-      <Collector area="attendee" />
-      <Seen staff={false} />
       <CookieNotice />
     </div>
   );

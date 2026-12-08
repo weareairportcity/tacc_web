@@ -52,12 +52,6 @@ export default function CookiesPage() {
           ))}
         </div>
       </section>
-      <section>
-        <h2>Counting visits</h2>
-        <p>
-          Visits are counted without a cookie and without your name. How, and how to switch it off, is on the Privacy page.
-        </p>
-      </section>
     </LegalPage>
   );
 }
