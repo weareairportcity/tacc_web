@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AlertTriangle, BedDouble, CalendarDays, ChevronRight, Inbox } from "lucide-react";
@@ -38,6 +39,67 @@ const since = (iso: string) => {
   return hours < 24 ? `${hours} h` : `${Math.round(hours / 24)} d`;
 };
 
+function MoolreWaiting() {
+  return (
+    <div className="flex flex-col" role="status" aria-label="Loading payments from Moolre">
+      {[0, 1, 2, 3].map((i) => (
+        <span key={i} className="flex min-h-10 items-center border-t border-stone-border first:border-t-0">
+          <span className="h-3 w-full animate-pulse rounded-full bg-stone-border motion-reduce:animate-none" />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Moolre takes a second or so to answer, so this fills in after the rest of the page. */
+async function MoolrePayments({ campId }: { campId: string }) {
+  const note = (text: string) => <p className="text-sm text-warm-gray">{text}</p>;
+  let rows: { externalRef: string; amountPesewas: number; payer: string; at: string; registrationId?: string; fullName?: string }[];
+  try {
+    const { ready, transactions } = await listMoolreTransactions(20);
+    if (!ready) return note("Couldn't reach Moolre");
+    const refs = [...new Set(transactions.map((x) => x.externalRef).filter(Boolean))];
+    const matched = refs.length
+      ? await query<{ reference: string; registration_id: string; full_name: string }>(
+          "app",
+          `SELECT p.reference, p.registration_id, r.full_name
+           FROM camp_payments p JOIN camp_registrations r ON r.id = p.registration_id
+           WHERE r.camp_id = ? AND p.reference IN (${refs.map(() => "?").join(",")})`,
+          [campId, ...refs],
+        )
+      : [];
+    const byRef = new Map(matched.map((m) => [m.reference, m]));
+    rows = transactions.map((tx) => {
+      const hit = byRef.get(tx.externalRef);
+      return { externalRef: tx.externalRef, amountPesewas: tx.amountPesewas, payer: tx.payer, at: tx.at, registrationId: hit?.registration_id, fullName: hit?.full_name };
+    });
+  } catch {
+    return note("Couldn't reach Moolre");
+  }
+  if (!rows.length) return note("No payments on the wallet yet.");
+  return (
+    <ul className="flex flex-col text-sm">
+      {rows.map((p) => (
+        <li key={`${p.externalRef}.${p.at}`} className="border-t border-stone-border first:border-t-0">
+          {p.registrationId ? (
+            <PersonLink id={p.registrationId} className="cm-row -mx-2 flex min-h-10 items-center gap-3 rounded-[6px] px-2">
+              <span className="flex-1 truncate">{p.fullName}</span>
+              <span className="tabular-nums">{cedis(p.amountPesewas)}</span>
+              <span className="w-12 text-right text-xs text-warm-gray">{since(p.at)}</span>
+            </PersonLink>
+          ) : (
+            <span className="flex min-h-10 items-center gap-3 px-0 py-1">
+              <span className="flex-1 truncate text-warm-gray">{p.payer.replace(/^233(\d{9})$/, "0$1")}</span>
+              <span className="tabular-nums">{cedis(p.amountPesewas)}</span>
+              <span className="w-12 text-right text-xs text-warm-gray">{since(p.at)}</span>
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * Today: the camp at a glance. What needs you first, then the four numbers,
  * then how they're moving. Each block links to the page that owns it.
@@ -67,41 +129,6 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
   ]);
   if (!camp) notFound();
 
-  type MoolreRow = { externalRef: string; amountPesewas: number; payer: string; at: string; registrationId?: string; fullName?: string };
-  let moolreNote: string | null = null;
-  let moolreRows: MoolreRow[] = [];
-  if (provider === "moolre") {
-    try {
-      const { ready, transactions } = await listMoolreTransactions(20);
-      if (!ready) moolreNote = "Couldn't reach Moolre";
-      else if (transactions.length) {
-        const refs = [...new Set(transactions.map((x) => x.externalRef).filter(Boolean))];
-        const matched = refs.length
-          ? await query<{ reference: string; registration_id: string; full_name: string }>(
-              "app",
-              `SELECT p.reference, p.registration_id, r.full_name
-               FROM camp_payments p JOIN camp_registrations r ON r.id = p.registration_id
-               WHERE r.camp_id = ? AND p.reference IN (${refs.map(() => "?").join(",")})`,
-              [camp.id, ...refs],
-            )
-          : [];
-        const byRef = new Map(matched.map((m) => [m.reference, m]));
-        moolreRows = transactions.map((tx) => {
-          const hit = byRef.get(tx.externalRef);
-          return {
-            externalRef: tx.externalRef,
-            amountPesewas: tx.amountPesewas,
-            payer: tx.payer,
-            at: tx.at,
-            registrationId: hit?.registration_id,
-            fullName: hit?.full_name,
-          };
-        });
-      }
-    } catch {
-      moolreNote = "Couldn't reach Moolre";
-    }
-  }
   const app = (k: AppState) => apps.find((a) => a.app === k)?.n ?? 0;
   const appTotal = apps.reduce((n, a) => n + a.n, 0);
   const appParts: BarPart[] = [
@@ -326,31 +353,9 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
 
         <Panel title={provider === "moolre" ? "From Moolre" : "Latest payments"} href={`${base}/money`}>
           {provider === "moolre" ? (
-            moolreNote ? (
-              <p className="text-sm text-warm-gray">{moolreNote}</p>
-            ) : moolreRows.length ? (
-              <ul className="flex flex-col text-sm">
-                {moolreRows.map((p) => (
-                  <li key={`${p.externalRef}.${p.at}`} className="border-t border-stone-border first:border-t-0">
-                    {p.registrationId ? (
-                      <PersonLink id={p.registrationId} className="cm-row -mx-2 flex min-h-10 items-center gap-3 rounded-[6px] px-2">
-                        <span className="flex-1 truncate">{p.fullName}</span>
-                        <span className="tabular-nums">{cedis(p.amountPesewas)}</span>
-                        <span className="w-12 text-right text-xs text-warm-gray">{since(p.at)}</span>
-                      </PersonLink>
-                    ) : (
-                      <span className="flex min-h-10 items-center gap-3 px-0 py-1">
-                        <span className="flex-1 truncate text-warm-gray">{p.payer.replace(/^233(\d{9})$/, "0$1")}</span>
-                        <span className="tabular-nums">{cedis(p.amountPesewas)}</span>
-                        <span className="w-12 text-right text-xs text-warm-gray">{since(p.at)}</span>
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-warm-gray">No payments on the wallet yet.</p>
-            )
+            <Suspense fallback={<MoolreWaiting />}>
+              <MoolrePayments campId={camp.id} />
+            </Suspense>
           ) : t.latestPayments.length ? (
             <ul className="flex flex-col text-sm">
               {t.latestPayments.map((p) => (

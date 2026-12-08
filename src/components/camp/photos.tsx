@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { Camp } from "@/lib/camp/types";
@@ -5,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * A camp's own images. They live on R2 (media.theairportcitychurch.com), so
- * they're plain <img> tags rather than next/image. Credits sit on the image,
+ * most are plain <img> tags; only the small logo goes through next/image. Credits sit on the image,
  * as the free licences most venue photos come with require.
  */
 
@@ -61,6 +62,10 @@ const initials = (name: string) =>
 /** The camp's logo, or its initials on a dark tile until one is uploaded. */
 export function CampLogo({ camp, size = 28, className }: { camp: CampImages; size?: number; className?: string }) {
   const style = { width: size, height: size };
+  // A small copy for logos on the church's media host; anything else (or an SVG) as it is.
+  if (camp.logo_url.startsWith("https://media.theairportcitychurch.com/") && !camp.logo_url.endsWith(".svg")) {
+    return <Image src={camp.logo_url} alt="" width={size} height={size} style={style} className={cn("flex-none rounded-[22%] bg-white object-cover", className)} />;
+  }
   if (camp.logo_url) {
     return (
       // eslint-disable-next-line @next/next/no-img-element -- camp logo on the church's R2 media host

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Analytics } from "@vercel/analytics/next";
-import { Geist, Geist_Mono, Plus_Jakarta_Sans, Inter, Inter_Tight } from "next/font/google";
+import { Geist, Geist_Mono, Inter, Inter_Tight } from "next/font/google";
 import "./globals.css";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import GlobalAudioPlayer from "@/components/GlobalAudioPlayer";
@@ -16,12 +16,6 @@ const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   preload: false,
   subsets: ["latin"],
-});
-
-const plusJakartaSans = Plus_Jakarta_Sans({
-  variable: "--font-euclid-circular-a",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
 });
 
 const inter = Inter({
@@ -50,7 +44,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} ${plusJakartaSans.variable} ${inter.variable} ${interTight.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${inter.variable} ${interTight.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         <AudioPlayerProvider>

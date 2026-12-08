@@ -12,6 +12,10 @@ export const RETIRED_CAMP_REDIRECTS = [
 ];
 
 const nextConfig: NextConfig = {
+  // Camp logos are shown small, so Next.js sends a small copy of the one on R2.
+  images: {
+    remotePatterns: [new URL("https://media.theairportcitychurch.com/**")],
+  },
   async redirects() {
     return RETIRED_CAMP_REDIRECTS;
   },
