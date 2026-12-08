@@ -69,6 +69,7 @@ import { campOrigin } from "@/lib/camp/origin";
 import { sendRoomSms } from "@/lib/camp/room-sms";
 import { tellScan } from "@/lib/camp/scan-told";
 import { resetPractice } from "@/lib/camp/practice-reset";
+import { liveDistributor, liveVersion, practiceLive } from "@/lib/camp/practice-live";
 import { sendThanks } from "@/lib/camp/feedback";
 import { removeStaff, saveStaff, setStaffPhone } from "@/lib/camp/staff";
 import {
@@ -848,6 +849,17 @@ export async function resetPracticeAction(campId: string) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
     return resetPractice(staff.email, String(campId));
+  });
+}
+
+/** The practice screen asking what's new: null while nothing has happened since `since`. */
+export async function practiceLiveAction(campId: string, whoId: string, since: number) {
+  return look(async () => {
+    await requireCampRole("coordinator");
+    if ((await liveVersion(String(campId))) === since) return null;
+    const camp = await getCamp(String(campId));
+    const who = camp && (await liveDistributor(camp.id, String(whoId)));
+    return camp && who ? practiceLive(camp, who) : null;
   });
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { query } from "@/lib/cf";
 import { arrivalCounts, markScan, undoScan } from "@/lib/camp/checkin";
+import { liveVersion, practiceLive } from "@/lib/camp/practice-live";
 import { resetPractice, savePracticeStart } from "@/lib/camp/practice-reset";
 import { createRooms } from "@/lib/camp/rooms";
 import { ACTOR, checkInOpens, openCamp, paidUp } from "./helpers";
@@ -37,7 +38,17 @@ describe("resetting a practice camp", () => {
     await savePracticeStart(camp.id); // keeps the first one
     expect(await state(camp.id)).not.toEqual(start);
 
+    // The practice screen: who's green, what just happened, and a version that moves with it.
+    const who = { id: "x", name: "Dist", room_type_id: roomTypeId, room_type_name: "", gender: null };
+    const live = await practiceLive(camp, who);
+    const all = [...live.rooms.flatMap((r) => r.people), ...live.noRoom];
+    expect(all.map((p) => [p.name, p.here]).sort()).toEqual([["Already Here Test", false], ["Due Today Test", true]]);
+    expect(live.events.slice(0, 2).map((e) => e.text)).toEqual(["Already Here Test: check-in undone", "Due Today Test checked in"]);
+    expect(live.version).toBe(await liveVersion(camp.id));
+
     await resetPractice(ACTOR, camp.id);
+    expect(await liveVersion(camp.id)).toBeGreaterThan(live.version);
+    expect((await practiceLive(camp, who)).events).toEqual([]);
     expect(await state(camp.id)).toEqual(start);
     expect((await arrivalCounts(camp.id)).here).toBe(1);
   });

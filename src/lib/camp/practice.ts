@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { query } from "@/lib/cf";
 import { personCard } from "./checkin";
 import { listLeaderCodes } from "./leaders";
@@ -24,7 +25,8 @@ export type PracticePass = {
   expect: string;
 };
 
-export async function practiceDistributors(camp: Camp): Promise<PracticeDistributor[]> {
+// Asked once per request: the page and the pass screen share it.
+export const practiceDistributors = cache(async (camp: Camp): Promise<PracticeDistributor[]> => {
   if (camp.status !== "draft") return [];
   const [codes, types] = await Promise.all([listLeaderCodes(), listRoomTypes(camp.id)]);
   const order = [...types].sort((a, b) => a.capacity - b.capacity || a.name.localeCompare(b.name));
@@ -33,7 +35,7 @@ export async function practiceDistributors(camp: Camp): Promise<PracticeDistribu
       .filter((c) => c.scope_kind === "keys" && c.scope_value === t.id && c.holder_name)
       .map((c) => ({ id: c.id, name: c.holder_name!, room_type_id: t.id, room_type_name: t.name, gender: c.scope_gender ?? null })),
   );
-}
+});
 
 export async function practicePasses(camp: Camp, who: PracticeDistributor): Promise<PracticePass[]> {
   if (camp.status !== "draft") return [];

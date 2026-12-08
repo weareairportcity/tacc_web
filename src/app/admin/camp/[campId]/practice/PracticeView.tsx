@@ -23,7 +23,7 @@ export async function PracticeView({ camp, query }: { camp: Camp; query: { who?:
           Practice <span className="text-cyan-edge">passes</span>
         </h1>
         <p className="max-w-[60ch] text-sm leading-relaxed text-warm-gray">
-          Pick who is practising. They sign in with their practice code, tap Scan a pass, and point their phone at the code on your screen.
+          Pick who is practising. They sign in with their practice code, tap Scan, and point their phone at the code on your screen.
         </p>
       </header>
 
@@ -85,7 +85,7 @@ export async function PracticeView({ camp, query }: { camp: Camp; query: { who?:
                   <img src={qr} alt={`Practice pass for ${current.person!.full_name}`} width={300} height={300} style={{ width: 300, maxWidth: "100%", height: "auto" }} />
                 ) : (
                   <p className="max-w-[36ch] py-10 text-sm leading-relaxed text-warm-gray">
-                    Everyone who fits this one has been used. Undo a check-in on the Scan screen to practise it again.
+                    Everyone who fits this one has been used. To practise it again, undo a check-in or use Reset the check-in test.
                   </p>
                 )}
                 {qr && (

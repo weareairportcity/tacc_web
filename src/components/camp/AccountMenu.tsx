@@ -10,7 +10,7 @@ import { SwitchAccount } from "./SwitchAccount";
  * On the leaders' side, a phone can hold several codes (say a fellowship's
  * and the medical team's): switch between them here, or add another.
  */
-export async function AccountMenu({ name, leader, className = "" }: { name: string; leader: boolean; className?: string }) {
+export async function AccountMenu({ name, leader, className = "", align = "right" }: { name: string; leader: boolean; className?: string; align?: "left" | "right" }) {
   const accounts = leader ? await leaderAccounts().catch(() => []) : [];
   const others = accounts.filter((a) => !a.active);
   return (
@@ -27,7 +27,7 @@ export async function AccountMenu({ name, leader, className = "" }: { name: stri
           </span>
         )}
       </summary>
-      <div className="cm-pop absolute right-0 top-[52px] z-50 flex w-72 origin-top-right flex-col gap-1 rounded-[12px] border border-stone-border bg-white p-3 shadow-[0_16px_40px_rgba(17,12,46,0.14)]">
+      <div className={`cm-pop absolute ${align === "left" ? "left-0 origin-top-left" : "right-0 origin-top-right"} top-[52px] z-50 flex w-72 text-ink-black flex-col gap-1 rounded-[12px] border border-stone-border bg-white p-3 shadow-[0_16px_40px_rgba(17,12,46,0.14)]`}>
         <span className="text-xs text-warm-gray">{leader ? "Signed in with a code" : "Signed in as"}</span>
         <span className="flex items-center gap-2 truncate text-sm font-medium">
           {others.length > 0 && <Check className="h-4 w-4 flex-none text-st-paid" strokeWidth={2.4} aria-label="In use" />}

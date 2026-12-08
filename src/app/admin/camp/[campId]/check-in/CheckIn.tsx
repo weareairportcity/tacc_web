@@ -15,7 +15,7 @@ import { arrivalsAction, findArrivalsAction, scanCountsAction, scannerScanAction
 import { useScanner } from "./camera";
 import { idOf, useOfflineScans, type Problem } from "./offline";
 import { EDGES, ScanCard, toneOf, type Result } from "./ScanCard";
-import { FindList, Scanner, type Found } from "./Scanner";
+import { FindList, Scanner, type Found, type Tools } from "./Scanner";
 import { signal, unlockSound } from "./sound";
 import { useTellOnNext } from "./told";
 
@@ -50,6 +50,7 @@ export function CheckIn({
   initialMode,
   leader,
   shirtPaidOnly,
+  tools,
 }: {
   campId: string;
   /** T-shirts only for people who've paid in full (the camp's setting). */
@@ -59,6 +60,8 @@ export function CheckIn({
   initialMode: ScanMode | null;
   /** A key distributor: check-in only, for their room type. */
   leader: boolean;
+  /** For a key distributor on a phone, the camera is the whole screen. */
+  tools?: Tools;
 }) {
   const toast = useToast();
   const [stored, setStored] = useState<ScanMode>("checkin");
@@ -80,12 +83,16 @@ export function CheckIn({
   // The full-screen camera: open by itself on a phone, when asked on a laptop.
   const [open, setOpen] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [listing, setListing] = useState(false);
+  // Until the phone is known, a distributor sees black rather than the page flashing past.
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     // The phone is only known after the first render.
     setStored(savedMode());
     const camera = !!navigator.mediaDevices?.getUserMedia;
     setCanScan(camera);
     if (camera && window.matchMedia("(pointer: coarse)").matches) setOpen(true);
+    setReady(true);
     window.addEventListener("pointerdown", unlockSound);
     return () => window.removeEventListener("pointerdown", unlockSound);
   }, []);
@@ -239,7 +246,7 @@ export function CheckIn({
   // While a result, the search or someone's details show, nothing is read.
   const { video, state: cameraState, torch, turnOn } = useScanner(
     open,
-    () => busy.current || pending || result !== null || searching || personId !== null,
+    () => busy.current || pending || result !== null || searching || listing || personId !== null,
     (text) => {
       const value = tokenOf(text);
       if (value === lastRead.current.value && Date.now() < lastRead.current.until) return;
@@ -321,8 +328,30 @@ export function CheckIn({
     />
   );
 
+  const arrivals = (
+    <Arrivals
+      mode={mode}
+      lists={lists[mode]}
+      totals={{ here: done, notYet: Math.max(0, counts.expected - done) }}
+      ended={{ here: !!ended[`${mode}:here`] || lists[mode].here.length < 50, notYet: !!ended[`${mode}:notYet`] || lists[mode].notYet.length < 50 }}
+      onMore={(t) => more(mode, t)}
+      onReload={() => reload(mode)}
+      tab={tab}
+      onTab={setTab}
+      onOpen={setOpenedPerson}
+    />
+  );
+  const strip = <OfflineStrip online={offline.online} waiting={offline.queue.length} sending={offline.sending} problems={offline.problems} onClear={offline.clearProblems} />;
+  const close = () => {
+    next();
+    closeSearch();
+    setListing(false);
+    setOpen(false);
+  };
+
   return (
     <div className="flex flex-col gap-5">
+      {tools && !ready && <div aria-hidden="true" className="fixed inset-0 z-[55] bg-ink-black" />}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <h1 className={`${headlineClass} text-[34px]`}>{pageTitle}</h1>
         {!leader && (
@@ -344,7 +373,7 @@ export function CheckIn({
         )}
       </header>
 
-      <OfflineStrip online={offline.online} waiting={offline.queue.length} sending={offline.sending} problems={offline.problems} onClear={offline.clearProblems} />
+      {strip}
 
       {open && (
         <Scanner
@@ -364,11 +393,31 @@ export function CheckIn({
           searching={searching}
           edge={result ? EDGES[toneOf(result)] : null}
           onMode={pick}
-          onClose={() => {
+          onClose={close}
+          tools={tools}
+          onLists={() => {
+            if (!tools) return close();
             next();
-            closeSearch();
-            setOpen(false);
+            setListing(true);
           }}
+          lists={
+            listing && (
+              <div className="absolute inset-0 z-30 flex flex-col bg-stone-canvas pt-[env(safe-area-inset-top)]">
+                <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                  <h2 className={`${headlineClass} text-[26px]`}>
+                    {done} of {counts.expected} here
+                  </h2>
+                  <button type="button" onClick={() => setListing(false)} className="cm-press h-11 rounded-full bg-soot px-5 text-sm font-medium text-white">
+                    Back to camera
+                  </button>
+                </div>
+                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3.5 pb-[max(env(safe-area-inset-bottom),16px)]">
+                  {strip}
+                  {arrivals}
+                </div>
+              </div>
+            )
+          }
           onSearch={() => {
             next();
             setSearching(true);
@@ -440,17 +489,7 @@ export function CheckIn({
         {!open && results}
       </section>
 
-      <Arrivals
-        mode={mode}
-        lists={lists[mode]}
-        totals={{ here: done, notYet: Math.max(0, counts.expected - done) }}
-        ended={{ here: !!ended[`${mode}:here`] || lists[mode].here.length < 50, notYet: !!ended[`${mode}:notYet`] || lists[mode].notYet.length < 50 }}
-        onMore={(t) => more(mode, t)}
-        onReload={() => reload(mode)}
-        tab={tab}
-        onTab={setTab}
-        onOpen={setOpenedPerson}
-      />
+      {!open && arrivals}
 
       <PersonCardSheet
         noHealth

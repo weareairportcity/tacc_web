@@ -23,7 +23,7 @@ const LEADER: Step[] = [
   ["See where your people are", "People opens on how many of your people are paid in full. Tap Not paid, Part paid or Paid in full to see just them. Tap a name for their phone and details."],
   ["Remind the ones still to pay", "Remind the people still to pay: each message opens in WhatsApp with that person's own pay link, written for you. Nothing sends until you press send there."],
   ["Pay for several people", "Tick the people you're paying for, then Pay for them. One payment clears every balance you picked."],
-  ["Scan at camp", "From the day before camp your page opens on the camera. Green means checked in; amber, red or blue say why not. Tap Scan next after each one. No pass: search, top right. Tap X to reach Keys."],
+  ["Scan at camp", "From the day before camp your page opens on the camera. Green means checked in; amber, red or blue say why not. Tap Scan next after each one. No pass: search, top right. Keys and Alerts sit under it."],
 ];
 
 export default async function GuidePage() {

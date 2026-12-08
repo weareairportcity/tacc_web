@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Camera, Check, ChevronUp, CloudOff, Flashlight, ScanLine, Search, Shirt, X } from "lucide-react";
+import Link from "next/link";
+import { Bell, Camera, Check, ChevronUp, CloudOff, Flashlight, KeyRound, ScanLine, Search, Shirt, X } from "lucide-react";
 import type { Arrival, ScanMode } from "@/lib/camp/checkin";
 import { Busy } from "@/components/camp/brand";
 import { formatCedis } from "@/lib/camp/money";
@@ -13,6 +14,11 @@ import type { Torch } from "./camera";
 export type Found = Pick<Arrival, "id" | "full_name" | "fellowship" | "room_label" | "shirt_size" | "checked_in_at" | "shirt_given_at" | "price_pesewas" | "paid_pesewas">;
 
 const round = "cm-press flex flex-none items-center justify-center rounded-full border border-white/15 bg-ink-black/65 text-white";
+
+/** A key distributor's way round the app: the camera is their whole Scan screen. */
+export type Tools = { account: React.ReactNode; keysHref: string; inboxHref: string; unread: number; notice: string | null };
+
+const tool = cn(round, "relative h-[56px] w-[56px] flex-col gap-0.5 !rounded-[20px] text-[11px] font-medium [text-shadow:none] [@media(max-height:700px)]:h-[48px] [@media(max-height:700px)]:w-[52px] [@media(max-height:700px)]:!rounded-2xl");
 
 /** The full-screen camera: close and search at the top, the answer from the bottom. */
 export function Scanner({
@@ -36,6 +42,9 @@ export function Scanner({
   onSearch,
   search,
   card,
+  tools,
+  onLists,
+  lists,
 }: {
   video: React.RefObject<HTMLVideoElement | null>;
   camera: "checking" | "ask" | "on" | "blocked" | "none";
@@ -58,6 +67,10 @@ export function Scanner({
   onSearch: () => void;
   search: React.ReactNode;
   card: React.ReactNode;
+  tools?: Tools;
+  onLists: () => void;
+  /** Who's arrived, over the camera (for those with no page behind it). */
+  lists: React.ReactNode;
 }) {
   const [ios, setIos] = useState(false);
   useEffect(() => {
@@ -132,9 +145,13 @@ export function Scanner({
         )}
 
         <header className="absolute inset-x-0 top-0 z-10 flex items-center gap-2 px-3 pt-[calc(env(safe-area-inset-top)+10px)]">
-          <button type="button" aria-label="Close the scanner" onClick={onClose} className={cn(round, "h-[46px] w-[46px]")}>
-            <X className="h-[22px] w-[22px]" strokeWidth={1.8} aria-hidden="true" />
-          </button>
+          {tools ? (
+            tools.account
+          ) : (
+            <button type="button" aria-label="Close the scanner" onClick={onClose} className={cn(round, "h-[46px] w-[46px]")}>
+              <X className="h-[22px] w-[22px]" strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          )}
           {leader ? (
             <p className="mx-auto rounded-full bg-ink-black/65 px-4 py-2.5 text-sm font-medium text-white">Check-in</p>
           ) : (
@@ -159,8 +176,26 @@ export function Scanner({
           </button>
         </header>
 
+        {tools && !card && (
+          <nav aria-label="Go to" className="absolute top-[calc(env(safe-area-inset-top)+66px)] right-2 flex flex-col gap-2">
+            <Link href={tools.keysHref} className={tool}>
+              <KeyRound className="h-[22px] w-[22px]" strokeWidth={1.7} aria-hidden="true" />
+              Keys
+            </Link>
+            <Link href={tools.inboxHref} aria-label={tools.unread ? `Alerts, ${tools.unread} new` : "Alerts"} className={tool}>
+              <Bell className="h-[22px] w-[22px]" strokeWidth={1.7} aria-hidden="true" />
+              Alerts
+              {tools.unread > 0 && (
+                <span aria-hidden="true" className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-cyan-signal px-1 text-[11px] font-semibold text-ink-black">
+                  {tools.unread > 99 ? "99+" : tools.unread}
+                </span>
+              )}
+            </Link>
+          </nav>
+        )}
+
         <div
-          className={cn("absolute inset-x-0 top-[calc(env(safe-area-inset-top)+68px)] flex flex-col items-center gap-2 text-center", on ? "text-white [text-shadow:0_1px_8px_rgba(0,0,0,.6)]" : "text-ink-black")}
+          className={cn("pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+68px)] flex flex-col items-center gap-2 text-center", on ? "text-white [text-shadow:0_1px_8px_rgba(0,0,0,.6)]" : "text-ink-black")}
           aria-live="polite"
         >
           <p className="font-display text-[28px] leading-tight tracking-[-0.02em] [@media(max-height:700px)]:text-[22px]">
@@ -170,16 +205,17 @@ export function Scanner({
             <span className="block h-full rounded-full bg-st-paid transition-[width] duration-500" style={{ width: `${expected ? Math.min(100, (done / expected) * 100) : 0}%` }} />
           </span>
           {net && (
-            <button type="button" onClick={onClose} className="mt-1 flex min-h-9 items-center gap-2 rounded-full bg-white px-3.5 text-[13px] font-medium text-ink-black shadow-seline-card [text-shadow:none]">
+            <button type="button" onClick={onLists} className="pointer-events-auto mt-1 flex min-h-9 items-center gap-2 rounded-full bg-white px-3.5 text-[13px] font-medium text-ink-black shadow-seline-card [text-shadow:none]">
               {!online && <CloudOff className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />}
               {net}
             </button>
           )}
+          {tools?.notice && !card && <p className="mt-1 max-w-[230px] rounded-2xl bg-white px-3.5 py-2 text-[13px] leading-snug text-ink-black shadow-seline-card [text-shadow:none]">{tools.notice}</p>}
         </div>
 
         {on && !card && (
           <div className="absolute inset-x-3.5 bottom-[max(env(safe-area-inset-bottom),16px)] flex items-center gap-2.5">
-            <button type="button" onClick={onClose} className="cm-press flex h-[58px] min-w-0 flex-1 items-center gap-2.5 rounded-full border border-white/15 bg-ink-black/70 pr-4 pl-2 text-left text-white">
+            <button type="button" onClick={onLists} className="cm-press flex h-[58px] min-w-0 flex-1 items-center gap-2.5 rounded-full border border-white/15 bg-ink-black/70 pr-4 pl-2 text-left text-white">
               <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-[#086e08]">
                 <Check className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
               </span>
@@ -207,6 +243,7 @@ export function Scanner({
         )}
 
         {searching && search}
+        {lists}
       </div>
     </div>,
     document.body,

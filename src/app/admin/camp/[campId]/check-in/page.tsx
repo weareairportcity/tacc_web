@@ -6,6 +6,10 @@ import { scopeFor } from "@/lib/camp/reports";
 import { daysUntil } from "@/lib/camp/registrations";
 import { formatDay } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../../access";
+import { AccountMenu } from "@/components/camp/AccountMenu";
+import { leaderName } from "@/lib/camp/leaders";
+import { unreadCount } from "@/lib/camp/inbox";
+import { teamOwner } from "@/lib/camp/team-app";
 import { isPracticeCamp, savePracticeStart } from "@/lib/camp/practice-reset";
 import { ResetPractice } from "../practice/ResetPractice";
 import { CheckIn } from "./CheckIn";
@@ -50,6 +54,17 @@ export default async function CheckInPage({
   const opens = new Date(Date.parse(`${camp.starts_on}T00:00:00Z`) - 86_400_000)
     .toISOString()
     .slice(0, 10);
+  // A key distributor's camera is the whole screen, so it carries the ways round the app.
+  const tools =
+    staff.role === "keys"
+      ? {
+          account: <AccountMenu name={leaderName(staff.email) ?? staff.email} leader align="left" className="flex-none [&>summary]:!h-[46px] [&>summary]:!w-[46px] [&>summary]:!border-white/15 [&>summary]:!bg-ink-black/65 [&>summary]:text-white" />,
+          keysHref: `/leaders/${camp.id}/keys`,
+          inboxHref: `/leaders/${camp.id}/notifications`,
+          unread: await (async () => unreadCount(teamOwner(staff)))().catch(() => 0),
+          notice: closed ? `Check-in opens ${formatDay(opens)}, the night before camp.` : null,
+        }
+      : undefined;
   return (
     <>
       {closed && (
@@ -74,6 +89,7 @@ export default async function CheckInPage({
         initialMode={mode === "shirt" ? "shirt" : null}
         leader={staff.role === "keys"}
         shirtPaidOnly={!!camp.shirt_paid_only}
+        tools={tools}
       />
     </>
   );
