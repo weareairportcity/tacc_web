@@ -174,7 +174,7 @@ export async function handleAdmin(request: Request, env: AppEnv, path: string) {
       return json(await statsHourly(env, usage ?? null, now ? new Date(now) : new Date()));
     }
     case "/v1/admin/usage": {
-      // Today's usage against the free limits. notify:false = just look.
+      // This month's usage against what the plan includes. notify:false = just look.
       const { notify } = await readJson<{ notify?: boolean }>(request);
       return json(await checkUsage(env, { notify: Boolean(notify) }));
     }
