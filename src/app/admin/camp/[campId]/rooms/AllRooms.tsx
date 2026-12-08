@@ -4,14 +4,14 @@ import Link from "next/link";
 import { Busy } from "@/components/camp/brand";
 import { useMemo, useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
-import { ChevronDown, Minus, Plus, Search, Trash2, Upload } from "lucide-react";
+import { ChevronDown, Lock, LockOpen, Minus, Plus, Search, Trash2, Upload } from "lucide-react";
 import type { CsvError } from "@/lib/camp/csv";
 import type { Gender, RoomBlock, RoomType, RoomWithOccupants } from "@/lib/camp/types";
 import { InlineConfirm, Sheet } from "@/components/camp/sheet";
 import { useToast } from "@/components/camp/toast";
 import { ErrorText, Field, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
-import { assignPersonAction, deleteRoomAction, importRoomsAction, saveRoomAction, unassignAction } from "../../actions";
+import { assignPersonAction, deleteRoomAction, importRoomsAction, reserveRoomAction, saveRoomAction, unassignAction } from "../../actions";
 import { Arrived, BedBar } from "./Beds";
 import { PersonLink } from "@/components/camp/shell/PersonOnThisPage";
 
@@ -267,6 +267,34 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
                 </span>
                 <BedBar capacity={editing.capacity} taken={editing.occupied} arrived={editing.occupants.filter((o) => o.checked_in).length} />
               </div>
+            )}
+            {editing && (
+              <section className="flex items-start gap-3 rounded-[12px] border border-stone-border p-4">
+                <Lock className={cn("mt-0.5 h-[18px] w-[18px] flex-none", editing.reserved_at ? "text-ink-black" : "text-ash-gray")} strokeWidth={1.7} aria-hidden="true" />
+                <span className="flex flex-1 flex-col gap-0.5">
+                  <strong className="text-sm font-semibold">{editing.reserved_at ? "Reserved" : "Open to everyone"}</strong>
+                  <span className="text-[13px] leading-snug text-warm-gray">
+                    {editing.reserved_at
+                      ? "Only coordinators put people in this room."
+                      : "Reserve it and only coordinators can put people in it."}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() =>
+                    start(async () => {
+                      const next = !editing.reserved_at;
+                      const r = await reserveRoomAction(editing.id, next);
+                      toast(r.ok ? `${editing.label} ${next ? "reserved" : "opened"}` : r.error, { tone: r.ok ? "ok" : "error" });
+                    })
+                  }
+                  className="cm-press inline-flex h-11 flex-none items-center gap-1.5 rounded-full border border-stone-border bg-white px-4 text-[13px] font-medium"
+                >
+                  {editing.reserved_at ? <LockOpen className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> : <Lock className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" />}
+                  {editing.reserved_at ? "Open it" : "Reserve"}
+                </button>
+              </section>
             )}
             {editing && editing.occupants.length > 0 && (
               <section className="flex flex-col">
@@ -620,9 +648,10 @@ function RoomTile({
       type="button"
       onClick={onOpen}
       title={people || undefined}
-      aria-label={`${r.label}, ${men ? "men" : "women"}, ${r.occupied} of ${r.capacity} beds taken${arrived ? `, ${arrived} arrived` : ""}${people ? `: ${people}` : ""}${mark ? `. ${mark.words}` : ""}. ${action}`}
+      aria-label={`${r.label}, ${r.reserved_at ? "reserved, " : ""}${men ? "men" : "women"}, ${r.occupied} of ${r.capacity} beds taken${arrived ? `, ${arrived} arrived` : ""}${people ? `: ${people}` : ""}${mark ? `. ${mark.words}` : ""}. ${action}`}
       className="cm-press relative flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-[10px] border border-stone-border bg-white px-2 py-2.5 transition-colors duration-150 hover:border-ink-black focus-visible:ring-2 focus-visible:ring-cyan-signal focus-visible:outline-none"
     >
+      {r.reserved_at && <Lock className="absolute top-1.5 left-1.5 h-3 w-3" strokeWidth={2.2} aria-hidden="true" />}
       {mark && (
         <span className="absolute top-1.5 right-1.5" aria-hidden="true">
           {mark.node}

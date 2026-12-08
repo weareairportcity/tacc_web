@@ -588,6 +588,7 @@ export function AssignBoard({
                                 <span className="font-display truncate text-lg whitespace-nowrap" title={r.label}>
                                   {r.label}
                                 </span>
+                                {r.reserved_at && <Lock className="ml-1 h-3.5 w-3.5 flex-none" strokeWidth={2} aria-label="Reserved" />}
                                 <button
                                   type="button"
                                   aria-label={`Rename ${r.label}`}
@@ -699,7 +700,7 @@ export function AssignBoard({
                 >
                   <span className="flex w-full items-center gap-3">
                     <span className="font-display text-lg">{r.label}</span>
-                    <span className="flex-1 text-[13px] text-warm-gray">{beds(freeOf(r))} free</span>
+                    <span className="flex-1 text-[13px] text-warm-gray">{beds(freeOf(r))} free{r.reserved_at ? " · reserved" : ""}</span>
                     <Plus className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
                   </span>
                   <BedBar capacity={r.capacity} taken={r.occupied} arrived={r.occupants.filter((o) => o.checked_in).length} />

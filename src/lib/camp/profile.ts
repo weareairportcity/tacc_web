@@ -79,6 +79,10 @@ export async function updateArrival(actor: string, registrationId: string, raw: 
   const problems: string[] = [];
   const a = validateArrival(camp, raw, problems);
   if (problems.length) throw new CampError(problems.join(" "));
+  // The day decides the price on a half-price camp, so it's settled once they're checked in.
+  if (camp.half_price_day && before.checked_in_at && a.arrival_day !== before.arrival_day) {
+    throw new CampError("You're already checked in, so the day you arrived can't change.");
+  }
   await batch("app", [
     {
       sql: "UPDATE camp_registrations SET arrival_day = ?, arrival_time = ?, transport = ? WHERE id = ? AND status <> 'cancelled' AND deleted_at IS NULL",

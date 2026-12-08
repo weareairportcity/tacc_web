@@ -62,6 +62,7 @@ describe("camp migrations", () => {
     await apply();
     expect(await tables()).toEqual(expected);
 
+    await down("0047_camp_half_day_reserved");
     await down("0046_camp_key_rooms");
     await down("0045_read_indexes");
     expect(await tables()).toEqual(beforeSplit);

@@ -2,6 +2,7 @@
 
 import { Field, inputClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
+import { halfDayHint } from "@/lib/camp/half-day";
 import { isSunday, TIME_WORDS, TRANSPORT_WORDS, timesFor, transportsFor, type ArrivalInput } from "@/lib/camp/arrival";
 
 /**
@@ -15,12 +16,15 @@ export function ArrivalFields({
   onChange,
   ids = { day: "arrival_day", time: "arrival_time", transport: "transport" },
   errorAt = null,
+  halfDay = "",
 }: {
   days: { date: string; name: string }[];
   value: ArrivalInput;
   onChange: (next: ArrivalInput) => void;
   ids?: { day: string; time: string; transport: string };
   errorAt?: string | null;
+  /** The camp's half-price arrival day, if it has one. */
+  halfDay?: string;
 }) {
   const sunday = isSunday(value.arrival_day);
   const times = value.arrival_day ? timesFor(value.arrival_day) : (Object.keys(TIME_WORDS) as (keyof typeof TIME_WORDS)[]);
@@ -39,7 +43,7 @@ export function ArrivalFields({
 
   return (
     <>
-      <Field label="Which day will you arrive at camp?">
+      <Field label="Which day will you arrive at camp?" hint={halfDayHint(halfDay) || undefined}>
         <select id={ids.day} required className={bad(ids.day)} value={value.arrival_day} onChange={(e) => pickDay(e.target.value)}>
           <option value="" disabled>
             Choose the day

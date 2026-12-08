@@ -83,6 +83,8 @@ export const ACTION_WORDS: Record<string, string> = {
   "room.assign_group": "placed a group in a room",
   "room.unassign": "took someone out of a room",
   "room.create": "added room",
+  "room.reserve": "reserved a room",
+  "room.unreserve": "opened a reserved room",
   "room.update": "edited a room",
   "room.delete": "deleted a room",
   "room.import": "imported rooms",

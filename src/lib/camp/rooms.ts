@@ -446,3 +446,18 @@ export async function importRooms(
   ]);
   return { created: rows.length, errors: [] };
 }
+
+/** Keeps a room back for coordinators to fill, or opens it again. People already in it stay. */
+export async function setRoomReserved(actor: string, roomId: string, reserved: boolean) {
+  const [room] = await query<{ id: string; camp_id: string; label: string }>("app", "SELECT id, camp_id, label FROM camp_rooms WHERE id = ?", [checkId(roomId, "room")]);
+  if (!room) throw new CampError("Unknown room.");
+  await batch("app", [
+    {
+      sql: reserved
+        ? "UPDATE camp_rooms SET reserved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), reserved_by = ?1 WHERE id = ?2 AND reserved_at IS NULL"
+        : "UPDATE camp_rooms SET reserved_at = NULL, reserved_by = NULL WHERE id = ?2 AND reserved_at IS NOT NULL AND ?1 <> ''",
+      params: [actor, room.id],
+    },
+    auditStatement({ actor, campId: room.camp_id, action: reserved ? "room.reserve" : "room.unreserve", entity: "room", entityId: room.id, after: { label: room.label }, ifChanged: true }),
+  ]);
+}

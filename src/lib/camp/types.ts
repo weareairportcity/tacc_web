@@ -51,6 +51,8 @@ export type Camp = {
   leader_reminders: number;
   /** 1: attendees must add an emergency contact and answer health before paying or picking roommates (Settings). */
   details_required: number;
+  /** The arrival day that pays half (YYYY-MM-DD), or empty. See migration 0047. */
+  half_price_day: string;
 };
 
 /** logo: beside the back button and in the sidebar · banner: the wide image up top · venue_photo: "Where we'll be". */
@@ -58,7 +60,7 @@ export const CAMP_PHOTOS = ["logo", "banner", "venue_photo"] as const;
 export type CampPhoto = (typeof CAMP_PHOTOS)[number];
 
 /** What a coordinator fills in; id, slug and created_at are set on save. */
-export type CampInput = Omit<Camp, "id" | "created_at" | "slug" | "shirt_paid_only" | "shirts_on" | "help_phone" | "app_required" | "leader_reminders" | "details_required" | "momo_fee_bps" | `${CampPhoto}_url` | `${CampPhoto}_credit`> & {
+export type CampInput = Omit<Camp, "id" | "created_at" | "slug" | "shirt_paid_only" | "shirts_on" | "help_phone" | "app_required" | "leader_reminders" | "details_required" | "half_price_day" | "momo_fee_bps" | `${CampPhoto}_url` | `${CampPhoto}_credit`> & {
   /** Defaults to fee_bps. */
   momo_fee_bps?: number;
 };
@@ -98,6 +100,8 @@ export type Room = {
   label: string;
   gender: Gender;
   capacity: number;
+  /** Set when a coordinator keeps the room back: only coordinators put people in it. */
+  reserved_at?: string | null;
   /** People placed in it. */
   occupied: number;
 };
@@ -146,6 +150,8 @@ export type Registration = {
   paid_pesewas: number;
   status: RegistrationStatus;
   shirt_size: ShirtSize | "";
+  /** The room type's price before any half-day discount; price_pesewas is what they have to pay. */
+  full_price_pesewas?: number;
   /** "I'm happy with any room": no roommate group, a coordinator places them. */
   any_room: 0 | 1;
   checked_in_at: string | null;

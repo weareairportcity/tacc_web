@@ -116,7 +116,7 @@ function assignToRoomStatement(actor: string, roomId: string, registrationId: st
   return {
     sql: `INSERT INTO camp_room_assignments (room_id, registration_id, assigned_by)
           SELECT x.id, r.id, ? FROM camp_rooms x JOIN camp_registrations r ON r.id = ?
-          WHERE x.id = ?
+          WHERE x.id = ? AND x.reserved_at IS NULL
             AND r.camp_id = x.camp_id AND r.gender = x.gender AND r.room_type_id = x.room_type_id
             AND r.status = 'fully_paid'
             AND NOT EXISTS (SELECT 1 FROM camp_room_assignments a WHERE a.registration_id = r.id)
@@ -162,7 +162,7 @@ async function emptyVenueRoomFor(me: Registration): Promise<{ id: string; label:
     "app",
     `SELECT x.id, x.label, x.capacity, x.floor, x.gender, t.name
      FROM camp_rooms x JOIN camp_room_types t ON t.id = x.room_type_id
-     WHERE x.camp_id = ? AND x.room_type_id = ? AND x.gender = ? AND x.capacity >= ?
+     WHERE x.camp_id = ? AND x.room_type_id = ? AND x.gender = ? AND x.capacity >= ? AND x.reserved_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM camp_room_assignments a WHERE a.room_id = x.id)`,
     [me.camp_id, type.id, me.gender, type.capacity],
   );

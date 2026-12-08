@@ -38,6 +38,7 @@ export default async function RegisterPage({ params, searchParams }: { params: P
         churches={[...CHURCHES]}
         dueOn={camp.payment_due_on}
         days={campDays(camp)}
+        halfDay={camp.half_price_day}
       />
     </div>
   );

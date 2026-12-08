@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeftRight, Megaphone, Check, ChevronDown, ChevronRight, CircleSlash, Clock, Download, Lock, MessageSquareHeart, QrCode, RotateCcw, UserRound, Users, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, Megaphone, Check, ChevronDown, ChevronRight, CircleSlash, Clock, Download, Lock, MessageSquareHeart, QrCode, RotateCcw, UserRound, Users, type LucideIcon } from "lucide-react";
+import { dayName } from "@/lib/camp/arrival";
 import { getMyRoom } from "@/lib/camp/assignments";
 import { feedbackOpen, hasAnswered } from "@/lib/camp/feedback";
 import { getGroupFor } from "@/lib/camp/groups";
@@ -157,6 +158,26 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
         <p className="flex items-start gap-2.5 rounded-[10px] border border-stone-border bg-white p-5 text-[15px] leading-relaxed">
           <CircleSlash className="mt-0.5 h-[18px] w-[18px] flex-none" strokeWidth={1.6} aria-hidden="true" />
           This registration is cancelled.
+        </p>
+      )}
+
+      {!cancelled && camp.half_price_day && me.arrival_day === camp.half_price_day && (me.full_price_pesewas ?? 0) > me.paid_pesewas && (
+        <p className="flex items-start gap-2.5 rounded-[10px] border border-stone-border bg-white p-4 text-sm leading-relaxed">
+          <CalendarDays className="mt-0.5 h-[18px] w-[18px] flex-none text-cyan-deep" strokeWidth={1.6} aria-hidden="true" />
+          <span>
+            {fullyPaid ? (
+              <>
+                <strong className="font-semibold">You&apos;ve paid {formatCedis(me.paid_pesewas)}. Your room is fully paid for.</strong> That&apos;s for arriving on{" "}
+                {dayName(camp.half_price_day)}, at half price.
+              </>
+            ) : (
+              <>
+                <strong className="font-semibold">{dayName(camp.half_price_day)} arrival: half price.</strong> {formatCedis(me.full_price_pesewas! / 2)} instead of{" "}
+                {formatCedis(me.full_price_pesewas!)}.
+              </>
+            )}{" "}
+            If you come any earlier, you pay {formatCedis(me.full_price_pesewas! - me.paid_pesewas)} more before check-in.
+          </span>
         </p>
       )}
 

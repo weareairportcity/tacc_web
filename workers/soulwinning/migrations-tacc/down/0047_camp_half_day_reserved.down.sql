@@ -1,0 +1,11 @@
+DROP TRIGGER IF EXISTS camp_registrations_full_price_new;
+DROP TRIGGER IF EXISTS camp_registrations_half_day_new;
+DROP TRIGGER IF EXISTS camp_registrations_full_price_move;
+DROP TRIGGER IF EXISTS camp_registrations_half_day_follow;
+DROP TRIGGER IF EXISTS camps_half_price_day_set;
+UPDATE camp_registrations SET price_pesewas = full_price_pesewas WHERE full_price_pesewas IS NOT NULL AND status <> 'cancelled';
+UPDATE camp_registrations SET status = CASE WHEN paid_pesewas >= price_pesewas THEN 'fully_paid' WHEN paid_pesewas > 0 THEN 'partially_paid' ELSE 'registered' END WHERE status <> 'cancelled';
+ALTER TABLE camp_registrations DROP COLUMN full_price_pesewas;
+ALTER TABLE camps DROP COLUMN half_price_day;
+ALTER TABLE camp_rooms DROP COLUMN reserved_at;
+ALTER TABLE camp_rooms DROP COLUMN reserved_by;

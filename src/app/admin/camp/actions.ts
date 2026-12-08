@@ -31,6 +31,7 @@ import {
   createRooms,
   createRoomType,
   deleteRoom,
+  setRoomReserved,
   deleteRoomType,
   getRoomType,
   createRoomBlock,
@@ -291,6 +292,14 @@ export async function saveRoomAction(campId: string, id: string | null, input: R
     const existing = nullable(id);
     if (existing) await updateRoom(staff.email, existing, input);
     else await createRoom(staff.email, campId, input);
+    return null;
+  });
+}
+
+export async function reserveRoomAction(id: string, reserved: boolean) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    await setRoomReserved(staff.email, String(id), reserved === true);
     return null;
   });
 }

@@ -57,6 +57,7 @@ export default async function MeLayout({ children, params }: { children: React.R
         askDetails={needDetails}
         askArrival={needArrival}
         days={campDays(camp)}
+        halfDay={camp.half_price_day}
         arrival={{ arrival_day: me.arrival_day, arrival_time: me.arrival_time, transport: me.transport }}
         slug={camp.slug}
         identity={{ full_name: me.full_name, email: me.email, shirt_size: me.shirt_size }}

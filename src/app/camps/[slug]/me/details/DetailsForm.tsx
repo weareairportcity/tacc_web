@@ -53,7 +53,7 @@ export function DetailsForm({
   cancelled: boolean;
   gender: GenderState;
   fellowship: FellowshipState;
-  arrival: { days: { date: string; name: string }[]; now: ArrivalInput };
+  arrival: { days: { date: string; name: string }[]; now: ArrivalInput; halfDay?: string };
   /** They already ticked the health agreement; it isn't asked again. */
   healthAgreed: boolean;
   /** Emergency contact and a health answer are required for this camp. */
@@ -268,7 +268,7 @@ export function DetailsForm({
 
       {view === "arrival" && !cancelled && (
         <Panel>
-          <ArrivalSection slug={slug} days={arrival.days} now={arrival.now} />
+          <ArrivalSection slug={slug} days={arrival.days} now={arrival.now} halfDay={arrival.halfDay} />
         </Panel>
       )}
       {view === "placement" && !cancelled && (
@@ -458,7 +458,7 @@ function FellowshipSection({ slug, fellowship }: { slug: string; fellowship: Fel
 }
 
 /** When and how they get to camp, saved on its own. Editable any time. */
-function ArrivalSection({ slug, days, now }: { slug: string; days: { date: string; name: string }[]; now: ArrivalInput }) {
+function ArrivalSection({ slug, days, now, halfDay }: { slug: string; days: { date: string; name: string }[]; now: ArrivalInput; halfDay?: string }) {
   const [v, setV] = useState(now);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -469,6 +469,7 @@ function ArrivalSection({ slug, days, now }: { slug: string; days: { date: strin
       <p className="text-sm text-warm-gray">When you&apos;ll arrive and how you&apos;re coming. You can change this any time.</p>
       <ArrivalFields
         days={days}
+        halfDay={halfDay}
         value={v}
         onChange={(a) => {
           setV(a);

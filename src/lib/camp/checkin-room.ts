@@ -38,7 +38,7 @@ export async function fillingRoom(campId: string, roomTypeId: string, gender: st
   const rooms = await query<Open>(
     "app",
     `SELECT x.id, x.label, x.floor FROM camp_rooms x
-     WHERE x.camp_id = ? AND x.room_type_id = ? AND x.gender = ?
+     WHERE x.camp_id = ? AND x.room_type_id = ? AND x.gender = ? AND x.reserved_at IS NULL
        AND x.capacity > (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id)`,
     [campId, roomTypeId, gender],
   );

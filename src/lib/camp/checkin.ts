@@ -2,6 +2,7 @@ import { batch, query, querySoon } from "@/lib/cf";
 import { auditStatement } from "./audit";
 import { checkId } from "./camps";
 import { inScope as personInScope, scopeSql, type Scope } from "./scope";
+import { earlyBalance, earlyRefusal } from "./half-day";
 import { checkInRefusal, shirtRefusal } from "./shirts";
 import { roomOnCheckIn } from "./checkin-room";
 import { daysUntil } from "./registrations";
@@ -40,10 +41,12 @@ export type Arrival = {
   checked_in_at: string | null;
   shirt_size: string;
   shirt_given_at: string | null;
+  arrival_day: string;
+  full_price_pesewas: number | null;
 };
 
 const SELECT = `SELECT r.id, r.camp_id, r.full_name, r.fellowship, r.pfcc, r.status, r.price_pesewas, r.paid_pesewas, r.room_type_id, r.gender, t.name AS room_type_name,
-    x.label AS room_label, bl.name AS room_block, r.health_notes, r.checked_in_at, r.shirt_size, r.shirt_given_at,
+    x.label AS room_label, bl.name AS room_block, r.health_notes, r.checked_in_at, r.shirt_size, r.shirt_given_at, r.arrival_day, r.full_price_pesewas,
     (SELECT group_concat(o.full_name, ', ') FROM camp_room_assignments b JOIN camp_registrations o ON o.id = b.registration_id
        WHERE b.room_id = a.room_id AND b.registration_id <> r.id) AS roommates,
     (SELECT ko.holder_name FROM camp_key_owners ko WHERE ko.room_id = a.room_id) AS key_owner
@@ -179,8 +182,9 @@ export async function markScan(actor: string, campId: string, registrationId: st
   if (done) return { person: forViewer(person, scope), already: true, room: null };
   // Check-in opens the night before camp.
   if (mode === "checkin") {
-    const [camp] = await query<{ starts_on: string }>("app", "SELECT starts_on FROM camps WHERE id = ?", [campId]);
+    const [camp] = await query<{ starts_on: string; half_price_day: string }>("app", "SELECT starts_on, half_price_day FROM camps WHERE id = ?", [campId]);
     if (camp && daysUntil(camp.starts_on) > 1) throw new CampError("Check-in opens the night before camp.");
+    if (camp) await refuseEarly(actor, campId, person, camp, (at ?? new Date().toISOString()).slice(0, 10));
   }
   // Only people who've paid in full check in (they're the ones who get a bed).
   if (mode === "checkin" && person.status !== "fully_paid") throw new CampError(checkInRefusal(person.full_name, person.price_pesewas - person.paid_pesewas));
@@ -217,6 +221,31 @@ export async function markScan(actor: string, campId: string, registrationId: st
   const elsewhere = room && scope.kind === "room_type" && scope.holder && after.key_owner && after.key_owner !== scope.holder;
   const told = elsewhere ? { ...room, warning: [room.warning, `Room ${after.room_label} is ${after.key_owner}'s. Send them to ${after.key_owner} for the key.`].filter(Boolean).join(" ") } : room;
   return { person: forViewer(after, scope), already: false, room: told };
+}
+
+/**
+ * They took the half price for the late day and are here before it: their
+ * arrival day moves to today, so the full price applies, and they can't check
+ * in until it's paid. Ghana is on UTC, so the date of the scan is the day.
+ */
+async function refuseEarly(actor: string, campId: string, person: Arrival, camp: { starts_on: string; half_price_day: string }, today: string) {
+  const balance = earlyBalance(camp.half_price_day, person);
+  if (!balance || today >= camp.half_price_day) return;
+  const day = today < camp.starts_on ? camp.starts_on : today;
+  await batch("app", [
+    { sql: "UPDATE camp_registrations SET arrival_day = ? WHERE id = ? AND arrival_day = ?", params: [day, person.id, person.arrival_day] },
+    auditStatement({
+      actor,
+      campId,
+      action: "registration.arrival",
+      entity: "registration",
+      entityId: person.id,
+      before: { arrival_day: person.arrival_day },
+      after: { arrival_day: day, note: "Arrived early: full price applies" },
+      ifChanged: true,
+    }),
+  ]);
+  throw new CampError(earlyRefusal(person.full_name, camp.half_price_day, balance));
 }
 
 export async function undoScan(actor: string, campId: string, registrationId: string, mode: ScanMode, scope: Scope = ALL) {
@@ -311,14 +340,19 @@ export type RosterPerson = {
   shirt_size: string;
   checked_in_at: string | null;
   shirt_given_at: string | null;
+  /** Took the half price: what they'd still owe if they came before `half_price_day`. */
+  early_pesewas?: number;
+  half_price_day?: string;
 };
 
 export async function scanRoster(campId: string, scope: Scope = ALL) {
   const s = scopeSql(scope);
   return query<RosterPerson>(
     "app",
-    `SELECT r.id, r.full_name, r.fellowship, r.status, r.price_pesewas, r.paid_pesewas, x.label AS room_label, r.shirt_size, r.checked_in_at, r.shirt_given_at
+    `SELECT r.id, r.full_name, r.fellowship, r.status, r.price_pesewas, r.paid_pesewas, x.label AS room_label, r.shirt_size, r.checked_in_at, r.shirt_given_at,
+       CASE WHEN r.arrival_day = c.half_price_day THEN MAX(0, r.full_price_pesewas - r.paid_pesewas) ELSE 0 END AS early_pesewas, c.half_price_day
      FROM camp_registrations r
+     JOIN camps c ON c.id = r.camp_id
      LEFT JOIN camp_room_assignments a ON a.registration_id = r.id
      LEFT JOIN camp_rooms x ON x.id = a.room_id
      WHERE r.camp_id = ?${s.sql} ORDER BY r.full_name LIMIT 5000`,

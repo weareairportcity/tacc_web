@@ -29,7 +29,7 @@ import {
  */
 
 const COLUMNS = `r.id, r.created_at, r.camp_id, r.room_type_id, t.name AS room_type_name, r.full_name, ${CONTACT_PHONE_SQL} AS phone,
-  r.email, r.gender, r.fellowship, r.pfcc, r.church, r.price_pesewas, r.paid_pesewas, r.status, r.shirt_size,
+  r.email, r.gender, r.fellowship, r.pfcc, r.church, r.price_pesewas, r.full_price_pesewas, r.paid_pesewas, r.status, r.shirt_size,
   r.any_room, r.checked_in_at, r.arrival_day, r.arrival_time, r.transport`;
 const FROM = "FROM camp_registrations r JOIN camp_room_types t ON t.id = r.room_type_id";
 

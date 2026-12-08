@@ -25,7 +25,9 @@ export function DetailsGate({
   askArrival,
   days,
   arrival,
+  halfDay = "",
 }: {
+  halfDay?: string;
   askDetails: boolean;
   askArrival: boolean;
   days: { date: string; name: string }[];
@@ -117,6 +119,7 @@ export function DetailsGate({
             <legend className="mb-1 text-[15px] font-semibold">Getting to camp</legend>
             <ArrivalFields
               days={days}
+              halfDay={halfDay}
               value={when}
               errorAt={errorAt}
               ids={{ day: "gate_arrival_day", time: "gate_arrival_time", transport: "gate_transport" }}

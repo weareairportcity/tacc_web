@@ -5,6 +5,7 @@ import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import { Camera, Check, ChevronRight, CircleAlert, CloudOff, Flashlight, HeartPulse, ScanLine, Search, Shirt, X } from "lucide-react";
 import type { Arrival, RosterPerson, ScanCounts, ScanMode } from "@/lib/camp/checkin";
 import { Busy } from "@/components/camp/brand";
+import { earlyRefusal } from "@/lib/camp/half-day";
 import { checkInRefusal, shirtRefusal } from "@/lib/camp/shirts";
 import { formatCedis } from "@/lib/camp/money";
 import { useToast } from "@/components/camp/toast";
@@ -198,6 +199,15 @@ export function CheckIn({
       if (k.person?.status === "cancelled") {
         if (k.key) offline.drop(k.key);
         setResult({ error: `${k.person.full_name}'s registration is cancelled.` });
+        return;
+      }
+      // Took the half price and here early: refuse now, but let the scan go up, so the server
+      // moves their day to today (the full price then applies) and they can pay the difference.
+      const half = k.person?.half_price_day ?? "";
+      const early = k.person && m === "checkin" && !k.already && half ? (k.person.early_pesewas ?? 0) : 0;
+      if (early && new Date().toISOString().slice(0, 10) < half) {
+        setResult({ error: earlyRefusal(k.person!.full_name, half, early) });
+        navigator.vibrate?.([80, 60, 80]);
         return;
       }
       if (k.person && m === "checkin" && !k.already && k.person.status !== "fully_paid") {

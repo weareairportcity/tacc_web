@@ -30,6 +30,8 @@ type Props = {
   dueOn?: string;
   /** The camp's days, by name. */
   days: { date: string; name: string }[];
+  /** Arriving this day is half price. */
+  halfDay?: string;
 };
 
 const fieldsetClass = "m-0 flex flex-col gap-4 rounded-[10px] border border-stone-border bg-white p-5 shadow-seline-card";
@@ -43,7 +45,7 @@ function Legend({ icon: Icon, children }: { icon: typeof User; children: React.R
   );
 }
 
-export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, churches, days, shirtsOn = true, detailsRequired = false }: Props) {
+export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, churches, days, shirtsOn = true, detailsRequired = false, halfDay = "" }: Props) {
   const router = useRouter();
   const [values, setValues] = useState<RegistrationInput>({
     full_name: "",
@@ -162,6 +164,7 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
     setValues((v) => ({ ...v, [key]: value }));
 
   const chosen = roomTypes.find((t) => t.id === values.room_type_id);
+  const priceFor = (full: number) => (halfDay && values.arrival_day === halfDay ? full / 2 : full);
   // A room type that's full for the chosen gender can't stay picked.
   const setGender = (gender: RegistrationInput["gender"]) =>
     setValues((v) => {
@@ -209,7 +212,7 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
   };
 
   if (code) {
-    return (
+  return (
       <section className="cm-rise flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-seline-hero">
         <Steps names={stepNames} step={stepNames.length} />
         <h2 className={titleClass}>{childMode ? `${values.full_name.trim().split(/\s+/)[0]} is registered` : "You're registered"}</h2>
@@ -579,6 +582,7 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
             <Legend icon={Bus}>Getting to camp</Legend>
             <ArrivalFields
               days={days}
+              halfDay={halfDay}
               errorAt={errorAt}
               value={{ arrival_day: values.arrival_day ?? "", arrival_time: values.arrival_time ?? "", transport: values.transport ?? "" }}
               onChange={(a) => {
@@ -645,7 +649,7 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
                       <span className="text-[13px] text-warm-gray">Available</span>
                     )}
                   </span>
-                  <span className={cn("font-display text-lg tabular-nums", full && "text-ash-gray")}>{formatCedis(t.price_pesewas)}</span>
+                  <span className={cn("font-display text-lg tabular-nums", full && "text-ash-gray")}>{formatCedis(priceFor(t.price_pesewas))}</span>
                 </label>
               );
             })}
@@ -678,7 +682,7 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
             <div className="flex items-baseline justify-between">
               <span className="text-sm text-warm-gray">Total{chosen ? ` · ${chosen.name}` : ""}</span>
               <span className="font-display text-[22px] tracking-[-0.02em] tabular-nums">
-                {chosen ? formatCedis(chosen.price_pesewas) : "—"}
+                {chosen ? formatCedis(priceFor(chosen.price_pesewas)) : "—"}
               </span>
             </div>
             <ErrorText>{error}</ErrorText>

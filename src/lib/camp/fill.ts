@@ -99,7 +99,11 @@ function shuffle<T>(items: T[], rand: () => number): T[] {
   return a;
 }
 
-export function planFill(board: Board): FillPlan {
+/** Reserved rooms are filled by hand only. */
+const unreserved = (board: Board): Board => ({ ...board, rooms: board.rooms.filter((r) => !r.reserved_at) });
+
+export function planFill(all: Board): FillPlan {
+  const board = unreserved(all);
   const plan = openPlan(board);
   for (const { g, waiting, placed } of waitingGroups(board)) {
     const taken = groupedRooms(board, plan.steps);
@@ -137,7 +141,8 @@ export function planFill(board: Board): FillPlan {
  * group and person goes into a random room that still has room. Largest groups
  * still go first so a 4-person group isn't stranded by smaller ones.
  */
-export function planRandomFill(board: Board, rand: () => number = Math.random): FillPlan {
+export function planRandomFill(all: Board, rand: () => number = Math.random): FillPlan {
+  const board = unreserved(all);
   const plan = openPlan(board);
   const fitting = (need: number, forGroup = false) => {
     const taken = forGroup ? groupedRooms(board, plan.steps) : new Set<string>();

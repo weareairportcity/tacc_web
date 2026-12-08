@@ -55,7 +55,7 @@ describe("scans kept on a phone with no signal", () => {
     await paidUp(camp, roomTypeId, { full_name: "Esi Chosen", fellowship: "Chosen" });
     const list = await scanRoster(camp.id, qadash);
     expect(list.map((p) => p.full_name)).toEqual(["Ama Qadash"]);
-    expect(Object.keys(list[0]).sort()).toEqual(["checked_in_at", "fellowship", "full_name", "id", "paid_pesewas", "price_pesewas", "room_label", "shirt_given_at", "shirt_size", "status"]);
+    expect(Object.keys(list[0]).sort()).toEqual(["checked_in_at", "early_pesewas", "fellowship", "full_name", "half_price_day", "id", "paid_pesewas", "price_pesewas", "room_label", "shirt_given_at", "shirt_size", "status"]);
     expect((await scanRoster(camp.id)).length).toBe(2);
   });
 });

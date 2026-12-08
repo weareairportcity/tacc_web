@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, BookOpen, Check, ChevronLeft, ChevronRight, Copy, EllipsisVertical, Ellipsis, Lock, Megaphone, Plus, Settings, Share, Smartphone, SquarePlus } from "lucide-react";
+import { ArrowDown, ArrowUp, Bell, Check, Copy, EllipsisVertical, Ellipsis, Lock, Megaphone, Settings, Share, Smartphone } from "lucide-react";
 import { Busy } from "@/components/camp/brand";
 import { ErrorText, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
@@ -13,7 +13,7 @@ import { usePush, type PushActions } from "./usePush";
 type Result = { ok: true; data: unknown } | { ok: false; error: string };
 
 /** Which browser the page is open in, as far as setting up Commune goes. */
-type Browser = "safari" | "chrome-ios" | "other-ios" | "android" | "inapp" | "desktop";
+type Browser = "safari" | "chrome-ios" | "other-ios" | "android" | "samsung" | "firefox-android" | "inapp" | "desktop";
 
 const IN_APP: [RegExp, string][] = [
   [/Instagram/i, "Instagram"],
@@ -43,7 +43,63 @@ function whichBrowser(): { browser: Browser; app: string } {
     if (/FxiOS|EdgiOS|OPiOS|OPT\/|DuckDuckGo|YaBrowser/.test(ua)) return { browser: "other-ios", app: "" };
     return { browser: "safari", app: "" };
   }
-  return { browser: p === "android" ? "android" : "desktop", app: "" };
+  if (p !== "android") return { browser: "desktop", app: "" };
+  if (/SamsungBrowser/.test(ua)) return { browser: "samsung", app: "" };
+  if (/Firefox/.test(ua)) return { browser: "firefox-android", app: "" };
+  return { browser: "android", app: "" };
+}
+
+/** Where on the screen the browser's own button sits, so the arrow can point off the page at it. */
+type Pointer = { edge: "top" | "bottom"; side: "center" | "right"; words: string };
+
+type Guide = { browser: string; steps: { text: React.ReactNode; note?: React.ReactNode }[]; pointer: Pointer | null };
+
+/** The steps for the browser the page is really open in. */
+function guideFor(browser: Browser, app: App): Guide {
+  const ua = navigator.userAgent;
+  const ipad = /iPad|Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  const b = (word: string) => <strong className="font-semibold">{word}</strong>;
+  const open = <>Then open {b(app.name)} from your Home Screen.</>;
+  if (browser === "safari" || browser === "chrome-ios") {
+    const chrome = browser === "chrome-ios";
+    // iOS 26 Safari tucks Share behind the three dots at the bottom right.
+    const dots = !chrome && !ipad && /Version\/(2[6-9]|[3-9]\d)/.test(ua);
+    const share = <>Tap <Sign icon={Share} /> {b("Share")}</>;
+    const where = ipad || chrome ? "at the top right of your screen" : "at the very bottom of your screen";
+    return {
+      browser: `${chrome ? "Chrome" : "Safari"} on ${ipad ? "iPad" : "iPhone"}`,
+      steps: [
+        ...(dots ? [{ text: <>Tap <Sign icon={Ellipsis} /> {b("the three dots")} at the bottom right of your screen.</> }, { text: <>{share}.</> }] : [{ text: <>{share} {where}.</>, note: <>Can&apos;t see it? Scroll up a little, or tap the three dots first.</> }]),
+        { text: <>Tap {b("Add to Home Screen")}.</>, note: <>Not there? Scroll down the list.</> },
+        { text: <>Tap {b("Add")}. {open}</> },
+      ],
+      pointer: dots
+        ? { edge: "bottom", side: "right", words: "The three dots are down here, below this page" }
+        : ipad || chrome
+          ? { edge: "top", side: "right", words: "Share is up here, above this page" }
+          : { edge: "bottom", side: "center", words: "Share is down here, below this page" },
+    };
+  }
+  if (browser === "samsung")
+    return {
+      browser: "Samsung Internet",
+      steps: [
+        { text: <>Tap {b("the menu")} (three lines) at the bottom right of your screen.</> },
+        { text: <>Tap {b("Add page to")}, then {b("Home screen")}.</> },
+        { text: <>Tap {b("Add")}. {open}</> },
+      ],
+      pointer: { edge: "bottom", side: "right", words: "The menu is down here, below this page" },
+    };
+  const firefox = browser === "firefox-android";
+  return {
+    browser: firefox ? "Firefox" : browser === "desktop" ? "a computer" : "Chrome",
+    steps: [
+      { text: <>Tap <Sign icon={EllipsisVertical} /> {b("the three dots")}{firefox ? "." : " at the top right of your screen."}</> },
+      { text: <>Tap {b("Add to Home screen")} or {b("Install app")}.</> },
+      { text: <>Tap {b("Install")} or {b("Add")}. {open}</> },
+    ],
+    pointer: browser === "android" ? { edge: "top", side: "right", words: "The three dots are up here, above this page" } : null,
+  };
 }
 
 /**
@@ -180,7 +236,7 @@ export function AppGate({
       <Shell first={first} campName={campName} step={1} title={`Add ${app.name} too`} lead={`You're in a different Commune app. ${app.name} is added separately: add it from ${real} so you ${reason}.`}>
         <Steps>
           <Step n={1} text={<>Copy the link below, then open <strong className="font-semibold">{real}</strong> and paste it.</>} />
-          <Step n={2} text={<>On {page} in {real}, follow the steps to add <strong className="font-semibold">{app.name}</strong>.</>} art={<HomeScreenArt app={app} />} />
+          <Step n={2} text={<>On {page} in {real}, follow the steps to add <strong className="font-semibold">{app.name}</strong>.</>} />
         </Steps>
         <CopyLink label={`Copy the link for ${real}`} />
         {escape}
@@ -192,13 +248,13 @@ export function AppGate({
   if (where.browser === "inapp" && !installedHere) {
     const real = push.platform === "ios" ? "Safari" : "Chrome";
     return (
-      <Shell first={first} campName={campName} step={1} title={`Open this in ${real}`} lead={`Add ${app.name} to your phone so you ${reason}. You opened this inside ${where.app}, and that only works from ${real}.`}>
-        <WhyCard app={app} />
+      <Shell first={first} campName={campName} step={1} title={`Open this in ${real}`} lead={`You opened this inside ${where.app}. ${app.name} can only be added from ${real}.`}>
         <Steps>
-          <Step n={1} text={<>Tap <Key><Ellipsis className="h-4 w-4" aria-label="the three dots" /></Key> at the top or bottom of the screen.</>} art={<InAppArt />} />
+          <Step n={1} text={<>Tap <Sign icon={Ellipsis} /> at the top or bottom of the screen.</>} />
           <Step n={2} text={<>Tap <strong className="font-semibold">Open in {real}</strong> (or <strong className="font-semibold">Open in browser</strong>).</>} />
         </Steps>
         <CopyLink label={`Or copy the link and paste it into ${real}`} />
+        <WhyCard app={app} />
         {escape}
       </Shell>
     );
@@ -228,7 +284,7 @@ export function AppGate({
     return (
       <Shell first={first} campName={campName} step={2} title={`Open ${app.name} from your Home Screen`} lead={`${app.name} is already on your phone. Open it there and turn on notifications, so you ${reason}.`}>
         <Steps>
-          <Step n={1} text={<>Go to your Home Screen and tap <strong className="font-semibold">{app.name}</strong>.</>} art={<HomeScreenArt app={app} />} />
+          <Step n={1} text={<>Go to your Home Screen and tap <strong className="font-semibold">{app.name}</strong>.</>} />
           <Step n={2} text={<>Tap <strong className="font-semibold">Turn on notifications</strong>, then <strong className="font-semibold">Allow</strong>.</>} />
         </Steps>
         <details className="group text-[15px]">
@@ -246,9 +302,17 @@ export function AppGate({
 
   // Step 1: add to the Home Screen.
   return (
-    <Shell first={first} campName={campName} step={1} title={`Add ${app.name} to your phone`} lead={`So you ${reason}.`}>
-      <WhyCard app={app} />
+    <Shell
+      first={first}
+      campName={campName}
+      step={1}
+      title={`Add ${app.name} to your phone`}
+      lead={app.kind === "team" ? `So you ${reason}.` : "So you get camp updates, your receipts and your room."}
+      // No arrow when this page has a real button of its own (Android's one tap), or the steps are for another browser.
+      pointer={where.browser === "other-ios" || (where.browser === "android" && push.installable) ? null : guideFor(where.browser, app).pointer}
+    >
       <InstallSteps browser={where.browser} push={push} app={app} />
+      <WhyCard app={app} />
       {escape}
     </Shell>
   );
@@ -256,33 +320,17 @@ export function AppGate({
 
 function InstallSteps({ browser, push, app }: { browser: Browser; push: ReturnType<typeof usePush>; app: App }) {
   const [pending, start] = useOneAtATime();
-  const share = <Key><Share className="h-4 w-4" aria-label="Share" /></Key>;
-  const add = <><strong className="font-semibold">Add</strong>, then open <strong className="font-semibold">{app.name}</strong> from your Home Screen.</>;
-  if (browser === "safari" || browser === "chrome-ios")
-    return (
-      <OneAtATime
-        steps={[
-          {
-            text: browser === "safari" ? <>Tap {share} at the bottom of the screen.</> : <>Tap {share} at the top right, next to the address.</>,
-            note: browser === "safari" ? <>Can&apos;t see it? Tap <Key><Ellipsis className="h-4 w-4" aria-label="the three dots" /></Key> first.</> : undefined,
-            art: browser === "safari" ? <SafariBarArt /> : <ChromeIosArt />,
-          },
-          { text: <>Tap <strong className="font-semibold">Add to Home Screen</strong>.</>, note: <>Not there? Scroll down the list.</>, art: <ShareSheetArt /> },
-          { text: <>Tap {add}</>, art: <AddArt app={app} /> },
-        ]}
-      />
-    );
   if (browser === "other-ios")
     return (
       <>
         <Steps>
-          <Step n={1} text={<>Open this page in <strong className="font-semibold">Safari</strong>. Commune is added to the Home Screen from there.</>} />
+          <Step n={1} text={<>Open this page in <strong className="font-semibold">Safari</strong>. {app.name} is added to the Home Screen from there.</>} />
         </Steps>
         <CopyLink label="Copy the link, then paste it into Safari" />
       </>
     );
-  // Android: one tap when Chrome offers it; otherwise its menu.
-  if (push.installable)
+  // Android: one tap when Chrome offers it. This is a real button.
+  if ((browser === "android" || browser === "samsung") && push.installable)
     return (
       <div className="flex flex-col gap-3">
         <button type="button" disabled={pending} onClick={() => start(push.install)} className={`${primaryButtonClass} cm-tap h-14 w-full text-[17px]`}>
@@ -291,66 +339,47 @@ function InstallSteps({ browser, push, app }: { browser: Browser; push: ReturnTy
         <p className="text-center text-[15px] text-warm-gray">Then tap <strong className="font-semibold text-ink-black">Install</strong> when your phone asks.</p>
       </div>
     );
+  const guide = guideFor(browser, app);
   return (
-    <OneAtATime
-      steps={[
-        { text: <>Tap <Key><EllipsisVertical className="h-4 w-4" aria-label="the three dots" /></Key> at the top right.</>, art: <AndroidMenuArt /> },
-        {
-          text: (
-            <>
-              Tap <strong className="font-semibold">Add to Home screen</strong> or <strong className="font-semibold">Install app</strong>, then {add}
-            </>
-          ),
-          art: <HomeScreenArt app={app} />,
-        },
-      ]}
-    />
+    <section aria-label="How to add it" className="flex flex-col gap-4">
+      <p className="text-[15px] leading-relaxed text-warm-gray">
+        You&apos;re using <strong className="font-semibold text-ink-black">{guide.browser}</strong>. Use your browser&apos;s own buttons, not this page.
+      </p>
+      <ol className="flex flex-col">
+        {guide.steps.map((step, i) => (
+          <li key={i} className="flex gap-4 border-t border-stone-border py-4 first:border-t-0 first:pt-0">
+            <span className="w-5 flex-none font-display text-[22px] leading-tight text-cyan-deep" aria-hidden="true">
+              {i + 1}
+            </span>
+            <span className="flex flex-col gap-1">
+              <span className="text-[18px] leading-snug">{step.text}</span>
+              {step.note && <span className="text-[14px] leading-snug text-warm-gray">{step.note}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
-type OneStep = { text: React.ReactNode; note?: React.ReactNode; art?: React.ReactNode };
-
-/** The install, one step per screen: a big picture, one short line, and Next. */
-function OneAtATime({ steps }: { steps: OneStep[] }) {
-  const [i, setI] = useState(0);
-  const step = steps[i];
-  const last = i === steps.length - 1;
+/** An arrow at the screen's edge pointing off the page, at the browser's own button. Not tappable, and not drawn like a button. */
+function Arrow({ at }: { at: Pointer }) {
+  const top = at.edge === "top";
+  const Icon = top ? ArrowUp : ArrowDown;
+  const words = <span className="max-w-[330px] text-[15px] font-semibold leading-snug">{at.words}</span>;
+  const icon = <Icon className={cn("h-10 w-10 flex-none text-cyan-deep", top ? "cm-point-up" : "cm-point-down")} strokeWidth={2.2} aria-hidden="true" />;
   return (
-    <section aria-label="How to add it" className="flex flex-col gap-4 rounded-2xl bg-white p-5 shadow-seline-hero">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-[13px] font-medium text-warm-gray" aria-live="polite">
-          Step {i + 1} of {steps.length}
-        </span>
-        <span className="flex gap-1.5" aria-hidden="true">
-          {steps.map((_, n) => (
-            <span key={n} className={cn("h-1.5 w-6 rounded-full transition-colors", n <= i ? "bg-cyan-edge" : "bg-stone-border")} />
-          ))}
-        </span>
-      </div>
-      <div key={i} className="cm-rise flex flex-col gap-4">
-        {step.art && (
-          <div aria-hidden="true" className="overflow-hidden rounded-[14px] bg-stone-canvas">
-            {step.art}
-          </div>
-        )}
-        <p className="flex flex-col gap-1">
-          <span className="text-[19px] leading-snug">{step.text}</span>
-          {step.note && <span className="text-[15px] leading-snug text-warm-gray">{step.note}</span>}
-        </p>
-      </div>
-      <div className="flex gap-2">
-        {i > 0 && (
-          <button type="button" onClick={() => setI(i - 1)} className={`${secondaryButtonClass} h-12 px-5 text-[15px]`}>
-            <ChevronLeft className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" /> Back
-          </button>
-        )}
-        {!last && (
-          <button type="button" onClick={() => setI(i + 1)} className={`${primaryButtonClass} h-12 flex-1 text-[15px]`}>
-            Next <ChevronRight className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
-          </button>
-        )}
-      </div>
-    </section>
+    <div
+      role="note"
+      className={cn(
+        "cm-pointer pointer-events-none fixed inset-x-0 z-50 flex flex-col gap-1 border-stone-border bg-stone-canvas px-4 select-none",
+        top ? "top-0 border-b pt-1 pb-2" : "bottom-0 border-t pt-2 pb-[max(4px,env(safe-area-inset-bottom))]",
+        at.side === "right" ? "items-end text-right" : "items-center text-center",
+      )}
+    >
+      {top ? icon : words}
+      {top ? words : icon}
+    </div>
   );
 }
 
@@ -391,7 +420,7 @@ function NotifyStep({ push, app }: { push: ReturnType<typeof usePush>; app: App 
         <Steps>
           {push.platform === "ios" ? (
             <>
-              <Step n={1} text={<>Open <Key><Settings className="h-4 w-4" aria-hidden="true" /></Key> <strong className="font-semibold">Settings</strong>, then <strong className="font-semibold">Notifications</strong>.</>} />
+              <Step n={1} text={<>Open <Sign icon={Settings} /> <strong className="font-semibold">Settings</strong>, then <strong className="font-semibold">Notifications</strong>.</>} />
               <Step n={2} text={<>Tap <strong className="font-semibold">{app.name}</strong> and switch on <strong className="font-semibold">Allow Notifications</strong>.</>} />
               <Step n={3} text={<>Come back to Commune.</>} />
             </>
@@ -524,9 +553,10 @@ function CopyLink({ label }: { label: string }) {
 
 // ─── Layout ──────────────────────────────────────────────────────────────────
 
-function Shell({ first, campName, step, title, lead, children }: { first: string; campName: string; step: 1 | 2 | 3; title: string; lead: string; children?: React.ReactNode }) {
+function Shell({ first, campName, step, title, lead, children, pointer = null }: { first: string; campName: string; step: 1 | 2 | 3; title: string; lead: string; children?: React.ReactNode; pointer?: Pointer | null }) {
   return (
-    <div className="flex flex-col gap-6 pt-2">
+    <div className={cn("flex flex-col gap-5 pt-2", pointer?.edge === "bottom" && "pb-24")}>
+      {pointer && <Arrow at={pointer} />}
       <div className="flex flex-col gap-3">
         <p className="text-sm text-warm-gray">
           Hi {first} · {campName}
@@ -570,7 +600,7 @@ function Steps({ children }: { children: React.ReactNode }) {
   return <ol className="flex flex-col gap-3">{children}</ol>;
 }
 
-function Step({ n, text, note, art }: { n: number; text: React.ReactNode; note?: React.ReactNode; art?: React.ReactNode }) {
+function Step({ n, text, note }: { n: number; text: React.ReactNode; note?: React.ReactNode }) {
   return (
     <li className="cm-rise flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-seline-hero" style={{ animationDelay: `${n * 60}ms` }}>
       <div className="flex items-start gap-3">
@@ -582,146 +612,11 @@ function Step({ n, text, note, art }: { n: number; text: React.ReactNode; note?:
           {note && <span className="text-[14px] leading-snug text-warm-gray">{note}</span>}
         </span>
       </div>
-      {art && (
-        <div aria-hidden="true" className="overflow-hidden rounded-[14px] bg-stone-canvas">
-          {art}
-        </div>
-      )}
     </li>
   );
 }
 
-/** A button drawn inside a sentence, the way it looks on the phone. */
-function Key({ children }: { children: React.ReactNode }) {
-  return <span className="mx-0.5 inline-flex h-7 min-w-7 items-center justify-center rounded-[8px] border border-stone-border bg-white px-1 align-[-7px] text-cyan-deep">{children}</span>;
-}
-
-// ─── Drawings: what the phone shows, with the thing to tap glowing ────────────
-
-const Glow = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-  <span className={cn("cm-tap flex items-center justify-center rounded-full border-2 border-cyan-edge bg-cyan-tint text-cyan-deep", className)}>{children}</span>
-);
-
-function SafariBarArt() {
-  return (
-    <div className="flex flex-col gap-2 px-4 pb-4 pt-3">
-      <div className="mx-auto h-8 w-full max-w-[300px] rounded-[10px] bg-white text-center text-[12px] leading-8 text-warm-gray shadow-sm">commune.theairportcitychurch.com</div>
-      <div className="mx-auto flex w-full max-w-[300px] items-center justify-between rounded-[14px] bg-white px-4 py-2 text-[#8a8580] shadow-sm">
-        <ChevronLeft className="h-5 w-5" strokeWidth={1.8} />
-        <ChevronRight className="h-5 w-5" strokeWidth={1.8} />
-        <Glow className="h-10 w-10">
-          <Share className="h-5 w-5" strokeWidth={2} />
-        </Glow>
-        <BookOpen className="h-5 w-5" strokeWidth={1.8} />
-        <span className="h-5 w-5 rounded-[5px] border-2 border-current" />
-      </div>
-    </div>
-  );
-}
-
-function ChromeIosArt() {
-  return (
-    <div className="px-4 py-3">
-      <div className="mx-auto flex w-full max-w-[300px] items-center gap-2 rounded-[12px] bg-white px-3 py-2 shadow-sm">
-        <span className="h-7 flex-1 truncate rounded-full bg-stone-canvas px-3 text-[12px] leading-7 text-warm-gray">commune.theairportcitychurch.com</span>
-        <Glow className="h-9 w-9">
-          <Share className="h-[18px] w-[18px]" strokeWidth={2} />
-        </Glow>
-      </div>
-    </div>
-  );
-}
-
-function ShareSheetArt() {
-  const row = "flex h-10 items-center justify-between px-3.5 text-[14px]";
-  return (
-    <div className="px-4 py-3">
-      <div className="mx-auto w-full max-w-[300px] overflow-hidden rounded-[14px] bg-white shadow-sm">
-        <div className={cn(row, "text-warm-gray")}>
-          Copy <Copy className="h-4 w-4" strokeWidth={1.8} />
-        </div>
-        <div className={cn(row, "border-t border-stone-border text-warm-gray")}>
-          Add to Reading List <BookOpen className="h-4 w-4" strokeWidth={1.8} />
-        </div>
-        <div className={cn(row, "cm-tap m-1 rounded-[10px] border-2 border-cyan-edge bg-cyan-tint font-medium text-ink-black")}>
-          Add to Home Screen <SquarePlus className="h-[18px] w-[18px] text-cyan-deep" strokeWidth={2} />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function AddArt({ app }: { app: App }) {
-  return (
-    <div className="px-4 py-3">
-      <div className="mx-auto w-full max-w-[300px] rounded-[14px] bg-white p-3 shadow-sm">
-        <div className="flex items-center justify-between text-[14px]">
-          <span className="text-cyan-deep">Cancel</span>
-          <span className="font-medium">Add to Home Screen</span>
-          <Glow className="h-8 px-3 text-[14px] font-semibold">Add</Glow>
-        </div>
-        <div className="mt-3 flex items-center gap-3 border-t border-stone-border pt-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={app.icon} alt="" width={40} height={40} className="h-10 w-10 rounded-[10px]" />
-          <span className="text-[15px]">{app.name}</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function HomeScreenArt({ app }: { app: App }) {
-  return (
-    <div className="flex justify-center px-4 py-4">
-      <div className="grid grid-cols-4 gap-x-4 gap-y-2">
-        {[0, 1, 2].map((i) => (
-          <span key={i} className="flex flex-col items-center gap-1">
-            <span className="h-11 w-11 rounded-[12px] bg-stone-border" />
-            <span className="h-1.5 w-8 rounded-full bg-stone-border" />
-          </span>
-        ))}
-        <span className="flex flex-col items-center gap-1">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={app.icon} alt="" width={44} height={44} className="cm-tap h-11 w-11 rounded-[12px] ring-2 ring-cyan-edge" />
-          <span className="text-[11px] font-medium">{app.name}</span>
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function AndroidMenuArt() {
-  return (
-    <div className="px-4 py-3">
-      <div className="mx-auto w-full max-w-[300px]">
-        <div className="flex items-center gap-2 rounded-[12px] bg-white px-3 py-2 shadow-sm">
-          <span className="h-7 flex-1 truncate rounded-full bg-stone-canvas px-3 text-[12px] leading-7 text-warm-gray">commune.theairportcitychurch.com</span>
-          <Glow className="h-9 w-9">
-            <EllipsisVertical className="h-[18px] w-[18px]" strokeWidth={2} />
-          </Glow>
-        </div>
-        <div className="ml-auto mt-2 w-[190px] overflow-hidden rounded-[12px] bg-white text-[14px] shadow-sm">
-          <div className="px-3.5 py-2.5 text-warm-gray">New tab</div>
-          <div className="cm-tap m-1 flex items-center gap-2 rounded-[8px] border-2 border-cyan-edge bg-cyan-tint px-2.5 py-2 font-medium">
-            <Plus className="h-4 w-4 text-cyan-deep" strokeWidth={2.2} /> Add to Home screen
-          </div>
-          <div className="px-3.5 py-2.5 text-warm-gray">Settings</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function InAppArt() {
-  return (
-    <div className="px-4 py-3">
-      <div className="mx-auto flex w-full max-w-[300px] items-center justify-between rounded-[12px] bg-white px-3 py-2 text-[13px] text-warm-gray shadow-sm">
-        <span>Done</span>
-        <span className="truncate px-2">commune.theairportcitychurch.com</span>
-        <Glow className="h-9 w-9">
-          <Ellipsis className="h-[18px] w-[18px]" strokeWidth={2} />
-        </Glow>
-      </div>
-    </div>
-  );
+/** The sign to look for on the phone: an icon inside the sentence, with no box, so it doesn't look tappable. */
+function Sign({ icon: Icon }: { icon: typeof Share }) {
+  return <Icon className="inline h-5 w-5 align-[-4px]" strokeWidth={2} aria-hidden="true" />;
 }
