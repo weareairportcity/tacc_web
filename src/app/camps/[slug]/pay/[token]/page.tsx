@@ -55,7 +55,7 @@ export default async function PayLinkPage({ params }: { params: Promise<{ slug: 
                 <dd>{formatCedis(balance)}</dd>
               </div>
             </dl>
-            {provider === "off" ? <PaymentsPaused /> : <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={camp} moolre={provider === "moolre"} />}
+            {provider === "off" ? <PaymentsPaused /> : <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={camp} dueOn={formatDate(camp.payment_due_on)} moolre={provider === "moolre"} />}
           </>
         )}
       </div>

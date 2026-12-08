@@ -11,7 +11,7 @@ import { ErrorText, Field, inputClass, primaryButtonClass } from "@/components/c
 import { payViaLinkAction, payViaLinkOtpAction } from "../../actions";
 import { useMomoFlow } from "@/components/camp/MomoSheet";
 
-export function PayForSomeone({ slug, token, balance, fees, moolre = false }: { slug: string; token: string; balance: number; fees: Fees; moolre?: boolean }) {
+export function PayForSomeone({ slug, token, balance, fees, dueOn, moolre = false }: { slug: string; token: string; balance: number; fees: Fees; dueOn: string; moolre?: boolean }) {
   const how = useHowToPay(fees);
   const momo = useMomoFlow();
   const feeBps = how.rate;
@@ -51,27 +51,35 @@ export function PayForSomeone({ slug, token, balance, fees, moolre = false }: { 
     >
       {momo.sheet}
       {!moolre && <HowToPayPicker state={how} disabled={pending} />}
-      <div role="radiogroup" aria-label="Pay all or part" className="grid grid-cols-2 gap-1 rounded-full border border-stone-border bg-stone-canvas p-1">
-        {([false, true] as const).map((isPart) => (
-          <label
-            key={String(isPart)}
-            className={`cm-press flex h-11 cursor-pointer items-center justify-center rounded-full text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-cyan-signal ${part === isPart ? "bg-soot text-white" : ""}`}
-          >
-            <input
-              type="radio"
-              name="pay-how-much"
-              checked={part === isPart}
-              disabled={pending}
-              onChange={() => {
-                setPart(isPart);
-                if (!isPart) setAmount(pesewasToCedisInput(balance));
-              }}
-              className="sr-only"
-            />
-            {isPart ? "Pay part" : `Pay all ${formatCedis(balance)}`}
-          </label>
-        ))}
-      </div>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-sm font-medium">How much will you pay?</legend>
+        {([false, true] as const).map((isPart) => {
+          const picked = part === isPart;
+          return (
+            <label
+              key={String(isPart)}
+              className={`cm-press flex min-h-16 cursor-pointer items-center gap-3 rounded-[14px] border px-4 py-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-cyan-signal ${picked ? "border-soot bg-white ring-1 ring-soot" : "border-stone-muted bg-white"}`}
+            >
+              <input
+                type="radio"
+                name="pay-how-much"
+                checked={picked}
+                disabled={pending}
+                onChange={() => {
+                  setPart(isPart);
+                  // Part starts empty, so they type their own figure.
+                  setAmount(isPart ? "" : pesewasToCedisInput(balance));
+                }}
+                className="h-5 w-5 flex-none accent-soot"
+              />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[16px] font-medium tabular-nums">{isPart ? "Pay part now" : `Pay all ${formatCedis(balance)}`}</span>
+                <span className="text-[13px] leading-snug text-warm-gray">{isPart ? `Any amount. The rest can be paid later, by ${dueOn}.` : "Finishes the payment."}</span>
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
       {part && (
         <Field label="How much?" hint={valid ? `+ ${formatCedis(fee)} fee` : `Between ${formatCedis(100)} and ${formatCedis(balance)}`}>
           <span className="relative flex">
