@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import { arrivalCounts, arrivalLists } from "@/lib/camp/checkin";
 import { getCamp, ID } from "@/lib/camp/camps";
@@ -6,9 +6,13 @@ import { scopeFor } from "@/lib/camp/reports";
 import { daysUntil } from "@/lib/camp/registrations";
 import { formatDay } from "@/components/camp/ui";
 import { NoAccess, pageStaff } from "../../access";
+import { isPracticeCamp, savePracticeStart } from "@/lib/camp/practice-reset";
+import { ResetPractice } from "../practice/ResetPractice";
 import { CheckIn } from "./CheckIn";
 
 export const metadata: Metadata = { title: "Check-in" };
+// The scanner runs to the screen's edges, and keeps clear of notches itself.
+export const viewport: Viewport = { themeColor: "#fafaf9", viewportFit: "cover" };
 
 /**
  * Scan: checking people in, and handing out T-shirts. The QR on an
@@ -38,6 +42,10 @@ export default async function CheckInPage({
     arrivalLists(campId, "shirt", scope),
   ]);
   if (!camp) notFound();
+  // A practice camp can be started over. Its starting point is kept the first time it's seen.
+  const practice = staff.role !== "keys" && camp.status === "draft" && (await isPracticeCamp(camp.id)) && (await savePracticeStart(camp.id));
+  // The scanner never carries health notes.
+  for (const list of [arrivals.here, arrivals.notYet, shirts.here, shirts.notYet]) for (const p of list) p.health_notes = "";
   const closed = daysUntil(camp.starts_on) > 1;
   const opens = new Date(Date.parse(`${camp.starts_on}T00:00:00Z`) - 86_400_000)
     .toISOString()
@@ -53,6 +61,11 @@ export default async function CheckInPage({
           It opens the night before camp, {formatDay(opens)}. T-shirts can be
           handed out any time.
         </p>
+      )}
+      {practice && (
+        <div className="mb-5">
+          <ResetPractice campId={camp.id} />
+        </div>
       )}
       <CheckIn
         campId={camp.id}

@@ -3,6 +3,7 @@
 import { addKeyDistributor, moveKeyRooms } from "@/lib/camp/key-split";
 import { notifyPrefs, removePushSub, savePushSub } from "@/lib/camp/push";
 import { createHash } from "node:crypto";
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { allow } from "@/lib/camp/rate-limit";
@@ -54,7 +55,7 @@ import { heldAfterRefund, listPartMoves, listRefunds } from "@/lib/camp/adjustme
 import { checkPayout, refundName, refundOptions, releasePayout, sendPayout } from "@/lib/camp/payouts";
 import type { Channel } from "@/lib/camp/momo";
 import { giveKey, keyHistory, takeKey } from "@/lib/camp/room-keys";
-import { arrivalCounts, arrivalPage, findArrivals, getArrival, markScan, personCard, scanRoster, syncScans, undoScan, type ArrivalTab, type ScanMode, type SyncedScan } from "@/lib/camp/checkin";
+import { arrivalCounts, arrivalPage, findArrivals, getArrival, markScan, personCard, refusedPerson, scanRoster, syncScans, undoScan, type ArrivalTab, type ScanMode, type SyncedScan } from "@/lib/camp/checkin";
 import { getGroupFor } from "@/lib/camp/groups";
 import { cancelPayment, checkBulkPayment, listOpenPaymentsByReference, listOpenPaymentsFor, sendPaymentCode, startBulkPayment } from "@/lib/camp/payments";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
@@ -66,6 +67,8 @@ import { deleteView, saveView } from "@/lib/camp/views";
 import { makeToken, readToken } from "@/lib/camp/tokens";
 import { campOrigin } from "@/lib/camp/origin";
 import { sendRoomSms } from "@/lib/camp/room-sms";
+import { tellScan } from "@/lib/camp/scan-told";
+import { resetPractice } from "@/lib/camp/practice-reset";
 import { sendThanks } from "@/lib/camp/feedback";
 import { removeStaff, saveStaff, setStaffPhone } from "@/lib/camp/staff";
 import {
@@ -837,6 +840,45 @@ export async function scanAction(campId: string, tokenOrId: string, mode: ScanMo
   }, { quiet: true });
 }
 
+/** The scanner never carries health notes: they stay on the Health page and in People. */
+const noHealth = <T extends { health_notes: string }>(p: T): T => ({ ...p, health_notes: "" });
+
+/** Puts a practice camp back to its starting point (draft camps of made-up people only). */
+export async function resetPracticeAction(campId: string) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    return resetPractice(staff.email, String(campId));
+  });
+}
+
+/** The scanner's scan: a refusal also says who it was, so the card can show the name. */
+export async function scannerScanAction(campId: string, tokenOrId: string, mode: ScanMode) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator", "keys");
+    const scope = scopeFor(staff);
+    const id = scanTarget(tokenOrId);
+    try {
+      const scanned = await markScan(staff.email, String(campId), id, scanModeFor(staff, mode), scope);
+      return { ...scanned, person: noHealth(scanned.person) };
+    } catch (err) {
+      if (!(err instanceof CampError)) throw err;
+      const who = await refusedPerson(String(campId), id, scope);
+      return { refused: err.message, person: who && noHealth(who) };
+    }
+  }, { quiet: true });
+}
+
+/** The scanning phone moved on from someone: tell them. Sent after the answer, so the next scan doesn't wait. */
+export async function tellScanAction(campId: string, registrationId: string, mode: ScanMode) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator", "keys");
+    const scope = scopeFor(staff);
+    const what = scanModeFor(staff, mode);
+    after(() => tellScan(String(campId), String(registrationId), what, scope).catch((err) => console.error("scan told", err)));
+    return null;
+  }, { quiet: true });
+}
+
 /** The scanning phone's counts, every 20 s. */
 export async function scanCountsAction(campId: string) {
   return look(async () => {
@@ -849,7 +891,7 @@ export async function scanCountsAction(campId: string) {
 export async function arrivalsAction(campId: string, mode: ScanMode, tab: ArrivalTab, offset: number) {
   return look(async () => {
     const staff = await requireCampRole("coordinator", "keys");
-    return arrivalPage(String(campId), modeOf(mode), tab === "notYet" ? "notYet" : "here", scopeFor(staff), Number(offset) || 0);
+    return (await arrivalPage(String(campId), modeOf(mode), tab === "notYet" ? "notYet" : "here", scopeFor(staff), Number(offset) || 0)).map(noHealth);
   });
 }
 
@@ -865,7 +907,11 @@ export async function undoScanAction(campId: string, registrationId: string, mod
 // From a person's panel on People: the page shows it, so it's rebuilt as with any change.
 export async function checkInAction(campId: string, tokenOrId: string) {
   const r = await scanAction(campId, tokenOrId, "checkin");
-  if (r.ok) revalidatePath("/admin/camp", "layout");
+  if (r.ok) {
+    // No "Scan next" here, so they're told straight away.
+    if (!r.data.already) await tellScanAction(campId, r.data.person.id, "checkin");
+    revalidatePath("/admin/camp", "layout");
+  }
   return r;
 }
 
@@ -900,6 +946,11 @@ export async function syncScansAction(campId: string, scans: { key: string; targ
       }
     });
     const results = [...bad, ...(await syncScans(staff.email, String(campId), good, scope))];
+    // Scans kept with no signal are accepted already, so these people are told as they go up.
+    const fresh = new Set(results.flatMap((r) => (r.ok && !r.already ? [r.key] : [])));
+    after(async () => {
+      for (const scan of good) if (fresh.has(scan.key)) await tellScan(String(campId), scan.id, scan.mode, scope).catch((err) => console.error("scan told", err));
+    });
     return { results, counts: await arrivalCounts(String(campId), scope) };
   }, { quiet: true });
 }
@@ -915,7 +966,7 @@ export async function personCardAction(campId: string, registrationId: string) {
 export async function findArrivalsAction(campId: string, term: string) {
   return look(async () => {
     const staff = await requireCampRole("coordinator", "keys");
-    return findArrivals(String(campId), String(term), scopeFor(staff));
+    return (await findArrivals(String(campId), String(term), scopeFor(staff))).map(noHealth);
   });
 }
 

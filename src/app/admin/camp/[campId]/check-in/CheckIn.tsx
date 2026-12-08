@@ -2,52 +2,22 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
-import { Camera, Check, ChevronRight, CircleAlert, CloudOff, Flashlight, HeartPulse, ScanLine, Search, Shirt, X } from "lucide-react";
-import type { Arrival, RosterPerson, ScanCounts, ScanMode } from "@/lib/camp/checkin";
+import { ChevronRight, CloudOff, ScanLine, Search, Shirt, X } from "lucide-react";
+import type { Arrival, ScanCounts, ScanMode } from "@/lib/camp/checkin";
 import { Busy } from "@/components/camp/brand";
 import { earlyRefusal } from "@/lib/camp/half-day";
 import { checkInRefusal, shirtRefusal } from "@/lib/camp/shirts";
-import { formatCedis } from "@/lib/camp/money";
 import { useToast } from "@/components/camp/toast";
 import { PersonCardSheet } from "@/components/camp/PersonCard";
-import { RegistrationStatus, StackedBar, formatAccraClock, formatAccraDay, headlineClass, inputClass, primaryButtonClass } from "@/components/camp/ui";
+import { StackedBar, formatAccraClock, formatAccraDay, headlineClass, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
-import { arrivalsAction, findArrivalsAction, scanAction, scanCountsAction, undoScanAction } from "../../actions";
+import { arrivalsAction, findArrivalsAction, scanCountsAction, scannerScanAction, undoScanAction } from "../../actions";
+import { useScanner } from "./camera";
 import { idOf, useOfflineScans, type Problem } from "./offline";
-
-type Result =
-  | { person: Arrival; already: boolean; mode: ScanMode; warning?: string | null }
-  // Kept on the phone with no signal. `person` is from the phone's copy of the list, if it knows them.
-  | { kept: true; person: RosterPerson | null; already: boolean; key: string | null; mode: ScanMode }
-  | { error: string };
-type Found = Pick<Arrival, "id" | "full_name" | "fellowship" | "room_label" | "shirt_size" | "checked_in_at" | "shirt_given_at">;
-
-// Reading a QR from the camera, in the page, on every phone: the browser's own
-// BarcodeDetector where there is one (Chrome on Android), jsQR otherwise (iPhone,
-// Samsung Internet, Firefox), loaded only when the camera opens.
-type Detector = { detect: (source: CanvasImageSource) => Promise<{ rawValue: string }[]> };
-const getDetector = (): Detector | null => {
-  const D = (globalThis as { BarcodeDetector?: new (o: { formats: string[] }) => Detector }).BarcodeDetector;
-  return D ? new D({ formats: ["qr_code"] }) : null;
-};
-
-async function qrReader(): Promise<(video: HTMLVideoElement) => Promise<string | null>> {
-  const native = getDetector();
-  if (native) return async (video) => (await native.detect(video).catch(() => []))[0]?.rawValue ?? null;
-  const { default: jsQR } = await import("jsqr");
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  return async (video) => {
-    if (!video.videoWidth) return null;
-    // A smaller copy of the frame reads just as well, and fast enough for every frame.
-    const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    return jsQR(frame.data, frame.width, frame.height, { inversionAttempts: "dontInvert" })?.data ?? null;
-  };
-}
+import { EDGES, ScanCard, toneOf, type Result } from "./ScanCard";
+import { FindList, Scanner, type Found } from "./Scanner";
+import { signal, unlockSound } from "./sound";
+import { useTellOnNext } from "./told";
 
 /** The token in a pass link (…/check-in?t=TOKEN), or the raw text. */
 const tokenOf = (text: string) => {
@@ -69,8 +39,8 @@ const savedMode = (): ScanMode => {
 };
 
 const WORDS = {
-  checkin: { title: "Check-in", done: "Checked in", already: "Already checked in", undo: "is no longer checked in", list: "Just arrived", scan: "Scan a pass" },
-  shirt: { title: "T-shirts", done: "T-shirt given", already: "Already has a T-shirt", undo: "T-shirt taken back", list: "Just collected", scan: "Scan for a T-shirt" },
+  checkin: { title: "Check-in", undo: "is no longer checked in" },
+  shirt: { title: "T-shirts", undo: "T-shirt taken back" },
 } as const;
 
 export function CheckIn({
@@ -107,34 +77,26 @@ export function CheckIn({
   }
   const [result, setResult] = useState<Result | null>(null);
   const [canScan, setCanScan] = useState(false);
-  const [phone, setPhone] = useState(false);
-  const [visible, setVisible] = useState(true);
+  // The full-screen camera: open by itself on a phone, when asked on a laptop.
+  const [open, setOpen] = useState(false);
+  const [searching, setSearching] = useState(false);
   useEffect(() => {
+    // The phone is only known after the first render.
     setStored(savedMode());
-    setCanScan(!!navigator.mediaDevices?.getUserMedia);
-    const q = window.matchMedia("(pointer: coarse)");
-    setPhone(q.matches);
-    const onPointer = () => setPhone(q.matches);
-    q.addEventListener("change", onPointer);
-    const onVis = () => setVisible(document.visibilityState === "visible");
-    onVis();
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      q.removeEventListener("change", onPointer);
-      document.removeEventListener("visibilitychange", onVis);
-    };
+    const camera = !!navigator.mediaDevices?.getUserMedia;
+    setCanScan(camera);
+    if (camera && window.matchMedia("(pointer: coarse)").matches) setOpen(true);
+    window.addEventListener("pointerdown", unlockSound);
+    return () => window.removeEventListener("pointerdown", unlockSound);
   }, []);
-  // On a laptop the camera opens when asked; after that, as on a phone, it stays open until they leave.
-  const [askedForCamera, setAskedForCamera] = useState(false);
-  const [cameraError, setCameraError] = useState(false);
-  const cameraOn = canScan && (phone || askedForCamera) && !cameraError;
-  const [torch, setTorch] = useState<{ on: boolean; set: (on: boolean) => void } | null>(null);
+  const { owe, moveOn, forget } = useTellOnNext(campId);
   const search = useRef<HTMLInputElement>(null);
   const [term, setTerm] = useState("");
   const [found, setFound] = useState<Found[]>([]);
   const [pending, start] = useOneAtATime();
-  const video = useRef<HTMLVideoElement>(null);
   const busy = useRef(false);
+  // The pass just dealt with is often still in front of the camera: leave it a moment.
+  const lastRead = useRef({ value: "", until: 0 });
   const w = WORDS[mode];
   const pageTitle = leader && mode === "checkin" ? "Scan" : w.title;
   const bump = (m: ScanMode, by: number) => setCounts((c) => (m === "checkin" ? { ...c, here: Math.max(0, c.here + by) } : { ...c, shirts: Math.max(0, c.shirts + by) }));
@@ -171,7 +133,8 @@ export function CheckIn({
     setCounts(fresh);
     const failed = results.filter((r) => r.error).length;
     const sent = results.length - failed;
-    if (sent) toast(`Sent ${sent} ${sent === 1 ? "scan" : "scans"} kept on this phone`);
+    // Not over a result card: the scanner shows what's still waiting by itself.
+    if (sent && !open) toast(`Sent ${sent} ${sent === 1 ? "scan" : "scans"} kept on this phone`);
     if (failed) toast(`${failed} couldn't be saved. See the list above.`, { tone: "error" });
     void reload("checkin");
     void reload("shirt");
@@ -180,8 +143,7 @@ export function CheckIn({
 
   const pick = (m: ScanMode) => {
     setChosen(m);
-    busy.current = false;
-    setResult(null);
+    next();
     try {
       localStorage.setItem(MODE_KEY, m);
     } catch {}
@@ -190,44 +152,33 @@ export function CheckIn({
   // No signal: the scan stays on the phone and goes up later.
   const keepScan = useCallback(
     (value: string, m: ScanMode) => {
-      if (!idOf(value)) {
-        setResult({ error: "That QR isn't a Commune pass." });
-        navigator.vibrate?.([80, 60, 80]);
-        return;
-      }
+      const show = (r: Result) => {
+        setResult(r);
+        signal(toneOf(r));
+      };
+      if (!idOf(value)) return show({ error: "That QR isn't a Commune pass.", mode: m });
       const k = keep(value, m);
-      if (k.person?.status === "cancelled") {
+      const p = k.person;
+      if (p?.status === "cancelled") {
         if (k.key) offline.drop(k.key);
-        setResult({ error: `${k.person.full_name}'s registration is cancelled.` });
-        return;
+        return show({ error: `${p.full_name}'s registration is cancelled.`, mode: m, person: p });
       }
       // Took the half price and here early: refuse now, but let the scan go up, so the server
       // moves their day to today (the full price then applies) and they can pay the difference.
-      const half = k.person?.half_price_day ?? "";
-      const early = k.person && m === "checkin" && !k.already && half ? (k.person.early_pesewas ?? 0) : 0;
-      if (early && new Date().toISOString().slice(0, 10) < half) {
-        setResult({ error: earlyRefusal(k.person!.full_name, half, early) });
-        navigator.vibrate?.([80, 60, 80]);
-        return;
-      }
-      if (k.person && m === "checkin" && !k.already && k.person.status !== "fully_paid") {
+      const half = p?.half_price_day ?? "";
+      const early = p && m === "checkin" && !k.already && half ? (p.early_pesewas ?? 0) : 0;
+      if (early && new Date().toISOString().slice(0, 10) < half) return show({ error: earlyRefusal(p!.full_name, half, early), mode: m, person: p });
+      const unpaid = p && !k.already && p.status !== "fully_paid" && (m === "checkin" || shirtPaidOnly);
+      if (unpaid) {
         if (k.key) offline.drop(k.key);
-        setResult({ error: checkInRefusal(k.person.full_name, k.person.price_pesewas - k.person.paid_pesewas) });
-        navigator.vibrate?.([80, 60, 80]);
-        return;
+        const owing = p.price_pesewas - p.paid_pesewas;
+        return show({ error: m === "checkin" ? checkInRefusal(p.full_name, owing) : shirtRefusal(p.full_name, owing), mode: m, person: { ...p, early_pesewas: 0 } });
       }
-      if (k.person && m === "shirt" && shirtPaidOnly && !k.already && k.person.status !== "fully_paid") {
-        if (k.key) offline.drop(k.key);
-        setResult({ error: shirtRefusal(k.person.full_name, k.person.price_pesewas - k.person.paid_pesewas) });
-        navigator.vibrate?.([80, 60, 80]);
-        return;
-      }
-      setResult({ kept: true, person: k.person, already: k.already, key: k.key, mode: m });
       if (!k.already) bump(m, 1);
-      navigator.vibrate?.(k.already ? [40, 60, 40] : 60);
+      show({ kept: true, person: p, already: k.already, key: k.key, mode: m });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [keep],
+    [keep, shirtPaidOnly],
   );
 
   const scan = useCallback(
@@ -236,25 +187,29 @@ export function CheckIn({
         if (!navigator.onLine) return keepScan(value, m);
         let r;
         try {
-          r = await scanAction(campId, value, m);
+          r = await scannerScanAction(campId, value, m);
         } catch {
           // The request never got through.
           return keepScan(value, m);
         }
-        if (!r.ok) {
-          setResult({ error: r.error });
-          navigator.vibrate?.([80, 60, 80]);
-          return;
-        }
-        setResult({ person: r.data.person, already: r.data.already, mode: m, warning: r.data.room?.warning ?? null });
-        if (!r.data.already) {
+        const show = (shown: Result) => {
+          setResult(shown);
+          signal(toneOf(shown));
+        };
+        // Whoever was on the card before has been dealt with.
+        moveOn();
+        if (!r.ok) return show({ error: r.error, mode: m });
+        if (r.data.refused !== undefined) return show({ error: r.data.refused, mode: m, person: r.data.person });
+        const { person, already, room } = r.data;
+        if (!already) {
           bump(m, 1);
-          moved(r.data.person, m, true);
+          moved(person, m, true);
+          owe(person.id, m);
         }
-        navigator.vibrate?.(r.data.already ? [40, 60, 40] : 60);
+        show({ person, already, mode: m, warning: room?.warning ?? null });
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [campId, keepScan],
+    [campId, keepScan, owe, moveOn],
   );
 
   // Opened from a phone camera scanning a pass: do this phone's job straight away. Read from the
@@ -280,64 +235,31 @@ export function CheckIn({
     return () => clearInterval(timer);
   }, [campId]);
 
-  // While a result shows, the camera keeps running but nothing is read until "Scan the next person".
-  const paused = useRef(false);
-  // The camera loop reads the latest scan and mode from here, so it starts and stops only with the camera.
-  const latest = useRef({ scan, mode });
-  useEffect(() => {
-    paused.current = result !== null || pending;
-    latest.current = { scan, mode };
-  });
+  const [personId, setOpenedPerson] = useState<string | null>(null);
+  // While a result, the search or someone's details show, nothing is read.
+  const { video, state: cameraState, torch, turnOn } = useScanner(
+    open,
+    () => busy.current || pending || result !== null || searching || personId !== null,
+    (text) => {
+      const value = tokenOf(text);
+      if (value === lastRead.current.value && Date.now() < lastRead.current.until) return;
+      lastRead.current = { value, until: Infinity };
+      busy.current = true;
+      scan(value, mode);
+    },
+  );
 
-  useEffect(() => {
-    if (!cameraOn || !visible) return;
-    let stream: MediaStream | null = null;
-    let frame = 0;
-    let stopped = false;
-    (async () => {
-      try {
-        const [media, read] = await Promise.all([navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }), qrReader()]);
-        stream = media;
-        if (stopped || !video.current) return media.getTracks().forEach((t) => t.stop());
-        video.current.srcObject = stream;
-        await video.current.play();
-        const track = media.getVideoTracks()[0];
-        if ((track?.getCapabilities?.() as { torch?: boolean } | undefined)?.torch) {
-          const set = (on: boolean) => {
-            track.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] }).catch(() => null);
-            setTorch({ on, set });
-          };
-          setTorch({ on: false, set });
-        }
-        const tick = async () => {
-          if (stopped) return;
-          if (video.current && !busy.current && !paused.current) {
-            const text = await read(video.current).catch(() => null);
-            if (text && !stopped && !paused.current) {
-              busy.current = true;
-              latest.current.scan(tokenOf(text), latest.current.mode);
-            }
-          }
-          frame = requestAnimationFrame(tick);
-        };
-        frame = requestAnimationFrame(tick);
-      } catch {
-        if (stopped) return;
-        setCameraError(true);
-        toast("The camera didn't open. Allow it in your browser settings, then tap Try again.", { tone: "error" });
-      }
-    })();
-    return () => {
-      stopped = true;
-      cancelAnimationFrame(frame);
-      stream?.getTracks().forEach((t) => t.stop());
-      setTorch((t) => (t ? null : t));
-    };
-  }, [cameraOn, visible, toast]);
-
-  const next = () => {
+  // Done with this card: tell them, and read again.
+  function next() {
     busy.current = false;
+    lastRead.current.until = Date.now() + 3000;
     setResult(null);
+    moveOn();
+  }
+  const closeSearch = () => {
+    setSearching(false);
+    setTerm("");
+    setFound([]);
   };
 
   useEffect(() => {
@@ -354,9 +276,10 @@ export function CheckIn({
   const undo = (person: Pick<Arrival, "id" | "full_name">, m: ScanMode, key?: string | null) =>
     start(async () => {
       // Not sent yet: it's just taken off the phone.
+      forget(person.id, m);
       if (key && offline.drop(key)) {
         bump(m, -1);
-        setResult(null);
+        next();
         toast(`${person.full_name.split(" ")[0]}: ${WORDS[m].undo}`);
         return;
       }
@@ -365,13 +288,38 @@ export function CheckIn({
       bump(m, -1);
       const shown = lists[m].here.find((x) => x.id === person.id);
       if (shown) moved(shown, m, false);
-      setResult(null);
+      next();
       toast(`${person.full_name.split(" ")[0]}: ${WORDS[m].undo}`);
     });
 
   const done = mode === "checkin" ? counts.here : counts.shirts;
   const [tab, setTab] = useState<"here" | "notYet">("here");
-  const [personId, setOpenedPerson] = useState<string | null>(null);
+  const matches = term.trim().length >= 2 ? found : [];
+  const pickFound = (p: Found) => {
+    closeSearch();
+    next();
+    scan(p.id, mode);
+  };
+  const results = matches.length > 0 && (
+    <FindList found={matches} mode={mode} pending={pending} shirtPaidOnly={shirtPaidOnly} onPick={pickFound} onDetails={setOpenedPerson} />
+  );
+  const card = result && (
+    <ScanCard
+      key={"error" in result ? result.error : (result.person?.id ?? "kept")}
+      result={result}
+      leader={leader}
+      pending={pending}
+      sheet={open}
+      onNext={next}
+      onUndo={undo}
+      onDetails={setOpenedPerson}
+      onFind={() => {
+        next();
+        if (open) setSearching(true);
+        else search.current?.focus();
+      }}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -398,58 +346,54 @@ export function CheckIn({
 
       <OfflineStrip online={offline.online} waiting={offline.queue.length} sending={offline.sending} problems={offline.problems} onClear={offline.clearProblems} />
 
-      {cameraOn ? (
-        <section aria-label="Scanner" className="relative h-[max(380px,min(calc(100dvh-300px),620px))] overflow-hidden rounded-2xl bg-ink-black text-white">
-          <video ref={video} playsInline muted className="absolute inset-0 h-full w-full object-cover" />
-          <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent px-5 pt-4 pb-8">
-            <div className="flex items-center justify-between gap-3">
-              <span className="flex flex-col gap-0.5" aria-live="polite">
-                <span className="text-[13px] text-stone-muted">{pageTitle}</span>
-                <span className="font-display text-[26px] leading-tight tracking-[-0.02em]">
-                  <span className="tabular-nums">{done}</span> of {counts.expected} {mode === "checkin" ? "here" : "given"}
-                </span>
-              </span>
-              {torch && (
-                <button
-                  type="button"
-                  aria-label={torch.on ? "Torch off" : "Torch on"}
-                  aria-pressed={torch.on}
-                  onClick={() => torch.set(!torch.on)}
-                  className={cn("cm-press flex h-11 w-11 items-center justify-center rounded-full border", torch.on ? "border-white bg-white text-ink-black" : "border-white/30 bg-black/30")}
-                >
-                  <Flashlight className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
+      {open && (
+        <Scanner
+          video={video}
+          camera={canScan ? cameraState : "none"}
+          torch={torch}
+          onTurnOn={turnOn}
+          mode={mode}
+          leader={leader}
+          done={done}
+          expected={counts.expected}
+          last={lists[mode].here[0] ?? null}
+          online={offline.online}
+          waiting={offline.queue.length}
+          problems={offline.problems.length}
+          pending={pending}
+          searching={searching}
+          edge={result ? EDGES[toneOf(result)] : null}
+          onMode={pick}
+          onClose={() => {
+            next();
+            closeSearch();
+            setOpen(false);
+          }}
+          onSearch={() => {
+            next();
+            setSearching(true);
+          }}
+          card={card}
+          search={
+            <div className="absolute inset-0 z-30 flex flex-col bg-stone-canvas pt-[env(safe-area-inset-top)]">
+              <div className="flex items-center gap-2.5 px-3.5 py-2.5">
+                <label className="relative flex flex-1">
+                  <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-warm-gray" strokeWidth={1.7} aria-hidden="true" />
+                  <input autoFocus type="search" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Type their name" aria-label="Find someone by name" className={`${inputClass} h-[50px] !rounded-full pl-11 text-[17px]`} />
+                </label>
+                <button type="button" onClick={closeSearch} className="min-h-11 px-1 text-[15px] font-medium">
+                  Cancel
                 </button>
-              )}
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 pb-[max(env(safe-area-inset-bottom),16px)]">
+                {results || <p className="py-4 text-sm text-warm-gray">{term.trim().length < 2 ? "Two letters or more." : "Nobody by that name yet."}</p>}
+              </div>
             </div>
-            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/20" aria-hidden="true">
-              <span className="block h-full rounded-full bg-st-paid transition-[width] duration-500" style={{ width: `${counts.expected ? Math.round((done / counts.expected) * 100) : 0}%` }} />
-            </div>
-          </div>
-          {!result && (
-            <>
-              <span aria-hidden="true" className="absolute top-1/2 left-1/2 h-60 w-60 -translate-x-1/2 -translate-y-[60%]">
-                <span className="absolute top-0 left-0 h-10 w-10 rounded-tl-[14px] border-t-[3px] border-l-[3px] border-white" />
-                <span className="absolute top-0 right-0 h-10 w-10 rounded-tr-[14px] border-t-[3px] border-r-[3px] border-white" />
-                <span className="absolute bottom-0 left-0 h-10 w-10 rounded-bl-[14px] border-b-[3px] border-l-[3px] border-white" />
-                <span className="absolute right-0 bottom-0 h-10 w-10 rounded-br-[14px] border-r-[3px] border-b-[3px] border-white" />
-                <span className="cm-scanline absolute inset-x-3 top-3 h-0.5 bg-cyan-signal shadow-[0_0_12px_#3ba6f1] [--scan:214px]" />
-              </span>
-              <p className="absolute inset-x-0 bottom-6 text-center text-sm text-stone-200">
-                <Busy pending={pending} text="Checking…">
-                  {mode === "checkin" ? "Scan their QR" : "Scan their QR for a T-shirt"}
-                </Busy>
-              </p>
-            </>
-          )}
-          {result && (
-            <div className="cm-up absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto text-ink-black">
-              <ResultCard result={result} leader={leader} pending={pending} sheet onUndo={(p, m, key) => undo(p, m, key)} onNext={next} onFind={() => { next(); search.current?.focus(); }} />
-            </div>
-          )}
-        </section>
-      ) : (
-        <>
-          <section className="flex flex-col gap-3 rounded-2xl bg-white p-5 shadow-seline-hero" aria-live="polite">
+          }
+        />
+      )}
+
+      <section className="flex flex-col gap-3 rounded-2xl bg-white p-5 shadow-seline-hero" aria-live="polite">
         <span className="flex items-baseline gap-2.5">
           <span className="font-display text-[44px] leading-none tracking-[-0.03em] tabular-nums">{done}</span>
           <span className="text-[15px] text-warm-gray">
@@ -475,84 +419,25 @@ export function CheckIn({
           </ul>
         )}
       </section>
-          {result && <ResultCard result={result} leader={leader} pending={pending} onUndo={(p, m, key) => undo(p, m, key)} onNext={next} />}
-          {canScan ? (
-            !result && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCameraError(false);
-                  setAskedForCamera(true);
-                }}
-                className={`${primaryButtonClass} h-14 w-full text-base`}
-              >
-                <Camera className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
-                {cameraError ? "Try the camera again" : leader && mode === "checkin" ? w.scan : "Scan with this device"}
-              </button>
-            )
-          ) : (
-            <p className="flex items-start gap-2.5 rounded-[10px] border border-stone-border bg-white p-4 text-sm">
-              <Camera className="mt-0.5 h-4 w-4 flex-none" strokeWidth={1.6} aria-hidden="true" />
-              Scan the pass with your phone&apos;s camera. It opens here and {mode === "checkin" ? "checks them in" : "marks their T-shirt given"}.
-            </p>
-          )}
-        </>
-      )}
 
-      {mode === "shirt" && counts.sizes.length > 0 && cameraOn && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-[12px] border border-stone-border bg-white px-4 py-3 text-[13px] tabular-nums">
-          {counts.sizes.map((s) => (
-            <li key={s.size || "none"} className="flex items-center gap-1.5">
-              <strong className="font-semibold">{s.size || "No size"}</strong>
-              <span className="text-warm-gray">
-                {s.given}/{s.total}
-              </span>
-            </li>
-          ))}
-        </ul>
+      {!open && card}
+      {canScan ? (
+        <button type="button" onClick={() => { next(); setOpen(true); }} className={`${primaryButtonClass} h-14 w-full text-base`}>
+          <ScanLine className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
+          <Busy pending={pending} text="Checking…">Open the scanner</Busy>
+        </button>
+      ) : (
+        <p className="rounded-[10px] border border-stone-border bg-white p-4 text-sm">
+          Scan the pass with your phone&apos;s camera. It opens here and {mode === "checkin" ? "checks them in" : "marks their T-shirt given"}.
+        </p>
       )}
 
       <section className="flex flex-col gap-2">
         <label className="relative flex">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-warm-gray" strokeWidth={1.6} aria-hidden="true" />
-          <input ref={search} type="search" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="No pass? Type their name" aria-label="Find someone by name" className={`${inputClass} pl-10`} />
+          <input ref={search} type="search" value={open ? "" : term} onChange={(e) => setTerm(e.target.value)} placeholder="No pass? Type their name" aria-label="Find someone by name" className={`${inputClass} pl-10`} />
         </label>
-        {term.trim().length >= 2 && found.length > 0 && (
-          <ul className="overflow-hidden rounded-[10px] border border-stone-border bg-white">
-            {found.map((p) => {
-              const already = mode === "checkin" ? p.checked_in_at : p.shirt_given_at;
-              return (
-                <li key={p.id} className="flex min-h-14 items-center gap-3 border-t border-stone-border px-4 first:border-t-0">
-                  <span className="flex flex-1 flex-col">
-                    <span className="text-[15px] font-medium">{p.full_name}</span>
-                    <span className="text-xs text-warm-gray">
-                      {p.fellowship}
-                      {mode === "shirt" ? ` · ${p.shirt_size || "no size"}` : p.room_label ? ` · ${p.room_label}` : ""}
-                    </span>
-                  </span>
-                  {already ? (
-                    <span className="flex items-center gap-1 text-[13px]">
-                      <Check className="h-4 w-4 text-st-paid" strokeWidth={2.4} aria-hidden="true" /> {mode === "checkin" ? "Here" : "Has it"}
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => {
-                        setTerm("");
-                        setFound([]);
-                        scan(p.id, mode);
-                      }}
-                      className="cm-press h-10 rounded-full bg-soot px-4 text-sm font-medium text-white"
-                    >
-                      {mode === "checkin" ? "Check in" : "Give T-shirt"}
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        {!open && results}
       </section>
 
       <Arrivals
@@ -568,6 +453,7 @@ export function CheckIn({
       />
 
       <PersonCardSheet
+        noHealth
         campId={campId}
         personId={personId}
         onClose={() => setOpenedPerson(null)}
@@ -752,153 +638,5 @@ function OfflineStrip({ online, waiting, sending, problems, onClear }: { online:
         </section>
       )}
     </div>
-  );
-}
-
-/** `sheet`: slides up over the camera, which stays open behind it. */
-function ResultCard({
-  result,
-  leader,
-  onUndo,
-  onNext,
-  onFind,
-  pending,
-  sheet = false,
-}: {
-  result: Result;
-  leader: boolean;
-  onUndo: (p: Pick<Arrival, "id" | "full_name">, m: ScanMode, key?: string | null) => void;
-  onNext: () => void;
-  onFind?: () => void;
-  pending: boolean;
-  sheet?: boolean;
-}) {
-  const card = sheet ? "flex flex-col gap-4 rounded-t-[20px] bg-white p-5 pb-4 shadow-[0_-12px_40px_rgba(0,0,0,.25)]" : "cm-pop flex flex-col gap-4 rounded-2xl bg-white p-5 shadow-seline-hero";
-  const nextLabel = sheet ? "Scan the next person" : "Next person";
-  const find = onFind && (
-    <button type="button" onClick={onFind} className="min-h-10 self-center text-[13px] text-warm-gray underline decoration-stone-muted underline-offset-[3px]">
-      No QR? Find them by name
-    </button>
-  );
-  if ("kept" in result) {
-    const p = result.person;
-    const w = WORDS[result.mode];
-    return (
-      <section role="status" className={card}>
-        <div className="flex items-center gap-3.5">
-          <span className={cn("flex h-[52px] w-[52px] flex-none items-center justify-center rounded-full", result.already ? "bg-soot" : "bg-st-paid")}>
-            <CloudOff className="h-6 w-6 text-white" strokeWidth={1.8} aria-hidden="true" />
-          </span>
-          <span className="flex flex-col gap-0.5">
-            <span className="font-display text-[24px] leading-tight tracking-[-0.017em]">{p?.full_name ?? "Pass kept"}</span>
-            <span className="text-sm">{result.already ? w.already : p ? `${w.done}. Sends when there's signal.` : "Not on this phone's list yet. It's checked when there's signal."}</span>
-          </span>
-        </div>
-        {p &&
-          (result.mode === "shirt" ? (
-            <div className="flex items-center justify-between rounded-[12px] bg-stone-canvas px-4 py-3">
-              <span className="text-sm text-warm-gray">Size</span>
-              <span className="font-display text-[40px] leading-none">{p.shirt_size || "Not given"}</span>
-            </div>
-          ) : (
-            <dl className="grid grid-cols-2 gap-2.5 text-sm">
-              <div className="rounded-[10px] bg-stone-canvas p-3">
-                <dt className="text-xs text-warm-gray">Room</dt>
-                <dd className="font-display text-[22px]">{p.room_label ?? "None yet"}</dd>
-              </div>
-              <div className="rounded-[10px] bg-stone-canvas p-3">
-                <dt className="text-xs text-warm-gray">Fellowship</dt>
-                <dd className="leading-snug">{p.fellowship}</dd>
-              </div>
-            </dl>
-          ))}
-        <div className="flex gap-2">
-          {!result.already && result.key && (
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => onUndo({ id: p?.id ?? "", full_name: p?.full_name ?? "Pass" }, result.mode, result.key)}
-              className="cm-press h-12 rounded-full border border-stone-border bg-white px-5 text-sm font-medium"
-            >
-              Undo
-            </button>
-          )}
-          <button type="button" onClick={onNext} className={`${primaryButtonClass} h-12 flex-1`}>
-            <ScanLine className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" /> {nextLabel}
-          </button>
-        </div>
-        {find}
-      </section>
-    );
-  }
-  if ("error" in result) {
-    return (
-      <section role="alert" className={sheet ? `${card} border-t-2 border-soot` : "cm-pop flex flex-col gap-4 rounded-2xl border-2 border-soot bg-white p-5"}>
-        <p className="flex items-center gap-3 text-[17px] font-semibold">
-          <CircleAlert className="h-6 w-6 flex-none" strokeWidth={1.8} aria-hidden="true" /> {result.error}
-        </p>
-        <button type="button" onClick={onNext} className={`${primaryButtonClass} h-12`}>
-          {sheet ? "Scan again" : "Try again"}
-        </button>
-        {find}
-      </section>
-    );
-  }
-  const p = result.person;
-  const owing = p.price_pesewas - p.paid_pesewas;
-  const w = WORDS[result.mode];
-  return (
-    <section role="status" className={card}>
-      <div className="flex items-center gap-3.5">
-        <span className={cn("flex h-[52px] w-[52px] flex-none items-center justify-center rounded-full", result.already ? "bg-soot" : "bg-st-paid")}>
-          <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
-            <path className="cm-tick" pathLength={1} d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ animationDelay: "80ms" }} />
-          </svg>
-        </span>
-        <span className="flex flex-col gap-0.5">
-          <span className="font-display text-[24px] leading-tight tracking-[-0.017em]">{p.full_name}</span>
-          <span className="text-sm">{result.already ? w.already : w.done}</span>
-        </span>
-      </div>
-      {result.mode === "shirt" ? (
-        <div className="flex items-center justify-between rounded-[12px] bg-stone-canvas px-4 py-3">
-          <span className="text-sm text-warm-gray">Size</span>
-          <span className="font-display text-[40px] leading-none">{p.shirt_size || "Not given"}</span>
-        </div>
-      ) : (
-        <dl className="grid grid-cols-2 gap-2.5 text-sm">
-          <div className="rounded-[10px] bg-stone-canvas p-3">
-            <dt className="text-xs text-warm-gray">Room</dt>
-            <dd className="font-display text-[22px]">{p.room_label ?? "None yet"}</dd>
-                {p.room_block ? <dd className="text-xs leading-snug text-warm-gray">{p.room_block}</dd> : null}
-          </div>
-          <div className="rounded-[10px] bg-stone-canvas p-3">
-            <dt className="text-xs text-warm-gray">{leader ? "Fellowship" : "With"}</dt>
-            <dd className="leading-snug">{leader ? p.fellowship : (p.roommates ?? "—")}</dd>
-          </div>
-          {"warning" in result && result.warning && <p className="col-span-2 rounded-[10px] bg-stone-canvas p-3 text-sm">{result.warning}</p>}
-        </dl>
-      )}
-      <p className="flex flex-wrap items-center gap-2 text-sm">
-        <RegistrationStatus status={p.status} />
-        {owing > 0 && p.status !== "cancelled" && <strong className="font-semibold">· {formatCedis(owing)} outstanding</strong>}
-      </p>
-      {!leader && p.health_notes && result.mode === "checkin" && (
-        <p className="flex items-start gap-2 text-sm">
-          <HeartPulse className="mt-0.5 h-4 w-4 flex-none" strokeWidth={1.6} aria-hidden="true" /> {p.health_notes}
-        </p>
-      )}
-      <div className="flex gap-2">
-        {!result.already && (
-          <button type="button" disabled={pending} onClick={() => onUndo(p, result.mode)} className="cm-press h-12 rounded-full border border-stone-border bg-white px-5 text-sm font-medium">
-            Undo
-          </button>
-        )}
-        <button type="button" onClick={onNext} className={`${primaryButtonClass} h-12 flex-1`}>
-          <ScanLine className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" /> {nextLabel}
-        </button>
-      </div>
-      {find}
-    </section>
   );
 }

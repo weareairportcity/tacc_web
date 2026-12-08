@@ -1,12 +1,7 @@
-import { batch, query } from "@/lib/cf";
-import { COMMUNE_SENDER, sendSMS } from "@/lib/mnotify";
+import { query } from "@/lib/cf";
 import { assignPerson } from "./assignments";
-import { getCamp } from "./camps";
-import { pushMany } from "./notify";
 import { getRegistration } from "./registrations";
 import { fillOrder } from "./room-order";
-import { logCampSms } from "./sms-log";
-import { smsPartsOf } from "@/lib/sms-plain";
 
 /**
  * Checking someone in gives them a bed. Someone already in a room (they made
@@ -46,47 +41,9 @@ export async function fillingRoom(campId: string, roomTypeId: string, gender: st
   return rooms[0] ?? null;
 }
 
-export const checkInRoomText = (first: string) =>
-  `Hi ${first}, you're checked in and your room is ready. Open Commune on your home page to see your room and roommates. - The Airport City Church`;
-
-/** Tells them: the app first (free), a text only if the app didn't reach them. No link. Marks the room as told, so "Tell everyone their room" skips them. */
-async function tell(person: { id: string; camp_id: string; full_name: string; phone: string }, roomId: string) {
-  const camp = await getCamp(person.camp_id);
-  if (!camp) return;
-  const first = person.full_name.trim().split(/\s+/)[0];
-  const { delivered } = await pushMany([
-    {
-      registration_id: person.id,
-      kind: "room_ready",
-      title: "You're checked in",
-      body: "Your room is ready. Open Commune on your home page to see your room and roommates.",
-      url: `/camps/${camp.slug}/me`,
-    },
-  ]);
-  let told = delivered.has(person.id);
-  if (!told && /^233\d{9}$/.test(person.phone)) {
-    const text = checkInRoomText(first);
-    if (await sendSMS(person.phone, text, COMMUNE_SENDER).catch(() => false)) {
-      told = true;
-      await logCampSms({ campId: camp.id, kind: "room", texts: 1, credits: smsPartsOf(text) });
-    }
-  } else if (told) {
-    await logCampSms({ campId: camp.id, kind: "room", texts: 0, credits: 0, pushed: 1 });
-  }
-  if (told) {
-    await batch("app", [
-      {
-        sql: `INSERT INTO camp_room_sms (registration_id, room_id) VALUES (?, ?)
-              ON CONFLICT (registration_id) DO UPDATE SET room_id = excluded.room_id, sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-        params: [person.id, roomId],
-      },
-    ]);
-  }
-}
-
 /**
  * The room to show when someone checks in: theirs already, or one found or
- * opened for them (and they're told). Never throws: a person who can't be
+ * opened for them (they're told when the scanner moves on, scan-told.ts). Never throws: a person who can't be
  * placed is still checked in, with a warning for the desk.
  */
 export async function roomOnCheckIn(actor: string, registrationId: string): Promise<{ label: string | null; placed: boolean; warning: string | null }> {
@@ -102,7 +59,6 @@ export async function roomOnCheckIn(actor: string, registrationId: string): Prom
       if (!room) return { label: null, placed: false, warning: "Checked in, but every room for this type is full. A coordinator can place them." };
       try {
         await assignPerson(actor, room.id, person.id);
-        await tell({ id: person.id, camp_id: person.camp_id, full_name: person.full_name, phone: person.phone }, room.id);
         return { label: room.label, placed: true, warning: null };
       } catch (err) {
         // It filled up meanwhile (another check-in at the same moment): look again for the first room with a bed.

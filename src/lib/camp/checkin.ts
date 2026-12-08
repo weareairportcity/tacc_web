@@ -174,6 +174,13 @@ export function scanTime(at: unknown, now = Date.now()): string | null {
   return new Date(t).toISOString();
 }
 
+/** Who a refused scan was, for the scanner's card: only someone this phone may see. */
+export async function refusedPerson(campId: string, registrationId: string, scope: Scope = ALL) {
+  const person = await getArrival(registrationId);
+  if (!person || person.camp_id !== campId || (scope.kind !== "all" && !inScope(person, scope))) return null;
+  return forViewer(person, scope);
+}
+
 /** Checks someone in, or marks their T-shirt given. `already` when it was done before. `at`: when, for a scan sent late. */
 export async function markScan(actor: string, campId: string, registrationId: string, mode: ScanMode, scope: Scope = ALL, at: string | null = null) {
   const person = await personFor(campId, registrationId, scope);

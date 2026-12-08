@@ -33,6 +33,7 @@ export function PersonCardSheet({
   campId,
   personId,
   onClose,
+  noHealth = false,
   leader,
   canMessage,
   actions,
@@ -40,6 +41,8 @@ export function PersonCardSheet({
   campId: string;
   personId: string | null;
   onClose: () => void;
+  /** On the scanner, health notes aren't shown. */
+  noHealth?: boolean;
   leader: boolean;
   /** Fellowship, PFCC and group leaders: in-app message, never a text. */
   canMessage?: boolean;
@@ -80,7 +83,7 @@ export function PersonCardSheet({
         ["T-shirt", `${p.shirt_size || "No size"} · ${p.shirt_given_at ? "given" : "not given yet"}`],
         ...(!leader
           ? ([
-              ["Health", p.health_notes || "Nothing noted"],
+              ...(noHealth ? [] : [["Health", p.health_notes || "Nothing noted"]]),
               ["Emergency", p.emergency_name ? `${p.emergency_name}${p.emergency_phone ? ` · ${localPhone(p.emergency_phone)}` : ""}` : "Not added"],
               ...(p.guardian ? ([["Under 18", `Guardian: ${p.guardian}`]] as [string, React.ReactNode][]) : []),
             ] as [string, React.ReactNode][])

@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCamp, ID } from "@/lib/camp/camps";
 import { NoAccess, pageStaff } from "../../access";
+import { savePracticeStart } from "@/lib/camp/practice-reset";
 import { PracticeView } from "./PracticeView";
+import { ResetPractice } from "./ResetPractice";
 
 export const metadata: Metadata = { title: "Practice passes" };
 
@@ -25,5 +27,11 @@ export default async function PracticePassesPage({
   const camp = await getCamp(campId);
   if (!camp || camp.status !== "draft") notFound();
 
-  return <PracticeView camp={camp} query={await searchParams} />;
+  const practice = await savePracticeStart(camp.id);
+  return (
+    <div className="flex flex-col gap-6">
+      {practice && <ResetPractice campId={camp.id} />}
+      <PracticeView camp={camp} query={await searchParams} />
+    </div>
+  );
 }

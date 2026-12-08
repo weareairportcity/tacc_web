@@ -60,11 +60,11 @@ export default async function CampShell({ children, params }: { children: React.
   const switchable = camps.filter((c) => c.status !== "archived" && (!leaderSide || c.status !== "draft"));
 
   const switcher = (
-    <details className="group relative">
-      <summary className="cm-press flex h-10 cursor-pointer list-none items-center gap-2.5 rounded-full border border-stone-border bg-white pl-1.5 pr-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
-        <CampLogo camp={camp} size={28} className="rounded-full" />
-        <span className="max-w-[180px] truncate">{camp.name}</span>
-        <ChevronDown className="h-4 w-4 text-warm-gray transition-transform group-open:rotate-180" strokeWidth={1.6} aria-hidden="true" />
+    <details className="group relative min-w-0">
+      <summary className="cm-press flex h-10 min-w-0 cursor-pointer list-none items-center gap-2.5 rounded-full border border-stone-border bg-white pl-1.5 pr-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        <CampLogo camp={camp} size={28} className="flex-none rounded-full" />
+        <span className="min-w-0 max-w-[180px] truncate">{camp.name}</span>
+        <ChevronDown className="h-4 w-4 flex-none text-warm-gray transition-transform group-open:rotate-180" strokeWidth={1.6} aria-hidden="true" />
         <span className="sr-only">Switch camp</span>
       </summary>
       <div className="cm-pop absolute left-0 top-12 z-50 w-72 origin-top-left rounded-[12px] border border-stone-border bg-white p-1.5 shadow-[0_16px_40px_rgba(17,12,46,0.14)]">
