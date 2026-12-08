@@ -68,7 +68,7 @@ describe("key distributors", () => {
     const owing = await register(camp, attendee(roomTypeId, { full_name: "Yaw Owing" }));
 
     expect((await markScan("leader:keys:Ella Kabe", camp.id, mine.id, "checkin", scope)).already).toBe(false);
-    await expect(markScan("leader:keys:Ella Kabe", camp.id, theirs.id, "checkin", scope)).rejects.toThrow("Esi Theirs is in Two in a room with AC. Send them to Aba Johnson.");
+    await expect(markScan("leader:keys:Ella Kabe", camp.id, theirs.id, "checkin", scope)).rejects.toThrow("Esi Theirs is in Two in a room with AC. Direct them to Aba Johnson.");
     await expect(markScan("leader:keys:Ella Kabe", camp.id, owing.id, "checkin", scope)).rejects.toThrow(/left to pay|paid/i);
   });
 
@@ -147,7 +147,7 @@ describe("key distributors", () => {
     // Only the men's rooms, and only men check in with her.
     expect((await listKeyRooms(camp.id, scope)).map((r) => r.label)).toEqual(["C1-323"]);
     await markScan(me.email, camp.id, kofi.id, "checkin", scope);
-    await expect(markScan(me.email, camp.id, ama.id, "checkin", scope)).rejects.toThrow("Ama Woman is in Hostel, women's rooms. Send them to Nana Yaa Amoakohene.");
+    await expect(markScan(me.email, camp.id, ama.id, "checkin", scope)).rejects.toThrow("Ama Woman is in Hostel, women's rooms. Direct them to Nana Yaa Amoakohene.");
 
     // Keys: her rooms only.
     expect(await giveKey(me.email, teamOwner(me), camp.id, men, kofi.id, scope)).toEqual({ already: false });

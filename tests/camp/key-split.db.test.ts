@@ -47,7 +47,7 @@ describe("sharing out a room type", () => {
     expect(await labels("Bea Two")).toEqual(["K3", "K4"]);
 
     // Someone in the other's room is sent to them; someone with no room can go to either.
-    await expect(markScan("leader:keys:Ada One", camp.id, people[2].id, "checkin", scope("Ada One"))).rejects.toThrow("Send them to Bea Two");
+    await expect(markScan("leader:keys:Ada One", camp.id, people[2].id, "checkin", scope("Ada One"))).rejects.toThrow("Direct them to Bea Two");
     expect((await arrivalCounts(camp.id, scope("Ada One"))).expected).toBe(2);
     const loose = await paidUp(camp, roomTypeId, { full_name: "No Room", gender: "female" });
     expect((await arrivalCounts(camp.id, scope("Ada One"))).expected).toBe(3);

@@ -78,12 +78,12 @@ async function personFor(campId: string, registrationId: string, scope: Scope) {
   return person;
 }
 
-/** A key distributor scanned someone of another room type (or the other half of a shared one): who to send them to. */
+/** A key distributor scanned someone of another room type (or the other half of a shared one): who to direct them to. */
 async function otherRoomType(person: Arrival, mine: string) {
   // Their room was given to one distributor: that's who.
   if (person.key_owner) {
     const where = person.room_type_id === mine ? `room ${person.room_label}, which is ${person.key_owner}'s` : person.room_type_name;
-    return `${person.full_name} is in ${where}. Send them to ${person.key_owner}.`;
+    return `${person.full_name} is in ${where}. Direct them to ${person.key_owner}.`;
   }
   const names = await query<{ holder_name: string }>(
     "app",
@@ -92,7 +92,7 @@ async function otherRoomType(person: Arrival, mine: string) {
     [person.room_type_id, person.gender],
   );
   const who = names.map((n) => n.holder_name);
-  const to = who.length ? `Send them to ${who.length > 1 ? `${who.slice(0, -1).join(", ")} or ${who[who.length - 1]}` : who[0]}.` : "Send them to a coordinator.";
+  const to = who.length ? `Direct them to ${who.length > 1 ? `${who.slice(0, -1).join(", ")} or ${who[who.length - 1]}` : who[0]}.` : "Direct them to a coordinator.";
   const where = person.room_type_id === mine ? `${person.room_type_name}, ${person.gender === "male" ? "men's" : "women's"} rooms` : person.room_type_name;
   return `${person.full_name} is in ${where}. ${to}`;
 }
@@ -226,7 +226,7 @@ export async function markScan(actor: string, campId: string, registrationId: st
   const after = (await getArrival(person.id))!;
   // A distributor checked in someone whose new bed is in another distributor's room: say who has that key.
   const elsewhere = room && scope.kind === "room_type" && scope.holder && after.key_owner && after.key_owner !== scope.holder;
-  const told = elsewhere ? { ...room, warning: [room.warning, `Room ${after.room_label} is ${after.key_owner}'s. Send them to ${after.key_owner} for the key.`].filter(Boolean).join(" ") } : room;
+  const told = elsewhere ? { ...room, warning: [room.warning, `Room ${after.room_label} is ${after.key_owner}'s. Direct them to ${after.key_owner} for the key.`].filter(Boolean).join(" ") } : room;
   return { person: forViewer(after, scope), already: false, room: told };
 }
 

@@ -242,7 +242,7 @@ export async function giveKey(actor: string, owner: string, campId: string, room
     [checkId(registrationId, "registration"), room.id],
   );
   if (!person) throw new CampError(`That person isn't in room ${room.label}.`);
-  if (person.status !== "fully_paid") throw new CampError(`${person.full_name} still has money left to pay, so can't take the key yet. Send them to a coordinator.`);
+  if (person.status !== "fully_paid") throw new CampError(`${person.full_name} still has money left to pay, so can't take the key yet. Direct them to a coordinator.`);
   if (!person.checked_in_at) throw new CampError(`Check ${person.full_name} in first, then hand them the key.`);
   const before = await holderOf(room.id);
   if (before?.bearer_id === person.id) return { already: true };
