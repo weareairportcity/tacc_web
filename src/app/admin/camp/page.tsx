@@ -65,7 +65,7 @@ export default async function CampAdminHome() {
             {leader && staff.scope_value && <p className="text-sm text-warm-gray">{staff.scope_value}</p>}
           </div>
           {staff.role === "admin" && (
-            <Link href="/admin/camp/staff" className={secondaryButtonClass}>
+            <Link prefetch={false} href="/admin/camp/staff" className={secondaryButtonClass}>
               <Users className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" /> Staff, logs and activity
             </Link>
           )}
@@ -83,7 +83,7 @@ export default async function CampAdminHome() {
               const Icon = CAMP_STATUS_ICONS[camp.status];
               return (
                 <li key={camp.id} className="cm-rise" style={{ animationDelay: `${i * 50}ms` }}>
-                  <Link
+                  <Link prefetch={false}
                     href={
                       staff.role === "medical"
                         ? `/leaders/${camp.id}/medical`

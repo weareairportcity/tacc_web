@@ -42,7 +42,7 @@ export async function AccountMenu({ name, leader, className = "", align = "right
           </div>
         )}
         {leader && (
-          <Link href="/leaders?add=1" className="cm-hover -mx-1 mt-1 flex min-h-11 items-center gap-2.5 rounded-[8px] px-2 text-sm font-medium">
+          <Link prefetch={false} href="/leaders?add=1" className="cm-hover -mx-1 mt-1 flex min-h-11 items-center gap-2.5 rounded-[8px] px-2 text-sm font-medium">
             <UserPlus className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> Add another account
           </Link>
         )}

@@ -43,7 +43,7 @@ export default async function FellowshipPage({ params }: { params: Promise<{ cam
 
   return (
     <div className="flex flex-col gap-5">
-      <Link href={base} className="-ml-1 inline-flex h-10 items-center gap-1 self-start rounded-full pl-1 pr-3 text-[15px] text-warm-gray hover:text-ink-black">
+      <Link prefetch={false} href={base} className="-ml-1 inline-flex h-10 items-center gap-1 self-start rounded-full pl-1 pr-3 text-[15px] text-warm-gray hover:text-ink-black">
         <ChevronLeft className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" /> Fellowships
       </Link>
       <header className="flex flex-col gap-1.5">

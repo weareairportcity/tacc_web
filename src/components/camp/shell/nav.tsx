@@ -75,7 +75,7 @@ function RoomTabs({ base }: { base: string }) {
   return (
     <div className="mb-1 ml-[21px] flex flex-col gap-0.5 border-l border-stone-border pl-2" role="group" aria-label="Rooms">
       {ROOM_TABS.map(([t, label]) => (
-        <Link
+        <Link prefetch={false}
           key={t || "all"}
           href={t ? `${base}/rooms?tab=${t}` : `${base}/rooms`}
           aria-current={current === t ? "page" : undefined}
@@ -103,7 +103,7 @@ function MoneyTabs({ base }: { base: string }) {
   return (
     <div className="mb-1 ml-[21px] flex flex-col gap-0.5 border-l border-stone-border pl-2" role="group" aria-label="Money">
       {MONEY_TABS.map(([t, label]) => (
-        <Link
+        <Link prefetch={false}
           key={t || "overview"}
           href={`${base}/money${t}`}
           aria-current={current === t ? "page" : undefined}
@@ -145,7 +145,7 @@ export function Rail({
   const link = ({ path, label, icon: Icon }: Item, quiet = false) => {
     const on = active(path) && !quiet;
     return (
-      <Link
+      <Link prefetch={false}
         key={path}
         href={base + path}
         aria-current={on ? "page" : undefined}
@@ -198,7 +198,7 @@ export function Rail({
     return (
       <nav aria-label="Leader" className="flex flex-col gap-0.5 text-sm">
         {LEADER_NAV.map((n) => link(n))}
-        <Link href="/leaders/guide" className="cm-hover mt-3 flex h-9 items-center gap-2 rounded-[10px] px-3 text-[13px] font-medium text-warm-gray">
+        <Link prefetch={false} href="/leaders/guide" className="cm-hover mt-3 flex h-9 items-center gap-2 rounded-[10px] px-3 text-[13px] font-medium text-warm-gray">
           <BookOpen className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" /> Guide
         </Link>
       </nav>
@@ -219,7 +219,7 @@ export function Rail({
         </summary>
         <div className="mt-0.5 flex flex-col gap-0.5">
           {rest.map((n) => link(n))}
-          <Link href="/admin/camp/guide" className="cm-hover flex h-[42px] items-center gap-3 rounded-[10px] px-3 font-medium text-[#57534e]">
+          <Link prefetch={false} href="/admin/camp/guide" className="cm-hover flex h-[42px] items-center gap-3 rounded-[10px] px-3 font-medium text-[#57534e]">
             <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.6} aria-hidden="true" />
             Guide
           </Link>

@@ -53,7 +53,7 @@ function Link_({ id, className, children }: { id: string; className?: string; ch
   const pathname = usePathname();
   const search = useSearchParams();
   return (
-    <Link href={hrefWith(pathname, search, id)} scroll={false} className={className}>
+    <Link prefetch={false} href={hrefWith(pathname, search, id)} scroll={false} className={className}>
       {children}
     </Link>
   );

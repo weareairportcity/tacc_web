@@ -31,7 +31,7 @@ export default function CampsLayout({ children }: { children: React.ReactNode })
   return (
     <div className="cm-root min-h-screen bg-stone-canvas font-sans text-ink-black selection:bg-sky-wash">
       <header className="mx-auto flex h-16 max-w-xl items-center justify-center px-5">
-        <Link href="/camps" className="flex items-center gap-2 text-[15px] font-medium text-ink-black">
+        <Link prefetch={false} href="/camps" className="flex items-center gap-2 text-[15px] font-medium text-ink-black">
           <CommuneLogo label={null} />
           commune
         </Link>
@@ -42,9 +42,9 @@ export default function CampsLayout({ children }: { children: React.ReactNode })
       <footer className="mx-auto flex max-w-xl flex-col items-center gap-2 px-5 pb-10 text-center text-xs text-warm-gray">
         <span>Commune is the camp app of The Airport City Church.</span>
         <nav aria-label="Legal" className="flex gap-4">
-          <Link href="/camps/privacy" className="min-h-8 py-1.5 underline decoration-stone-muted underline-offset-[3px]">Privacy</Link>
-          <Link href="/camps/terms" className="min-h-8 py-1.5 underline decoration-stone-muted underline-offset-[3px]">Terms</Link>
-          <Link href="/camps/cookies" className="min-h-8 py-1.5 underline decoration-stone-muted underline-offset-[3px]">Cookies</Link>
+          <Link prefetch={false} href="/camps/privacy" className="min-h-8 py-1.5 underline decoration-stone-muted underline-offset-[3px]">Privacy</Link>
+          <Link prefetch={false} href="/camps/terms" className="min-h-8 py-1.5 underline decoration-stone-muted underline-offset-[3px]">Terms</Link>
+          <Link prefetch={false} href="/camps/cookies" className="min-h-8 py-1.5 underline decoration-stone-muted underline-offset-[3px]">Cookies</Link>
         </nav>
       </footer>
       <CookieNotice />

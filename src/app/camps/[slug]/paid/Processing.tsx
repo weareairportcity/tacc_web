@@ -49,7 +49,7 @@ export function Processing({ slug, reference, camp, daysToCamp }: { slug: string
           ? "Still processing. Mobile money can take a while. You can close this page: your balance updates by itself once the payment is confirmed."
           : "Waiting for the payment to be confirmed. If you paid by MoMo, approve the prompt on your phone."}
       </p>
-      <Link href={`/camps/${slug}/me`} className={`${secondaryButtonClass} h-12 px-6`}>
+      <Link prefetch={false} href={`/camps/${slug}/me`} className={`${secondaryButtonClass} h-12 px-6`}>
         Back to your registration
       </Link>
     </div>
@@ -124,19 +124,19 @@ function Success({ slug, reference, check, camp, daysToCamp }: { slug: string; r
       <div className="flex flex-col gap-3">
         {full ? (
           <>
-            <Link href={`/camps/${slug}/roommates`} className={`${primaryButtonClass} h-[52px] w-full`}>
+            <Link prefetch={false} href={`/camps/${slug}/roommates`} className={`${primaryButtonClass} h-[52px] w-full`}>
               Next: choose roommates
             </Link>
-            <Link href={`/camps/${slug}/me`} className={`${secondaryButtonClass} h-12 w-full`}>
+            <Link prefetch={false} href={`/camps/${slug}/me`} className={`${secondaryButtonClass} h-12 w-full`}>
               Back to your registration
             </Link>
           </>
         ) : (
           <>
-            <Link href={`/camps/${slug}/me#pay`} className={`${primaryButtonClass} h-[52px] w-full`}>
+            <Link prefetch={false} href={`/camps/${slug}/me#pay`} className={`${primaryButtonClass} h-[52px] w-full`}>
               Pay the rest
             </Link>
-            <Link href={`/camps/${slug}/me`} className={`${secondaryButtonClass} h-12 w-full`}>
+            <Link prefetch={false} href={`/camps/${slug}/me`} className={`${secondaryButtonClass} h-12 w-full`}>
               Back to home
             </Link>
           </>
@@ -191,7 +191,7 @@ function Failed({ slug, reference, check }: { slug: string; reference: string; c
             <dd className="font-medium">{formatCedis(check.price - check.paid)}</dd>
           </div>
         </dl>
-        <Link href={`/camps/${slug}/me#pay`} className={`${primaryButtonClass} h-[52px] w-full`}>
+        <Link prefetch={false} href={`/camps/${slug}/me#pay`} className={`${primaryButtonClass} h-[52px] w-full`}>
           Try again
         </Link>
       </section>

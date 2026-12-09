@@ -68,7 +68,7 @@ export function InboxList({ items }: { items: InboxItem[] }) {
               const unread = !i.read_at;
               return (
                 <li key={i.id} className="border-t border-stone-border first:border-t-0">
-                  <Link href={i.url} className="cm-row flex min-h-[64px] items-start gap-3.5 px-4 py-3">
+                  <Link prefetch={false} href={i.url} className="cm-row flex min-h-[64px] items-start gap-3.5 px-4 py-3">
                     <span className={cn("mt-0.5 flex h-9 w-9 flex-none items-center justify-center rounded-full", unread ? "bg-sky-wash text-ink-black" : "bg-stone-canvas text-[#57534e]")}>
                       <Icon className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
                     </span>

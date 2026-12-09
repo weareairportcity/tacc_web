@@ -43,7 +43,7 @@ export default async function CampsIndex() {
           <ul className="flex flex-col gap-3">
             {closed.map((camp) => (
               <li key={camp.id}>
-                <Link
+                <Link prefetch={false}
                   href={`/camps/${camp.slug}`}
                   className="cm-press flex items-center gap-4 rounded-[10px] border border-stone-border bg-white p-4"
                 >
@@ -68,7 +68,7 @@ export default async function CampsIndex() {
 function CampCard({ camp }: { camp: Camp }) {
   const phase = registrationPhase(camp);
   return (
-    <Link
+    <Link prefetch={false}
       href={`/camps/${camp.slug}`}
       className="cm-press flex flex-col overflow-hidden rounded-2xl border border-stone-border bg-white shadow-seline-card"
     >

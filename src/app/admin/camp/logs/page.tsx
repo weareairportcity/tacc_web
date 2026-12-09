@@ -69,7 +69,7 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
       {q.who && (
         <p className="text-sm">
           Only <strong className="font-medium">{q.who}</strong> ·{" "}
-          <Link href={`?${new URLSearchParams(Object.fromEntries(Object.entries(q).filter(([k]) => k !== "who" && k !== "before")))}`} className="underline underline-offset-[3px]">
+          <Link prefetch={false} href={`?${new URLSearchParams(Object.fromEntries(Object.entries(q).filter(([k]) => k !== "who" && k !== "before")))}`} className="underline underline-offset-[3px]">
             show everyone
           </Link>
         </p>
@@ -95,7 +95,7 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
                           {e.actor === "visitor" ? (
                             <strong className="font-medium">{who}</strong>
                           ) : (
-                            <Link href={`?${new URLSearchParams({ who: e.actor })}`} className="font-medium hover:underline">
+                            <Link prefetch={false} href={`?${new URLSearchParams({ who: e.actor })}`} className="font-medium hover:underline">
                               {who}
                             </Link>
                           )}{" "}
@@ -120,7 +120,7 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
         </section>
       )}
       {more && (
-        <Link href={more} className={`${secondaryButtonClass} self-center`}>
+        <Link prefetch={false} href={more} className={`${secondaryButtonClass} self-center`}>
           Show older
         </Link>
       )}

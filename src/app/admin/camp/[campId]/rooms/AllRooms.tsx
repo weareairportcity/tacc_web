@@ -72,7 +72,7 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
       <div className="flex flex-col items-start gap-3 rounded-[12px] border border-stone-border bg-white p-6">
         <p className="text-[17px] font-medium">Add a room type first</p>
         <p className="max-w-prose text-[15px] leading-relaxed text-warm-gray">Rooms belong to a type, which sets the price and beds.</p>
-        <Link href="?tab=types" className={`${primaryButtonClass} h-11 px-5`}>
+        <Link prefetch={false} href="?tab=types" className={`${primaryButtonClass} h-11 px-5`}>
           Go to Room types
         </Link>
       </div>
@@ -190,7 +190,7 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
               Rooms appear here when someone starts a group, and Place everyone makes the rest. At the venue, open a room and type its real number.
             </p>
             <span className="flex flex-wrap gap-2">
-              <Link href="?tab=assign" className={`${primaryButtonClass} h-11 px-5`}>
+              <Link prefetch={false} href="?tab=assign" className={`${primaryButtonClass} h-11 px-5`}>
                 Place people
               </Link>
               <button type="button" onClick={() => setImporting(true)} className={cn(ghost, "h-11")}>

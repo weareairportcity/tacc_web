@@ -32,7 +32,7 @@ function Person({ p, online }: { p: Presence; online: boolean }) {
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span>
-          <Link href={`/admin/camp/logs?${new URLSearchParams({ who: p.actor })}`} className="font-medium hover:underline">
+          <Link prefetch={false} href={`/admin/camp/logs?${new URLSearchParams({ who: p.actor })}`} className="font-medium hover:underline">
             {p.name}
           </Link>{" "}
           <span className="text-warm-gray">· {ROLE_WORD[p.role] ?? p.role}</span>

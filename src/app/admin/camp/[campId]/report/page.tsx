@@ -194,7 +194,7 @@ export default async function ReportPage({ params }: { params: Promise<{ campId:
             ))}
             {latest.length === 0 && <li className="text-warm-gray">No registrations yet.</li>}
           </ul>
-          <Link href={`/admin/camp/${camp.id}/pay`} className="mt-auto flex items-center gap-1 border-t border-stone-border pt-3 text-[14px] font-medium">
+          <Link prefetch={false} href={`/admin/camp/${camp.id}/pay`} className="mt-auto flex items-center gap-1 border-t border-stone-border pt-3 text-[14px] font-medium">
             See everyone and pay for people <ChevronRight className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
           </Link>
         </Tile>

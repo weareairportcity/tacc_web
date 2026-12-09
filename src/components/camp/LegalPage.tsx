@@ -17,9 +17,9 @@ export function LegalPage({ title, lead, children }: { title: string; lead: stri
         {children}
       </div>
       <nav aria-label="Legal" className="flex flex-wrap gap-4 border-t border-stone-border pt-4 text-sm">
-        <Link href="/camps/privacy" className="underline decoration-stone-muted underline-offset-[3px]">Privacy</Link>
-        <Link href="/camps/terms" className="underline decoration-stone-muted underline-offset-[3px]">Terms</Link>
-        <Link href="/camps/cookies" className="underline decoration-stone-muted underline-offset-[3px]">Cookies</Link>
+        <Link prefetch={false} href="/camps/privacy" className="underline decoration-stone-muted underline-offset-[3px]">Privacy</Link>
+        <Link prefetch={false} href="/camps/terms" className="underline decoration-stone-muted underline-offset-[3px]">Terms</Link>
+        <Link prefetch={false} href="/camps/cookies" className="underline decoration-stone-muted underline-offset-[3px]">Cookies</Link>
       </nav>
     </article>
   );

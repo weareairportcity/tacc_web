@@ -140,7 +140,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
       </div>
 
       {!answered && (
-        <Link
+        <Link prefetch={false}
           href={`/camps/${camp.slug}/feedback/${makeToken("feedback", me.id)}`}
           className="cm-rise cm-press flex items-center gap-3.5 rounded-2xl bg-white p-5 shadow-seline-hero"
         >
@@ -296,7 +296,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
                   ? "Someone we can call if something happens at camp, and anything about your health."
                   : "Someone we can call if something happens at camp.",
               action: (
-                <Link href={`/camps/${camp.slug}/me/details`} className={`${primaryButtonClass} h-12 w-full text-[15px]`}>
+                <Link prefetch={false} href={`/camps/${camp.slug}/me/details`} className={`${primaryButtonClass} h-12 w-full text-[15px]`}>
                   <UserRound className="h-[17px] w-[17px]" strokeWidth={1.7} aria-hidden="true" /> {camp.details_required ? "Add emergency and health" : "Add emergency contact"}
                 </Link>
               ),
@@ -317,7 +317,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
                     : "The deadline has passed. We'll place you.",
               action: (
                 <span className="flex flex-col gap-2">
-                  <Link href={`/camps/${camp.slug}/roommates`} className={`${primaryButtonClass} h-12 w-full text-[15px]`}>
+                  <Link prefetch={false} href={`/camps/${camp.slug}/roommates`} className={`${primaryButtonClass} h-12 w-full text-[15px]`}>
                     <Users className="h-[17px] w-[17px]" strokeWidth={1.7} aria-hidden="true" /> Choose roommates
                   </Link>
                   <span className="px-2 py-1 text-center text-[13px] leading-normal text-warm-gray">
@@ -408,7 +408,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
                     {PAYMENT_LABELS[p.status]}
                   </span>
                   {p.status === "success" && (
-                    <Link href={`/camps/r/${encodeURIComponent(p.reference)}`} className="underline decoration-stone-muted underline-offset-[3px]">
+                    <Link prefetch={false} href={`/camps/r/${encodeURIComponent(p.reference)}`} className="underline decoration-stone-muted underline-offset-[3px]">
                       Receipt
                     </Link>
                   )}
@@ -520,7 +520,7 @@ function Tile({ href, icon: Icon, label, sub, state }: { href?: string; icon: Lu
     );
   }
   return (
-    <Link
+    <Link prefetch={false}
       href={href}
       className="cm-press flex min-h-[124px] flex-col gap-3.5 rounded-[14px] border border-stone-border bg-white p-4 shadow-seline-card transition-colors hover:border-stone-muted"
     >

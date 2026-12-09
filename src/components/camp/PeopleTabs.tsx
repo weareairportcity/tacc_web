@@ -15,7 +15,7 @@ export function PeopleTabs({ base, current, duplicates = false }: { base: string
       className={cn("grid w-full gap-1 rounded-full border border-stone-border bg-white p-[3px]", duplicates ? "max-w-[440px] grid-cols-3" : "max-w-[320px] grid-cols-2")}
     >
       {tabs.map((t) => (
-        <Link
+        <Link prefetch={false}
           key={t.key}
           href={t.href}
           aria-current={current === t.key ? "page" : undefined}

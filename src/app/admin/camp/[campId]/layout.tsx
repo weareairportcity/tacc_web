@@ -69,7 +69,7 @@ export default async function CampShell({ children, params }: { children: React.
       </summary>
       <div className="cm-pop absolute left-0 top-12 z-50 w-72 origin-top-left rounded-[12px] border border-stone-border bg-white p-1.5 shadow-[0_16px_40px_rgba(17,12,46,0.14)]">
         {switchable.map((c) => (
-          <Link
+          <Link prefetch={false}
             key={c.id}
             href={medical ? `${home}/${c.id}/medical` : keys ? `${home}/${c.id}/check-in` : leader ? `${home}/${c.id}/people` : `${home}/${c.id}`}
             className="cm-hover flex min-h-11 items-center gap-2.5 rounded-[8px] px-2.5 text-sm"
@@ -79,7 +79,7 @@ export default async function CampShell({ children, params }: { children: React.
             {c.id === camp.id && <Check className="h-4 w-4" strokeWidth={2} aria-label="Current camp" />}
           </Link>
         ))}
-        <Link href={home} className="cm-hover mt-1 flex min-h-11 items-center rounded-[8px] border-t border-stone-border px-2.5 text-sm text-warm-gray">
+        <Link prefetch={false} href={home} className="cm-hover mt-1 flex min-h-11 items-center rounded-[8px] border-t border-stone-border px-2.5 text-sm text-warm-gray">
           All camps
         </Link>
       </div>
@@ -90,7 +90,7 @@ export default async function CampShell({ children, params }: { children: React.
     <ToastProvider>
       <div className="flex min-h-dvh">
         <aside className="sticky top-0 hidden h-dvh w-[216px] flex-none flex-col gap-5 border-r border-stone-border bg-stone-rail px-3 py-[18px] lg:flex">
-          <Link href={home} className="flex items-center gap-2 px-2">
+          <Link prefetch={false} href={home} className="flex items-center gap-2 px-2">
             <CommuneLogo size={26} label={null} />
             <span className="text-[15px] font-medium">commune</span>
           </Link>

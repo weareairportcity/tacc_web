@@ -246,7 +246,7 @@ export function AssignBoard({
     return (
       <p className="rounded-[10px] border border-stone-border bg-white p-5 text-[15px] text-warm-gray">
         Nobody is fully paid yet, and there are no rooms.{" "}
-        <Link href="?tab=types" className="underline underline-offset-[3px]">
+        <Link prefetch={false} href="?tab=types" className="underline underline-offset-[3px]">
           Add a room type
         </Link>
         .

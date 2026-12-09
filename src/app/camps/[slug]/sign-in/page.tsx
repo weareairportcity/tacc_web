@@ -44,7 +44,7 @@ export default async function SignInPage({ params, searchParams }: { params: Pro
       {registrationOpen(camp) && (
         <p className="order-4 text-center text-[15px] text-warm-gray">
           Not registered yet?{" "}
-          <Link href={`/camps/${camp.slug}/register`} className="font-medium text-ink-black underline decoration-stone-muted underline-offset-[3px]">
+          <Link prefetch={false} href={`/camps/${camp.slug}/register`} className="font-medium text-ink-black underline decoration-stone-muted underline-offset-[3px]">
             Register for camp
           </Link>
         </p>

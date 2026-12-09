@@ -105,7 +105,7 @@ export default function PrivacyPage() {
       <section>
         <h2>Cookies and changes</h2>
         <p>
-          The cookies Commune uses are listed on the <Link href="/camps/cookies" className="underline decoration-stone-muted underline-offset-[3px]">Cookies</Link> page.
+          The cookies Commune uses are listed on the <Link prefetch={false} href="/camps/cookies" className="underline decoration-stone-muted underline-offset-[3px]">Cookies</Link> page.
           If this policy changes, the date at the top changes too.
         </p>
       </section>

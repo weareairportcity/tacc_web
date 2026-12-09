@@ -51,7 +51,7 @@ export default async function DuplicatesPage({ params }: { params: Promise<{ cam
             <ul className="mt-2 flex flex-col">
               {g.people.map((p) => (
                 <li key={p.id} className="border-t border-stone-border first:border-t-0">
-                  <Link href={`${base}?person=${p.id}`} className="cm-row -mx-2 flex min-h-14 flex-col justify-center gap-0.5 rounded-[6px] px-2 py-2">
+                  <Link prefetch={false} href={`${base}?person=${p.id}`} className="cm-row -mx-2 flex min-h-14 flex-col justify-center gap-0.5 rounded-[6px] px-2 py-2">
                     <span className="flex items-baseline justify-between gap-3">
                       <span className="truncate text-[15px] font-medium">{p.full_name}</span>
                       <span className="flex-none text-sm tabular-nums">{p.paid_pesewas > 0 ? `${formatCedis(p.paid_pesewas)} paid` : "Nothing paid"}</span>

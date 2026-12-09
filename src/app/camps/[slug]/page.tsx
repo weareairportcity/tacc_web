@@ -37,11 +37,11 @@ export default async function CampLanding({ params, searchParams }: { params: Pr
       <section className="flex flex-col gap-4">
         {/* Sign in sits here, not in the header, so it never runs into Bigger text. */}
         <div className="flex items-center justify-between gap-3">
-          <Link href="/camps" className="cm-press -ml-1 inline-flex min-h-11 items-center gap-1 text-sm">
+          <Link prefetch={false} href="/camps" className="cm-press -ml-1 inline-flex min-h-11 items-center gap-1 text-sm">
             <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={1.6} aria-hidden="true" /> All camps
           </Link>
           {phase !== "upcoming" && (
-            <Link href={signIn} className={`${secondaryButtonClass} h-10 px-4`}>
+            <Link prefetch={false} href={signIn} className={`${secondaryButtonClass} h-10 px-4`}>
               Sign in
             </Link>
           )}
@@ -77,10 +77,10 @@ export default async function CampLanding({ params, searchParams }: { params: Pr
 
       {phase === "open" && (
         <div className="cm-rise -mt-2 flex flex-col gap-2.5" style={{ animationDelay: "120ms" }}>
-          <Link href={`/camps/${camp.slug}/register`} className={`${primaryButtonClass} h-14 w-full text-[17px]`}>
+          <Link prefetch={false} href={`/camps/${camp.slug}/register`} className={`${primaryButtonClass} h-14 w-full text-[17px]`}>
             Register for camp
           </Link>
-          <Link href={signIn} className={`${secondaryButtonClass} h-[52px] w-full text-[15px]`}>
+          <Link prefetch={false} href={signIn} className={`${secondaryButtonClass} h-[52px] w-full text-[15px]`}>
             I&apos;ve already registered
           </Link>
         </div>
@@ -93,7 +93,7 @@ export default async function CampLanding({ params, searchParams }: { params: Pr
           <p className="rounded-2xl border border-stone-border bg-white p-5 text-[15px] leading-relaxed text-warm-gray">
             This camp isn&apos;t taking new registrations. If you&apos;ve registered, sign in to pay or see your room.
           </p>
-          <Link href={signIn} className={`${primaryButtonClass} h-[52px] w-full`}>
+          <Link prefetch={false} href={signIn} className={`${primaryButtonClass} h-[52px] w-full`}>
             Sign in
           </Link>
         </div>
@@ -161,7 +161,7 @@ export default async function CampLanding({ params, searchParams }: { params: Pr
               <span className="text-[13px] text-warm-gray">{from !== null ? `From ${formatCedis(from)} · fee at pay` : "A few details"}</span>
               <span className="truncate text-[15px] font-medium">{camp.name}</span>
             </span>
-            <Link href={`/camps/${camp.slug}/register`} className={`${primaryButtonClass} h-[52px] flex-none px-6`}>
+            <Link prefetch={false} href={`/camps/${camp.slug}/register`} className={`${primaryButtonClass} h-[52px] flex-none px-6`}>
               Register
             </Link>
           </div>

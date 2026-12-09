@@ -39,7 +39,7 @@ function Face({ label, icon: Icon, on }: { label: string; icon: LucideIcon; on: 
 
 export function BarItem({ href, label, icon, on, dot, dotLabel }: { href: string; label: string; icon: LucideIcon; on: boolean; dot?: boolean; dotLabel?: string }) {
   return (
-    <Link href={href} aria-current={on ? "page" : undefined} className="relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center rounded-full active:opacity-70">
+    <Link prefetch={false} href={href} aria-current={on ? "page" : undefined} className="relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center rounded-full active:opacity-70">
       <Face label={label} icon={icon} on={on} />
       {dot && (
         <span className="absolute right-[calc(50%-26px)] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-cyan-signal">

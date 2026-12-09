@@ -120,7 +120,7 @@ export function FellowshipRanking({ ranked, href, showGroup = false, bare = fals
         return (
           <li key={f.name} className="border-t border-stone-border first:border-t-0">
             {href ? (
-              <Link href={href(f.name)} className="cm-row flex min-h-[64px] items-center gap-3.5 px-4 py-2.5">
+              <Link prefetch={false} href={href(f.name)} className="cm-row flex min-h-[64px] items-center gap-3.5 px-4 py-2.5">
                 {body}
                 <ChevronRight className="h-4 w-4 flex-none text-ash-gray" strokeWidth={1.8} aria-hidden="true" />
               </Link>

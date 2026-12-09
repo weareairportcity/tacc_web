@@ -62,7 +62,7 @@ export default async function ArrivalsPage({ params, searchParams }: { params: P
         </p>
         <nav aria-label="Arrival views" className="flex gap-1 overflow-x-auto rounded-full border border-stone-border bg-white p-[3px]">
           {tabs.map((t) => (
-            <Link
+            <Link prefetch={false}
               key={t.key}
               href={`${base}?tab=${t.key}`}
               aria-current={current === t.key ? "page" : undefined}

@@ -67,7 +67,7 @@ export function AppList({ campId, required, people, team = [] }: { campId: strin
         <StackedBar parts={parts} className="h-2" />
         <Legend parts={parts} />
         {count("none") + count("installed") > 0 && (
-          <Link href={`${base}/texts?to=noapp`} className="flex items-center gap-1 border-t border-stone-border pt-3 text-[14px] font-medium">
+          <Link prefetch={false} href={`${base}/texts?to=noapp`} className="flex items-center gap-1 border-t border-stone-border pt-3 text-[14px] font-medium">
             Send the {count("none") + count("installed")} without notifications a reminder to set it up <ChevronRight className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
           </Link>
         )}

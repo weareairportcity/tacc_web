@@ -86,7 +86,7 @@ export function CampLogo({ camp, size = 28, className }: { camp: CampImages; siz
 /** "← [logo] Camp name": the back link on attendee pages, with the camp's logo beside it. */
 export function CampBackLink({ href, camp, label }: { href: string; camp: CampImages; label?: string }) {
   return (
-    <Link href={href} className="cm-press -ml-1 inline-flex min-h-11 items-center gap-2 self-start text-sm text-ink-black">
+    <Link prefetch={false} href={href} className="cm-press -ml-1 inline-flex min-h-11 items-center gap-2 self-start text-sm text-ink-black">
       <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={1.6} aria-hidden="true" />
       <CampLogo camp={camp} size={26} />
       <span>{label ?? camp.name}</span>

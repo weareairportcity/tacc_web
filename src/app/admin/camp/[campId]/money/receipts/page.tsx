@@ -61,7 +61,7 @@ export default async function ReceiptsPage({
       <section aria-label="Receipts" className="flex flex-col gap-4">
         <nav aria-label="Paid through" className="flex gap-1 self-start rounded-full border border-stone-border bg-white p-1 shadow-seline-card">
           {PROVIDERS.map((p) => (
-            <Link
+            <Link prefetch={false}
               key={p}
               href={`${base}/money/receipts?provider=${p}`}
               aria-current={p === tab ? "page" : undefined}
@@ -111,7 +111,7 @@ export default async function ReceiptsPage({
               Show
             </button>
             {filtered && (
-              <Link href={`${base}/money/receipts?provider=${tab}`} className="cm-press inline-flex h-10 items-center rounded-full border border-stone-border bg-white px-4 text-sm font-medium">
+              <Link prefetch={false} href={`${base}/money/receipts?provider=${tab}`} className="cm-press inline-flex h-10 items-center rounded-full border border-stone-border bg-white px-4 text-sm font-medium">
                 Clear
               </Link>
             )}

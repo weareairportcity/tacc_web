@@ -37,7 +37,7 @@ export default async function MoneyPage({ params }: { params: Promise<{ campId: 
       <header className="flex flex-wrap items-end justify-between gap-3">
         <h1 className={`${headlineClass} text-[34px]`}>Money</h1>
         <span className="flex flex-wrap gap-2">
-          <Link href={`${base}/money/receipts`} className="cm-press inline-flex h-10 items-center gap-2 rounded-full border border-stone-border bg-white px-4 text-sm font-medium">
+          <Link prefetch={false} href={`${base}/money/receipts`} className="cm-press inline-flex h-10 items-center gap-2 rounded-full border border-stone-border bg-white px-4 text-sm font-medium">
             <Receipt className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> Receipts
           </Link>
           <a href={`${base}/registrations/export`} className="cm-press inline-flex h-10 items-center rounded-full border border-stone-border bg-white px-4 text-sm font-medium">
@@ -49,7 +49,7 @@ export default async function MoneyPage({ params }: { params: Promise<{ campId: 
       <section aria-label="Totals" className="grid grid-cols-3 gap-3">
         <MoneyFigure label="Collected" value={cedis(d.money.collected)} />
         <MoneyFigure label="Expected" value={cedis(d.money.expected)} />
-        <Link href={`${base}/people?status=outstanding`} className="cm-press flex flex-col gap-1.5 rounded-[10px] border border-stone-border bg-white p-4 shadow-seline-card">
+        <Link prefetch={false} href={`${base}/people?status=outstanding`} className="cm-press flex flex-col gap-1.5 rounded-[10px] border border-stone-border bg-white p-4 shadow-seline-card">
           <span className="text-[13px] text-warm-gray">Outstanding</span>
           <span className="font-display text-[28px] leading-none tracking-[-0.024em] tabular-nums sm:text-[32px]">{cedis(d.money.outstanding)}</span>
         </Link>
@@ -75,7 +75,7 @@ export default async function MoneyPage({ params }: { params: Promise<{ campId: 
         {bulks.length === 0 && <li className="px-4 py-3.5 text-sm text-warm-gray">None yet. Select people on People, then Pay for them.</li>}
         {bulks.map((b) => (
           <li key={b.id} className="border-t border-stone-border first:border-t-0">
-            <Link href={`/admin/camp/${camp.id}/money/paid?reference=${encodeURIComponent(b.reference)}&from=money`} className="cm-row flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
+            <Link prefetch={false} href={`/admin/camp/${camp.id}/money/paid?reference=${encodeURIComponent(b.reference)}&from=money`} className="cm-row flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
             <span className="w-28 text-warm-gray">{formatDate((b.paid_at ?? b.created_at).slice(0, 10))}</span>
             <span className="min-w-0 flex-1">
               <strong className="font-medium">{actorName(b.paid_by, null)}</strong> for {b.count} {b.count === 1 ? "person" : "people"}

@@ -92,7 +92,7 @@ export function KeyBearers({ campId, rows, distributor = false, team }: { campId
             <h2 id="key-team" className="text-[17px] font-medium">
               Key distributors <span className="font-normal text-warm-gray tabular-nums">{team.length}</span>
             </h2>
-            <Link href="/admin/camp/staff#key-distributors" className="cm-press inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-cyan-deep hover:bg-cyan-tint">
+            <Link prefetch={false} href="/admin/camp/staff#key-distributors" className="cm-press inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-cyan-deep hover:bg-cyan-tint">
               <Settings2 className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> Manage codes
             </Link>
           </div>

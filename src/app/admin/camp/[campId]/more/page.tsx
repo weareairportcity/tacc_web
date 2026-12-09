@@ -37,7 +37,7 @@ export default async function MorePage({ params }: { params: Promise<{ campId: s
       <ul className="overflow-hidden rounded-[10px] border border-stone-border bg-white shadow-seline-card">
         {items.map(({ href, icon: Icon, label, count }) => (
           <li key={href} className="border-t border-stone-border first:border-t-0">
-            <Link href={href} className="cm-row flex min-h-14 items-center gap-3.5 px-4">
+            <Link prefetch={false} href={href} className="cm-row flex min-h-14 items-center gap-3.5 px-4">
               <Icon className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
               <span className="flex-1 text-[15px] font-medium">{label}</span>
               {count > 0 && <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-cyan-signal px-1.5 text-xs font-semibold">{count}</span>}
@@ -46,7 +46,7 @@ export default async function MorePage({ params }: { params: Promise<{ campId: s
           </li>
         ))}
       </ul>
-      <Link href="/admin/camp/guide" className="cm-row flex min-h-14 items-center gap-3.5 rounded-[10px] border border-stone-border bg-white px-4 shadow-seline-card">
+      <Link prefetch={false} href="/admin/camp/guide" className="cm-row flex min-h-14 items-center gap-3.5 rounded-[10px] border border-stone-border bg-white px-4 shadow-seline-card">
         <BookOpen className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
         <span className="flex flex-1 flex-col">
           <span className="text-[15px] font-medium">How Commune works</span>

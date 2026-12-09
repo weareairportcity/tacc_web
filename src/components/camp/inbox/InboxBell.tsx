@@ -18,7 +18,7 @@ export function InboxBell({ href, unread, className }: { href: string; unread: n
     return () => window.removeEventListener(INBOX_READ, clear);
   }, [unread]);
   return (
-    <Link
+    <Link prefetch={false}
       href={href}
       aria-label={n ? `Notifications, ${n} new` : "Notifications"}
       className={cn("cm-press relative flex h-10 w-10 flex-none items-center justify-center rounded-full border border-stone-border bg-white", className)}

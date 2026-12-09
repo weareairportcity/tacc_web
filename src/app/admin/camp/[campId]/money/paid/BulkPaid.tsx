@@ -102,7 +102,7 @@ export function BulkPaid({
   const done = state && "status" in state && state.status === "success";
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-6 pt-6">
-      <Link href={nav.parentHref} className="cm-press -ml-1 inline-flex min-h-11 items-center gap-2 self-start text-[15px]">
+      <Link prefetch={false} href={nav.parentHref} className="cm-press -ml-1 inline-flex min-h-11 items-center gap-2 self-start text-[15px]">
         <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={1.7} aria-hidden="true" /> {nav.parentLabel}
       </Link>
 
@@ -178,11 +178,11 @@ export function BulkPaid({
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Link href={nav.parentHref} className={`${primaryButtonClass} h-12`}>
+        <Link prefetch={false} href={nav.parentHref} className={`${primaryButtonClass} h-12`}>
           {nav.primary}
         </Link>
         {nav.secondaries.map((s) => (
-          <Link key={s.href} href={s.href} className={outlineClass}>
+          <Link prefetch={false} key={s.href} href={s.href} className={outlineClass}>
             {s.label}
           </Link>
         ))}

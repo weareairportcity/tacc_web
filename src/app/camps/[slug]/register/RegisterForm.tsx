@@ -222,10 +222,10 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
           <strong className="font-semibold">Keep this code safe.</strong>{" "}Don&apos;t delete the text. You need the code each time you sign in on a new phone. Keep it to
           yourself.
         </p>
-        <Link href={`/camps/${slug}/me#pay`} className={`${primaryButtonClass} h-[52px] w-full`}>
+        <Link prefetch={false} href={`/camps/${slug}/me#pay`} className={`${primaryButtonClass} h-[52px] w-full`}>
           Pay now
         </Link>
-        <Link href={`/camps/${slug}/me`} className={`${secondaryButtonClass} h-12 w-full`}>
+        <Link prefetch={false} href={`/camps/${slug}/me`} className={`${secondaryButtonClass} h-12 w-full`}>
           Pay later, go to my home
         </Link>
         <p className="text-center text-[13px] text-warm-gray">Pay any time before the due date, all at once or in parts.</p>
@@ -242,7 +242,7 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
     return (
       <section className="flex flex-col gap-4 rounded-[10px] border border-stone-border bg-white p-5">
         <h2 className={titleClass}>You&apos;re already registered</h2>
-        <Link href={`/camps/${slug}/me`} className={`${primaryButtonClass} w-full`}>
+        <Link prefetch={false} href={`/camps/${slug}/me`} className={`${primaryButtonClass} w-full`}>
           Go to your registration
         </Link>
       </section>
@@ -692,8 +692,8 @@ export function RegisterForm({ slug, signedIn, roomTypes, fellowshipGroups, chur
             </button>
             <p className="text-center text-[13px] text-warm-gray">
               Nothing to pay now. Registering means you agree to the{" "}
-              <Link href="/camps/terms" className="underline underline-offset-[3px]">Terms</Link> and{" "}
-              <Link href="/camps/privacy" className="underline underline-offset-[3px]">Privacy</Link> policy.
+              <Link prefetch={false} href="/camps/terms" className="underline underline-offset-[3px]">Terms</Link> and{" "}
+              <Link prefetch={false} href="/camps/privacy" className="underline underline-offset-[3px]">Privacy</Link> policy.
             </p>
         </div>
           <button type="button" disabled={pending} onClick={back} className="self-center text-[15px] text-warm-gray underline underline-offset-[3px]">

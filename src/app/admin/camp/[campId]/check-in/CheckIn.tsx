@@ -238,7 +238,7 @@ export function CheckIn({
       if (!navigator.onLine || document.visibilityState !== "visible") return;
       const r = await scanCountsAction(campId).catch(() => null);
       if (r?.ok) setCounts(r.data);
-    }, 20_000);
+    }, 60_000);
     return () => clearInterval(timer);
   }, [campId]);
 

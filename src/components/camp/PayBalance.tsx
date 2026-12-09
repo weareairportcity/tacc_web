@@ -10,7 +10,7 @@ export function PayBalance({ slug, balance, cancelled }: { slug: string; balance
       <p className="text-[15px] leading-relaxed">
         You still have <span className="font-medium text-ink-black">{formatCedis(balance)}</span> to pay for camp.
       </p>
-      <Link href={`/camps/${slug}/me#pay`} className={`${primaryButtonClass} h-10 shrink-0 px-4 text-sm`}>
+      <Link prefetch={false} href={`/camps/${slug}/me#pay`} className={`${primaryButtonClass} h-10 shrink-0 px-4 text-sm`}>
         Pay {formatCedis(balance)}
       </Link>
     </div>

@@ -79,7 +79,7 @@ export default async function RoomsPage({
               ["move", "Move rooms"],
             ] as const
           ).map(([v, label]) => (
-            <Link
+            <Link prefetch={false}
               key={v}
               href={v ? `?tab=keys&view=${v}` : "?tab=keys"}
               aria-current={view === v ? "page" : undefined}
@@ -96,7 +96,7 @@ export default async function RoomsPage({
     body =
       camp.status === "draft" ? (
         <>
-          <Link href={`/admin/camp/${camp.id}/practice`} className={`${secondaryButtonClass} h-11 self-start`}>
+          <Link prefetch={false} href={`/admin/camp/${camp.id}/practice`} className={`${secondaryButtonClass} h-11 self-start`}>
             <ScanLine className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> Practice passes to scan
           </Link>
           {keys}
@@ -143,7 +143,7 @@ export default async function RoomsPage({
         </h1>
         <nav aria-label="Rooms" className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-stone-border bg-white p-[3px] lg:hidden">
           {TABS.map(([t, label]) => (
-            <Link
+            <Link prefetch={false}
               key={t || "assign"}
               href={t ? `?tab=${t}` : "?"}
               aria-current={tab === t ? "page" : undefined}

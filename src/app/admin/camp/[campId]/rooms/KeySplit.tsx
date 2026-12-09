@@ -120,7 +120,7 @@ export function Distributors({ campId, types, team }: { campId: string; types: T
         })}
         <p className="text-[13px] text-warm-gray">
           To replace or turn off a code, go to{" "}
-          <Link href="/admin/camp/staff#key-distributors" className="font-medium text-cyan-deep underline-offset-2 hover:underline">
+          <Link prefetch={false} href="/admin/camp/staff#key-distributors" className="font-medium text-cyan-deep underline-offset-2 hover:underline">
             Staff
           </Link>
           .

@@ -213,7 +213,7 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
 
       <section aria-label="To do" className="grid gap-2.5 sm:grid-cols-3">
         {todos.map(({ icon: Icon, n, one, many, none, meta, href }) => (
-          <Link
+          <Link prefetch={false}
             key={href}
             href={href}
             className={cn(
@@ -254,7 +254,7 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
             <ul className="-mx-5 -mb-2 divide-y divide-stone-border border-t border-stone-border">
               {todo.map(({ icon: Icon, text, meta, href }) => (
                 <li key={text}>
-                  <Link href={href} className="cm-row flex min-h-[50px] items-center gap-3.5 px-5 py-2">
+                  <Link prefetch={false} href={href} className="cm-row flex min-h-[50px] items-center gap-3.5 px-5 py-2">
                     <Icon className="h-[18px] w-[18px] flex-none" strokeWidth={1.6} aria-hidden="true" />
                     <span className="flex-1 text-[15px] font-medium">{text}</span>
                     {meta && <span className="text-[13px] text-warm-gray">{meta}</span>}
@@ -295,7 +295,7 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
           <StackedBar parts={appParts} />
           <Legend columns={2} parts={appParts} />
           {app("none") + app("installed") > 0 && (
-            <Link href={`${people}?app=none`} className="mt-auto flex items-center gap-1 border-t border-stone-border pt-3 text-[13px] font-medium">
+            <Link prefetch={false} href={`${people}?app=none`} className="mt-auto flex items-center gap-1 border-t border-stone-border pt-3 text-[13px] font-medium">
               See the {app("none")} not set up <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
             </Link>
           )}
@@ -343,7 +343,7 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
             {d.supply.length === 0 && (
               <li className="text-warm-gray">
                 No room types yet.{" "}
-                <Link href={`${base}/rooms?tab=types`} className="text-ink-black underline underline-offset-[3px]">
+                <Link prefetch={false} href={`${base}/rooms?tab=types`} className="text-ink-black underline underline-offset-[3px]">
                   Add them on Rooms
                 </Link>
               </li>
@@ -380,7 +380,7 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
           <ul className="flex flex-col text-sm">
             {d.byFellowship.slice(0, 5).map((f) => (
               <li key={f.name} className="border-t border-stone-border first:border-t-0">
-                <Link href={`${people}?fellowship=${encodeURIComponent(f.name)}`} className="cm-row -mx-2 flex min-h-10 items-center gap-3 rounded-[6px] px-2">
+                <Link prefetch={false} href={`${people}?fellowship=${encodeURIComponent(f.name)}`} className="cm-row -mx-2 flex min-h-10 items-center gap-3 rounded-[6px] px-2">
                   <span className="w-28 truncate">{f.name}</span>
                   <StackedBar className="h-1.5 flex-1" parts={statusParts({ fully_paid: f.fully_paid, partially_paid: f.partially_paid, registered: f.registered }, false)} />
                   <span className="w-7 text-right tabular-nums">{f.registered + f.partially_paid + f.fully_paid}</span>
@@ -390,7 +390,7 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
             {d.byFellowship.length === 0 && <li className="text-warm-gray">No registrations yet.</li>}
           </ul>
           {d.byFellowship.length > 5 && (
-            <Link href={`${people}/fellowships`} className="flex items-center gap-1 border-t border-stone-border pt-3 text-[14px] font-medium">
+            <Link prefetch={false} href={`${people}/fellowships`} className="flex items-center gap-1 border-t border-stone-border pt-3 text-[14px] font-medium">
               See all {d.byFellowship.length} ranked <ChevronRight className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
             </Link>
           )}
@@ -402,7 +402,7 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
 
 function Tile({ href, label, big, sub, delay, lifted }: { href: string; label: string; big: string; sub: string; delay: number; lifted?: boolean }) {
   return (
-    <Link
+    <Link prefetch={false}
       href={href}
       className={cn(
         "cm-rise cm-press flex flex-col gap-1.5 bg-white p-4 sm:p-5",
@@ -425,7 +425,7 @@ function Panel({ title, note, href, children }: { title: string; note?: string; 
         <span className="flex items-center gap-2 text-[13px] text-warm-gray">
           {note}
           {href && (
-            <Link href={href} aria-label={`Open ${title}`} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-stone-canvas">
+            <Link prefetch={false} href={href} aria-label={`Open ${title}`} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-stone-canvas">
               <ChevronRight className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
             </Link>
           )}

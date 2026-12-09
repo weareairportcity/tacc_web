@@ -67,7 +67,7 @@ export default function TermsPage() {
         <h2>Changes and questions</h2>
         <p>
           The church may change a camp&rsquo;s details; we&rsquo;ll tell registered people in the app or by text. Questions: {legalContact()}. How we look after your information
-          is on the <Link href="/camps/privacy" className="underline decoration-stone-muted underline-offset-[3px]">Privacy</Link> page.
+          is on the <Link prefetch={false} href="/camps/privacy" className="underline decoration-stone-muted underline-offset-[3px]">Privacy</Link> page.
         </p>
       </section>
     </LegalPage>

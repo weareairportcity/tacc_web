@@ -85,7 +85,7 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
                     <li key={e.id} className="flex items-start gap-3 border-t border-stone-border py-3 text-sm">
                       <Icon className="mt-0.5 h-[17px] w-[17px] flex-none" strokeWidth={1.6} aria-hidden="true" />
                       {href ? (
-                        <Link href={href} className="flex-1 underline-offset-[3px] hover:underline">
+                        <Link prefetch={false} href={href} className="flex-1 underline-offset-[3px] hover:underline">
                           {words}
                         </Link>
                       ) : (
@@ -102,7 +102,7 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
             </div>
           ))}
           {entries.length === 50 && (
-            <Link href={`?${more}`} className="cm-press my-3 inline-flex h-10 items-center rounded-full border border-stone-border bg-white px-4 text-sm font-medium">
+            <Link prefetch={false} href={`?${more}`} className="cm-press my-3 inline-flex h-10 items-center rounded-full border border-stone-border bg-white px-4 text-sm font-medium">
               Show older
             </Link>
           )}

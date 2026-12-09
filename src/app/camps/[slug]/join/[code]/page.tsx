@@ -95,10 +95,10 @@ export default async function JoinPage({ params }: { params: Promise<{ slug: str
               </li>
             ))}
           </ol>
-          <Link href={`/camps/${camp.slug}/register`} className={`${primaryButtonClass} h-14 w-full text-[17px]`}>
+          <Link prefetch={false} href={`/camps/${camp.slug}/register`} className={`${primaryButtonClass} h-14 w-full text-[17px]`}>
             Register now
           </Link>
-          <Link href={`/camps/${camp.slug}/sign-in?next=${encodeURIComponent(here)}`} className={`${secondaryButtonClass} h-12 w-full text-[15px]`}>
+          <Link prefetch={false} href={`/camps/${camp.slug}/sign-in?next=${encodeURIComponent(here)}`} className={`${secondaryButtonClass} h-12 w-full text-[15px]`}>
             I&apos;ve already registered, sign in
           </Link>
         </section>
@@ -208,7 +208,7 @@ export default async function JoinPage({ params }: { params: Promise<{ slug: str
           ))}
         </dl>
         <JoinButton slug={camp.slug} code={code} label={`Join ${ownerName}'s group`} leavingFrom={leavingOwner} />
-        <Link href={roommates} className={`${secondaryButtonClass} h-12 w-full text-[15px]`}>
+        <Link prefetch={false} href={roommates} className={`${secondaryButtonClass} h-12 w-full text-[15px]`}>
           Not now
         </Link>
       </section>
@@ -259,11 +259,11 @@ function Problem({
         </span>
         <h1 className={`${titleClass} text-[22px] leading-tight`}>{title}</h1>
         <p className="text-[15px] leading-relaxed text-warm-gray">{children}</p>
-        <Link href={primary.href} className={`${primaryButtonClass} mt-1 h-[52px] w-full`}>
+        <Link prefetch={false} href={primary.href} className={`${primaryButtonClass} mt-1 h-[52px] w-full`}>
           {primary.label}
         </Link>
         {secondary && (
-          <Link href={secondary.href} className={`${secondaryButtonClass} h-12 w-full text-[15px]`}>
+          <Link prefetch={false} href={secondary.href} className={`${secondaryButtonClass} h-12 w-full text-[15px]`}>
             {secondary.label}
           </Link>
         )}

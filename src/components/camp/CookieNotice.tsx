@@ -40,7 +40,7 @@ export function CookieNotice({ raised = false }: { raised?: boolean }) {
     >
       <p className="min-w-[200px] flex-1 text-[14px] leading-relaxed text-ink-black">
         Commune only uses the cookies it needs to keep you signed in. It counts visits to make the app better, without knowing who you are.{" "}
-        <Link href="/camps/privacy" className="underline decoration-stone-muted underline-offset-[3px]">
+        <Link prefetch={false} href="/camps/privacy" className="underline decoration-stone-muted underline-offset-[3px]">
           Privacy
         </Link>
       </p>

@@ -178,11 +178,11 @@ export function Scanner({
 
         {tools && !card && (
           <nav aria-label="Go to" className="absolute top-[calc(env(safe-area-inset-top)+66px)] right-2 flex flex-col gap-2">
-            <Link href={tools.keysHref} className={tool}>
+            <Link prefetch={false} href={tools.keysHref} className={tool}>
               <KeyRound className="h-[22px] w-[22px]" strokeWidth={1.7} aria-hidden="true" />
               Keys
             </Link>
-            <Link href={tools.inboxHref} aria-label={tools.unread ? `Alerts, ${tools.unread} new` : "Alerts"} className={tool}>
+            <Link prefetch={false} href={tools.inboxHref} aria-label={tools.unread ? `Alerts, ${tools.unread} new` : "Alerts"} className={tool}>
               <Bell className="h-[22px] w-[22px]" strokeWidth={1.7} aria-hidden="true" />
               Alerts
               {tools.unread > 0 && (

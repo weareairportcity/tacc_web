@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 export function BackHome({ slug }: { slug: string }) {
   return (
-    <Link href={`/camps/${slug}/me`} className="cm-press -ml-1 inline-flex min-h-11 items-center gap-2 self-start text-[15px] text-ink-black">
+    <Link prefetch={false} href={`/camps/${slug}/me`} className="cm-press -ml-1 inline-flex min-h-11 items-center gap-2 self-start text-[15px] text-ink-black">
       <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={1.7} aria-hidden="true" />
       Back to home
     </Link>

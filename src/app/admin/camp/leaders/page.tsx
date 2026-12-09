@@ -49,14 +49,14 @@ export default async function LeadersHome({ searchParams }: { searchParams: Prom
         )}
         <LeaderSignIn next={to} />
         {adding && (
-          <Link href="/leaders" className="text-center text-[15px] text-white underline decoration-white/40 underline-offset-[3px]">
+          <Link prefetch={false} href="/leaders" className="text-center text-[15px] text-white underline decoration-white/40 underline-offset-[3px]">
             Cancel
           </Link>
         )}
       </main>
       <p className="text-center text-[13px] text-stone-muted">
         Coordinator?{" "}
-        <Link href="/admin/camp/sign-in" className="text-white underline decoration-white/40 underline-offset-[3px]">
+        <Link prefetch={false} href="/admin/camp/sign-in" className="text-white underline decoration-white/40 underline-offset-[3px]">
           Sign in with your email
         </Link>
       </p>

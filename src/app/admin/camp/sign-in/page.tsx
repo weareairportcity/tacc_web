@@ -86,7 +86,7 @@ export default async function CoordinatorSignIn({ searchParams }: { searchParams
 
 function OtherSignIn({ href, title, action }: { href: string; title: string; action: string }) {
   return (
-    <Link href={href} className="group flex min-h-12 items-center justify-between gap-3 border-b border-stone-border/70 py-1.5 text-[15px] last:border-b-0">
+    <Link prefetch={false} href={href} className="group flex min-h-12 items-center justify-between gap-3 border-b border-stone-border/70 py-1.5 text-[15px] last:border-b-0">
       <span className="min-w-0 text-warm-gray">{title}</span>
       <span className="flex flex-none items-center gap-1.5 font-medium text-ink-black">
         {action}

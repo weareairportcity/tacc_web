@@ -7,7 +7,7 @@ export function AdminTopBar({ email, leader = false }: { email?: string; leader?
   return (
     <header className="mx-auto grid h-16 max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-4 px-5">
       <span aria-hidden="true" />
-      <Link href={leader ? "/leaders" : "/admin/camp"} className="flex items-center gap-2">
+      <Link prefetch={false} href={leader ? "/leaders" : "/admin/camp"} className="flex items-center gap-2">
         <CommuneLogo label={null} />
         <span className="text-[15px] font-medium">commune</span>
       </Link>

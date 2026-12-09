@@ -35,7 +35,7 @@ export async function PracticeView({ camp, query }: { camp: Camp; query: { who?:
         <>
           <nav aria-label="Who is practising" className="flex flex-wrap gap-2">
             {distributors.map((d) => (
-              <Link
+              <Link prefetch={false}
                 key={d.id}
                 href={to(d.id)}
                 scroll={false}
@@ -60,7 +60,7 @@ export async function PracticeView({ camp, query }: { camp: Camp; query: { who?:
               <ol className="overflow-hidden rounded-[10px] border border-stone-border bg-white">
                 {passes.map((p, i) => (
                   <li key={p.key} className="border-b border-stone-border last:border-b-0">
-                    <Link
+                    <Link prefetch={false}
                       href={to(who.id, p.key)}
                       scroll={false}
                       aria-current={i === at ? "step" : undefined}
@@ -99,7 +99,7 @@ export async function PracticeView({ camp, query }: { camp: Camp; query: { who?:
                 )}
                 <div className="flex w-full items-center justify-between gap-3 border-t border-stone-border pt-4">
                   {at > 0 ? (
-                    <Link href={to(who.id, passes[at - 1].key)} scroll={false} className={`${secondaryButtonClass} h-11`}>
+                    <Link prefetch={false} href={to(who.id, passes[at - 1].key)} scroll={false} className={`${secondaryButtonClass} h-11`}>
                       <ArrowLeft className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> Back
                     </Link>
                   ) : (
@@ -109,7 +109,7 @@ export async function PracticeView({ camp, query }: { camp: Camp; query: { who?:
                     {at + 1} of {passes.length}
                   </span>
                   {at < passes.length - 1 ? (
-                    <Link href={to(who.id, passes[at + 1].key)} scroll={false} className={`${secondaryButtonClass} h-11`}>
+                    <Link prefetch={false} href={to(who.id, passes[at + 1].key)} scroll={false} className={`${secondaryButtonClass} h-11`}>
                       Next pass <ArrowRight className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" />
                     </Link>
                   ) : (

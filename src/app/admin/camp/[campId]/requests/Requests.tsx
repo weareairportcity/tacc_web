@@ -43,7 +43,7 @@ export function Requests({ campId, requests, sending, done, open: initialOpen }:
             ["", "Waiting"],
             ["done", "Decided"],
           ].map(([v, label]) => (
-            <Link key={v} href={v ? "?show=done" : "?"} aria-current={(v === "done") === done ? "page" : undefined} className={cn("cm-press flex h-9 items-center rounded-full px-4 text-sm font-medium", (v === "done") === done ? "bg-soot text-white" : "")}>
+            <Link prefetch={false} key={v} href={v ? "?show=done" : "?"} aria-current={(v === "done") === done ? "page" : undefined} className={cn("cm-press flex h-9 items-center rounded-full px-4 text-sm font-medium", (v === "done") === done ? "bg-soot text-white" : "")}>
               {label}
             </Link>
           ))}

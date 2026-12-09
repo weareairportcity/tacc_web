@@ -35,7 +35,7 @@ export function LinkPaid({ slug, token, reference, first }: { slug: string; toke
       ) : (
         <>
           <h1 className={`${headlineClass} text-[32px]`}>The payment didn&apos;t go through</h1>
-          <Link href={`/camps/${slug}/pay/${token}`} className={`${primaryButtonClass} h-12 w-full`}>
+          <Link prefetch={false} href={`/camps/${slug}/pay/${token}`} className={`${primaryButtonClass} h-12 w-full`}>
             Try again
           </Link>
         </>
