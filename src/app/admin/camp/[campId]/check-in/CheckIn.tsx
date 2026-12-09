@@ -11,7 +11,7 @@ import { useToast } from "@/components/camp/toast";
 import { PersonCardSheet } from "@/components/camp/PersonCard";
 import { StackedBar, formatAccraClock, formatAccraDay, headlineClass, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
-import { arrivalsAction, findArrivalsAction, scanCountsAction, scannerScanAction, undoScanAction } from "../../actions";
+import { arrivalsAction, findArrivalsAction, scannerScanAction, undoScanAction } from "../../actions";
 import { useScanner } from "./camera";
 import { idOf, useOfflineScans, type Problem } from "./offline";
 import { EDGES, ScanCard, toneOf, type Result } from "./ScanCard";
@@ -231,16 +231,7 @@ export function CheckIn({
     window.history.replaceState(null, "", window.location.pathname);
   }, [scan, initialMode, leader]);
 
-  // The counts keep themselves current while the page is open (and there's signal). Only the
-  // counts: the lists change with this phone's scans, and reload when asked.
-  useEffect(() => {
-    const timer = setInterval(async () => {
-      if (!navigator.onLine || document.visibilityState !== "visible") return;
-      const r = await scanCountsAction(campId).catch(() => null);
-      if (r?.ok) setCounts(r.data);
-    }, 60_000);
-    return () => clearInterval(timer);
-  }, [campId]);
+  // The counts update when the page is refreshed, and after this phone's own scans.
 
   const [personId, setOpenedPerson] = useState<string | null>(null);
   // While a result, the search or someone's details show, nothing is read.

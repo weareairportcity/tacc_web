@@ -17,7 +17,12 @@ const nextConfig: NextConfig = {
     remotePatterns: [new URL("https://media.theairportcitychurch.com/**")],
   },
   async redirects() {
-    return RETIRED_CAMP_REDIRECTS;
+    // The vote pages are switched off (they were using up function calls). Remove this line to bring them back.
+    return [...RETIRED_CAMP_REDIRECTS, { source: "/vote/:path*", destination: "/", permanent: false }];
+  },
+  async rewrites() {
+    // Its API goes to a page that doesn't exist, so it answers 404 without running anything.
+    return [{ source: "/api/vote/:path*", destination: "/vote-is-off" }];
   },
   experimental: {
     serverActions: {
