@@ -5,7 +5,7 @@ import { GROUP_CODE_LENGTH, generateGroupCode, normalizeCode } from "./codes";
 import { isAutoRoomLabel } from "./fill";
 import { allow } from "./rate-limit";
 import { todayInGhana } from "./registrations";
-import { getRoomType } from "./rooms";
+import { getRoomType, syncPlacesStatements } from "./rooms";
 import { fillOrder } from "./room-order";
 import { CampError, type Group, type GroupMember, type GroupState, type Registration } from "./types";
 
@@ -140,13 +140,13 @@ function deleteEmptyRoomStatement(roomId: string) {
 /** Drop an empty auto-named room (M-AC6-01). Never a venue number the coordinators typed. */
 async function emptyAutoRoomStatements(roomId: string | null) {
   if (!roomId) return [];
-  const [row] = await query<{ label: string; gender: "male" | "female"; name: string; capacity: number }>(
+  const [row] = await query<{ label: string; gender: "male" | "female"; name: string; capacity: number; room_type_id: string }>(
     "app",
-    `SELECT x.label, x.gender, x.capacity, t.name FROM camp_rooms x JOIN camp_room_types t ON t.id = x.room_type_id WHERE x.id = ?`,
+    `SELECT x.label, x.gender, x.capacity, x.room_type_id, t.name FROM camp_rooms x JOIN camp_room_types t ON t.id = x.room_type_id WHERE x.id = ?`,
     [roomId],
   );
   if (!row || !isAutoRoomLabel(row.label, row.gender, row.name, row.capacity)) return [];
-  return [deleteEmptyRoomStatement(roomId)];
+  return [deleteEmptyRoomStatement(roomId), ...syncPlacesStatements([row])];
 }
 
 /**

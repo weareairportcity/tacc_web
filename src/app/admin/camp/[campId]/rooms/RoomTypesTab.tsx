@@ -77,7 +77,7 @@ export function RoomTypesTab({ campId, roomTypes, blocks }: { campId: string; ro
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="max-w-prose text-[14px] leading-relaxed text-warm-gray">
-              What people choose when they register. Set how many rooms there are, or how many places are left; remaining beds count down as people pay in full.
+              What people choose when they register. Once a limit is set, the places follow your rooms: add, change or remove a room and the places change with it. Remaining beds count down as people pay in full.
             </p>
             <button type="button" onClick={add} className={ghost}>
               <Plus className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" /> Add a room type
@@ -309,7 +309,7 @@ function PlacesSheet({
         {choice("few", "Only a few left", chips(leftN, setLeftN, [5, 10, 20], "Places left", 9999))}
         {choice("none", "No more. Show it as Full")}
       </div>
-      <p className="text-[13px] leading-relaxed text-warm-gray">Remaining beds count down as people pay in full. At 0 it shows Full and can&apos;t be picked; people already registered keep their place.</p>
+      <p className="text-[13px] leading-relaxed text-warm-gray">This follows your rooms from now on: adding, changing or removing a room updates it. Remaining beds count down as people pay in full. At 0 it shows Full and can&apos;t be picked; people already registered keep their place.</p>
     </Sheet>
   );
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { query } from "@/lib/cf";
 import { changeRoomType } from "@/lib/camp/adjustments";
 import { cancelRegistration, register } from "@/lib/camp/registrations";
-import { createRoomType, getRoomType, setPlacesLeft } from "@/lib/camp/rooms";
+import { createRoom, createRoomType, deleteRoom, getRoomType, setPlacesLeft, updateRoom } from "@/lib/camp/rooms";
 import { ACTOR, attendee, openCamp, paidUp, paidWithPayment } from "./helpers";
 
 const left = async (id: string) => {
@@ -171,5 +171,22 @@ describe("places left", () => {
     await query("app", "DELETE FROM camp_room_types WHERE id = ?", [villa]);
     const rows = await query("app", "SELECT * FROM camp_room_type_places WHERE room_type_id = ?", [villa]);
     expect(rows).toHaveLength(0);
+  });
+
+  it("follows the rooms: adding, changing and deleting a room moves the places on sale", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    const campId = camp.id;
+    await setPlacesLeft(ACTOR, roomTypeId, "female", 0, 8);
+    expect((await getRoomType(roomTypeId))!.total_female).toBe(8);
+    const room = await createRoom(ACTOR, campId, { label: "S-1", room_type_id: roomTypeId, gender: "female", capacity: 4 });
+    expect((await getRoomType(roomTypeId))!.total_female).toBe(4);
+    await createRoom(ACTOR, campId, { label: "S-2", room_type_id: roomTypeId, gender: "female", capacity: 4 });
+    expect((await getRoomType(roomTypeId))!.total_female).toBe(8);
+    await updateRoom(ACTOR, room, { label: "S-1", room_type_id: roomTypeId, gender: "male", capacity: 4 });
+    expect((await getRoomType(roomTypeId))!.total_female).toBe(4);
+    await deleteRoom(ACTOR, room);
+    expect((await getRoomType(roomTypeId))!.total_female).toBe(4);
+    // a gender with no limit stays with no limit
+    expect((await getRoomType(roomTypeId))!.total_male).toBeNull();
   });
 });

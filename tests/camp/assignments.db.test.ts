@@ -192,21 +192,15 @@ describe("editing and deleting rooms", () => {
     await updateRoom(ACTOR, room, { label: "A1", room_type_id: roomTypeId, gender: "male", capacity: 4 });
   });
 
-  it("returns a deleted room's occupants to Unassigned and names them in the audit log", async () => {
+  it("refuses to delete a room with people in it and names them", async () => {
     const { roomIds: [room], people: [a, b] } = await setup(2);
     await assignPerson(ACTOR, room, a.id);
     await assignPerson(ACTOR, room, b.id);
-    expect(await deleteRoom(ACTOR, room)).toEqual({ unassigned: 2 });
-    expect(await getMyRoom(a.id)).toBeNull();
-    const [entry] = await query<{ before_json: string }>(
-      "app",
-      "SELECT before_json FROM camp_audit_log WHERE entity_id = ? AND action = 'room.delete'",
-      [room],
-    );
-    expect(JSON.parse(entry.before_json).occupants.map((o: { full_name: string }) => o.full_name).sort()).toEqual([
-      "Person1 Surname",
-      "Person2 Surname",
-    ]);
+    await expect(deleteRoom(ACTOR, room)).rejects.toThrow(/Person1 Surname, Person2 Surname/);
+    expect(await getMyRoom(a.id)).not.toBeNull();
+    await unassign(ACTOR, a.id);
+    await unassign(ACTOR, b.id);
+    expect(await deleteRoom(ACTOR, room)).toEqual({ unassigned: 0 });
   });
 });
 

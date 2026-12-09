@@ -309,7 +309,7 @@ export function PeopleView({
           </a>
         </div>
       </header>
-      {rankable && <PeopleTabs base={leader ? `/leaders/${campId}/people` : `/admin/camp/${campId}/people`} current="everyone" />}
+      {rankable && <PeopleTabs base={leader ? `/leaders/${campId}/people` : `/admin/camp/${campId}/people`} current="everyone" duplicates={!leader} />}
 
       {leader && (
         <section className="cm-rise flex flex-col gap-3.5 rounded-2xl bg-white p-5 shadow-seline-hero">

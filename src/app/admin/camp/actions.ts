@@ -15,6 +15,7 @@ import { auditStatement } from "@/lib/camp/audit";
 import { requireCampRole } from "@/lib/camp/auth";
 import { createCamp, getCamp, setAppSwitch, setCampPhoto, setShirtPaidOnly, setShirtsOn, updateCamp, setHelpPhone, type AppSwitch } from "@/lib/camp/camps";
 import { setReporting } from "@/lib/camp/complaints";
+import { dismissDuplicates } from "@/lib/camp/duplicates";
 import { appDetails, sendBroadcast, sendLeaderToPerson, sendToPeople, type Audience, type Delivery } from "@/lib/camp/broadcast";
 import { notifyLeaders, pushMany } from "@/lib/camp/notify";
 import { leaderOwners, markTeamInstalled, teamOwner } from "@/lib/camp/team-app";
@@ -178,6 +179,16 @@ export async function setReportingAction(campId: string, on: boolean) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
     await setReporting(staff.email, String(campId), on === true);
+    return null;
+  });
+}
+
+/** People › Duplicates: these people are different, stop flagging them. */
+export async function dismissDuplicatesAction(campId: string, ids: string[]) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    await dismissDuplicates(staff.email, String(campId), Array.isArray(ids) ? ids : []);
+    revalidatePath(`/admin/camp/${campId}/people/duplicates`);
     return null;
   });
 }

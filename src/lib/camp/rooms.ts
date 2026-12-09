@@ -206,6 +206,33 @@ export async function setPlacesLeft(
   ]);
 }
 
+// ─── Rooms decide the places ─────────────────────────────────────────────────
+
+/**
+ * Where a room type has a places total for a gender, the total follows the
+ * beds in its rooms, and places left = beds minus people fully paid. Added to
+ * every write that adds, changes or removes a room, so the two never drift.
+ * No row (no limit) stays no limit.
+ */
+export function syncPlacesStatements(pairs: { room_type_id: string; gender: Gender }[]) {
+  const seen = new Set<string>();
+  const stmts: { sql: string; params: unknown[] }[] = [];
+  for (const { room_type_id, gender } of pairs) {
+    const key = `${room_type_id}.${gender}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const beds = "(SELECT COALESCE(SUM(capacity), 0) FROM camp_rooms WHERE room_type_id = ?1 AND gender = ?2)";
+    stmts.push({
+      sql: `UPDATE camp_room_type_places SET places_total = ${beds},
+              places_left = MAX(0, ${beds} - (SELECT count(*) FROM camp_registrations r WHERE r.room_type_id = ?1 AND r.gender = ?2 AND r.status = 'fully_paid' AND r.deleted_at IS NULL)),
+              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE room_type_id = ?1 AND gender = ?2 AND places_total IS NOT NULL`,
+      params: [room_type_id, gender],
+    });
+  }
+  return stmts;
+}
+
 // ─── Rooms ───────────────────────────────────────────────────────────────────
 
 const ROOM_SELECT = `SELECT r.id, r.camp_id, r.room_type_id, t.name AS room_type_name, r.block_id, b.name AS block_name, r.floor, r.label, r.gender, r.capacity,
@@ -355,6 +382,7 @@ export async function createRooms(actor: string, campId: string, raws: RoomInput
       params: [ids[i], campId, input.room_type_id, input.label, input.gender, input.capacity, input.block_id ?? null, input.floor ?? null],
     })),
     ...inputs.map((input, i) => auditStatement({ actor, campId, action: "room.create", entity: "room", entityId: ids[i], after: input })),
+    ...syncPlacesStatements(inputs),
   ]);
   return ids;
 }
@@ -381,6 +409,7 @@ export async function updateRoom(actor: string, id: string, raw: RoomInput) {
       params: [input.room_type_id, input.label, input.gender, input.capacity, input.block_id ?? null, input.floor ?? null, id],
     },
     auditStatement({ actor, campId: before.camp_id, action: "room.update", entity: "room", entityId: id, before, after: input }),
+    ...syncPlacesStatements([before, input]),
   ]);
 }
 
@@ -394,6 +423,10 @@ export async function deleteRoom(actor: string, id: string) {
      JOIN camp_registrations r ON r.id = a.registration_id WHERE a.room_id = ?`,
     [id],
   );
+  if (occupants.length) {
+    const names = occupants.map((o) => o.full_name).join(", ");
+    throw new CampError(`${before.label} has ${occupants.length === 1 ? "1 person" : `${occupants.length} people`} in it (${names}). Move ${occupants.length === 1 ? "them" : "everyone"} to another room first.`);
+  }
   await batch("app", [
     { sql: "DELETE FROM camp_rooms WHERE id = ?", params: [id] },
     auditStatement({
@@ -404,8 +437,9 @@ export async function deleteRoom(actor: string, id: string) {
       entityId: id,
       before: { ...before, occupants },
     }),
+    ...syncPlacesStatements([before]),
   ]);
-  return { unassigned: occupants.length };
+  return { unassigned: 0 };
 }
 
 /**
@@ -443,6 +477,7 @@ export async function importRooms(
       entityId: campId,
       after: { count: rows.length, labels: rows.map((r) => r.label) },
     }),
+    ...syncPlacesStatements(rows),
   ]);
   return { created: rows.length, errors: [] };
 }
