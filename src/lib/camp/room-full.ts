@@ -1,4 +1,5 @@
 import { placesState, remainingBeds, placesLeft } from "@/components/camp/places";
+import { query } from "@/lib/cf";
 import { listRoomTypes } from "./rooms";
 import type { Gender, RoomType } from "./types";
 
@@ -26,3 +27,29 @@ export async function roomFullness(who: Who): Promise<RoomFullness> {
 
 export const fullMessage = (typeName: string, gender: Gender) =>
   `${typeName} is full for ${gender === "male" ? "men" : "women"}, so payments for it are closed.`;
+
+/**
+ * The last places can't be sold twice: payments already in progress (not yet answered,
+ * started in the last 45 minutes) that would finish someone's balance count as taken.
+ * Returns true when this payment would finish the balance and no place is left once
+ * those in progress are counted.
+ */
+export async function lastPlacesBeingPaid(who: Who & { id: string; price_pesewas: number; paid_pesewas: number }, amountPesewas: number): Promise<boolean> {
+  if (who.status === "fully_paid" || amountPesewas < who.price_pesewas - who.paid_pesewas) return false;
+  const types = await listRoomTypes(who.camp_id);
+  const mine = types.find((t) => t.id === who.room_type_id);
+  if (!mine) return false;
+  const total = placesLeft(who.gender === "male" ? mine.total_male : mine.total_female);
+  const left = remainingBeds(mine, who.gender);
+  if (total == null || left == null) return false;
+  const [row] = await query<{ n: number }>(
+    "app",
+    `SELECT COUNT(DISTINCT p.registration_id) AS n
+     FROM camp_payments p JOIN camp_registrations r ON r.id = p.registration_id
+     WHERE r.room_type_id = ? AND r.gender = ? AND r.id <> ? AND r.status <> 'fully_paid' AND r.deleted_at IS NULL
+       AND p.status = 'pending' AND p.created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-45 minutes')
+       AND p.amount_pesewas >= r.price_pesewas - r.paid_pesewas`,
+    [who.room_type_id, who.gender, who.id],
+  );
+  return left - (Number(row?.n) || 0) <= 0;
+}

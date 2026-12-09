@@ -524,10 +524,17 @@ function ChangeRoom({ data, pending, error, onCancel, onSave }: { data: Data; pe
         {data.roomTypes
           .filter((t) => t.id !== data.person.room_type_id)
           .map((t) => (
-            <label key={t.id} className="cm-press flex min-h-[52px] cursor-pointer items-center gap-3 rounded-[10px] border border-stone-border px-4 has-[:checked]:border-2 has-[:checked]:border-soot has-[:checked]:bg-stone-canvas">
-              <input type="radio" name="to" value={t.id} checked={to === t.id} onChange={() => setTo(t.id)} className="h-[18px] w-[18px] accent-soot" />
+            <label
+              key={t.id}
+              className={
+                t.full
+                  ? "flex min-h-[52px] items-center gap-3 rounded-[10px] border border-dashed border-stone-muted bg-stone-canvas px-4 text-warm-gray"
+                  : "cm-press flex min-h-[52px] cursor-pointer items-center gap-3 rounded-[10px] border border-stone-border px-4 has-[:checked]:border-2 has-[:checked]:border-soot has-[:checked]:bg-stone-canvas"
+              }
+            >
+              <input type="radio" name="to" value={t.id} checked={to === t.id} disabled={t.full} onChange={() => setTo(t.id)} className="h-[18px] w-[18px] accent-soot" />
               <span className="flex-1 text-[15px] font-medium">{t.name}</span>
-              <span className="text-sm tabular-nums text-warm-gray">{formatCedis(t.price)}</span>
+              <span className="text-sm tabular-nums">{t.full ? "Full" : formatCedis(t.price)}</span>
             </label>
           ))}
       </fieldset>

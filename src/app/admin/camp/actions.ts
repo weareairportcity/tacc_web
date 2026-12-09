@@ -15,6 +15,7 @@ import { auditStatement } from "@/lib/camp/audit";
 import { requireCampRole } from "@/lib/camp/auth";
 import { createCamp, getCamp, setAppSwitch, setCampPhoto, setShirtPaidOnly, setShirtsOn, updateCamp, setHelpPhone, type AppSwitch } from "@/lib/camp/camps";
 import { setReporting } from "@/lib/camp/complaints";
+import { placesState } from "@/components/camp/places";
 import { dismissDuplicates } from "@/lib/camp/duplicates";
 import { appDetails, sendBroadcast, sendLeaderToPerson, sendToPeople, type Audience, type Delivery } from "@/lib/camp/broadcast";
 import { notifyLeaders, pushMany } from "@/lib/camp/notify";
@@ -594,7 +595,7 @@ export async function getPersonAction(campId: string, registrationId: string) {
       details,
       requests: requests.filter((r) => r.status === "pending"),
       checkedIn: arrival?.checked_in_at ?? null,
-      roomTypes: roomTypes.map((t) => ({ id: t.id, name: t.name, price: t.price_pesewas })),
+      roomTypes: roomTypes.map((t) => ({ id: t.id, name: t.name, price: t.price_pesewas, full: placesState(t, person.gender) === "full" })),
     };
   });
 }

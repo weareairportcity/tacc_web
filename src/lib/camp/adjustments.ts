@@ -7,6 +7,7 @@ import { formatCedis } from "./money";
 import { paymentMoved } from "./notify";
 import { getRegistration, isFull } from "./registrations";
 import { listRoomTypes, placesFor } from "./rooms";
+import { fullMessage, roomFullness } from "./room-full";
 import { CampError, type Gender, type Registration, type RoomType } from "./types";
 
 /**
@@ -144,6 +145,11 @@ export async function recordRefund(actor: string, registrationId: string, raw: R
  * a refund against it, if the other person would end up overpaid, or if the
  * first would end up with less than their refunds.
  */
+/** Money can't be moved onto someone whose room type is full (it could make them paid in full over the beds). */
+async function assertNotFull(to: Registration) {
+  if ((await roomFullness(to)).full) throw new CampError(`${fullMessage(to.room_type_name, to.gender)} ${to.full_name} needs to change room type before receiving money.`);
+}
+
 export async function movePayment(actor: string, paymentId: string, toRegistrationId: string) {
   const [pay] = await query<{ id: string; registration_id: string; amount_pesewas: number; status: string; reference: string }>(
     "app",
@@ -159,6 +165,7 @@ export async function movePayment(actor: string, paymentId: string, toRegistrati
   if (!from || !to) throw new CampError("Unknown registration.");
   if (from.camp_id !== to.camp_id) throw new CampError("Both people must be in the same camp.");
   if (to.status === "cancelled") throw new CampError(`${to.full_name} has cancelled, so they can't receive a payment.`);
+  await assertNotFull(to);
   if (to.paid_pesewas + pay.amount_pesewas > to.price_pesewas) {
     throw new CampError(`${to.full_name} has paid ${formatCedis(to.paid_pesewas)} of ${formatCedis(to.price_pesewas)}, so ${formatCedis(pay.amount_pesewas)} would be too much.`);
   }
@@ -261,6 +268,7 @@ export async function moveMoney(actor: string, paymentId: string, fromId: string
   if (!from || !to) throw new CampError("Unknown registration.");
   if (from.camp_id !== to.camp_id) throw new CampError("Both people must be in the same camp.");
   if (to.status === "cancelled") throw new CampError(`${to.full_name} has cancelled, so they can't receive money.`);
+  await assertNotFull(to);
   if (pay.held <= 0) throw new CampError(`None of that payment is on ${from.full_name} any more.`);
   if (amountPesewas > pay.held) throw new CampError(`Only ${formatCedis(pay.held)} of that payment is on ${from.full_name}.`);
   if (amountPesewas > from.paid_pesewas) {
