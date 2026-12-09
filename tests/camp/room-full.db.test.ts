@@ -26,3 +26,16 @@ describe("a full room type", () => {
     expect((await roomFullness((await getRegistration(r.id))!)).full).toBe(false);
   });
 });
+
+import { startBulkPayment } from "@/lib/camp/payments";
+describe("a group payment", () => {
+  it("stops if anyone in it is in a full room type", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    await setPlacesLeft(ACTOR, roomTypeId, "female", 0, 1);
+    const waiting = await register(camp, attendee(roomTypeId));
+    await paidUp(camp, roomTypeId);
+    await expect(
+      startBulkPayment({ campId: camp.id, registrationIds: [waiting.id], paidBy: "leader", note: "", callbackUrl: "https://example.test/back" }),
+    ).rejects.toThrow(/full, so payment is closed/);
+  });
+});

@@ -93,8 +93,31 @@ export async function startPaymentFor(registrationId: string, amountPesewas: num
 
 export type BulkCheckout = Checkout & { people: number };
 
+/** A group payment (a coordinator or leader paying for several people) stops if anyone's room type is full. */
+async function assertRoomsOpen(registrationIds: string[]) {
+  const ids = registrationIds.map((id) => checkId(id, "registration"));
+  if (!ids.length) return;
+  const rows = await query<{ id: string; full_name: string; camp_id: string; room_type_id: string; gender: Gender; status: string; room_type_name: string }>(
+    "app",
+    `SELECT r.id, r.full_name, r.camp_id, r.room_type_id, r.gender, r.status, t.name AS room_type_name
+     FROM camp_registrations r JOIN camp_room_types t ON t.id = r.room_type_id
+     WHERE r.id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify(ids)],
+  );
+  const full: string[] = [];
+  const seen = new Map<string, boolean>();
+  for (const r of rows) {
+    const key = `${r.room_type_id}.${r.gender}.${r.status === "fully_paid"}`;
+    if (!seen.has(key)) seen.set(key, (await roomFullness(r)).full);
+    if (seen.get(key)) full.push(`${r.full_name} (${r.room_type_name}, ${r.gender === "male" ? "men" : "women"})`);
+  }
+  if (full.length) {
+    throw new CampError(`${full.length === 1 ? "This room type is" : "These room types are"} full, so payment is closed for: ${full.slice(0, 6).join(", ")}${full.length > 6 ? ` and ${full.length - 6} more` : ""}. Take them off this payment and move them to another room type first.`);
+  }
+}
+
 /** A coordinator paying several people's balances in one checkout. */
-export function startBulkPayment(input: {
+export async function startBulkPayment(input: {
   campId: string;
   registrationIds: string[];
   paidBy: string;
@@ -104,6 +127,7 @@ export function startBulkPayment(input: {
   /** Part payments: pesewas per registration id; anyone left out pays their whole balance. */
   amounts?: Record<string, number>;
 }) {
+  await assertRoomsOpen(input.registrationIds);
   return worker<BulkCheckout>("/v1/admin/camp/bulk-init", {
     amounts: input.amounts,
     camp_id: input.campId,
