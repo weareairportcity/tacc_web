@@ -2,7 +2,8 @@ import { post, query } from "@/lib/cf";
 import { checkId } from "./camps";
 import type { Payer } from "./momo";
 import type { PayMethod } from "./money";
-import { CampError, type PaymentStatus } from "./types";
+import { fullMessage, roomFullness } from "./room-full";
+import { CampError, type Gender, type PaymentStatus } from "./types";
 
 /**
  * The Next side of camp payments. The Worker holds the expressPay keys and
@@ -48,8 +49,21 @@ export function sendPaymentCode(input: { reference: string; otp: string; payer: 
   });
 }
 
+/** No payment starts for a room type that is full (unless the person has paid in full). */
+async function assertRoomOpen(registrationId: string) {
+  const [reg] = await query<{ camp_id: string; room_type_id: string; gender: Gender; status: string; room_type_name: string }>(
+    "app",
+    `SELECT r.camp_id, r.room_type_id, r.gender, r.status, t.name AS room_type_name
+     FROM camp_registrations r JOIN camp_room_types t ON t.id = r.room_type_id WHERE r.id = ?`,
+    [checkId(registrationId, "registration")],
+  );
+  if (!reg) return;
+  if ((await roomFullness(reg)).full) throw new CampError(`${fullMessage(reg.room_type_name, reg.gender)} Choose another room type first.`);
+}
+
 /** method: how the payer says they'll pay on expressPay's page; it sets the fee. */
-export function startPayment(registrationId: string, amountPesewas: number, callbackUrl: string, method: PayMethod = "card", payer?: Payer) {
+export async function startPayment(registrationId: string, amountPesewas: number, callbackUrl: string, method: PayMethod = "card", payer?: Payer) {
+  await assertRoomOpen(registrationId);
   return worker<Checkout>("/v1/admin/camp/pay-init", {
     registration_id: registrationId,
     amount_pesewas: amountPesewas,
@@ -65,7 +79,8 @@ export async function checkPayment(registrationId: string, reference: string): P
 }
 
 /** A payment link opened by someone else (a parent or sponsor), with their name. */
-export function startPaymentFor(registrationId: string, amountPesewas: number, callbackUrl: string, payerName: string, method: PayMethod, payer?: Payer) {
+export async function startPaymentFor(registrationId: string, amountPesewas: number, callbackUrl: string, payerName: string, method: PayMethod, payer?: Payer) {
+  await assertRoomOpen(registrationId);
   return worker<Checkout>("/v1/admin/camp/pay-init", {
     registration_id: registrationId,
     amount_pesewas: amountPesewas,

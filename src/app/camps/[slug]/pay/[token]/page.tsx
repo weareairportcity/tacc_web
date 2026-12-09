@@ -7,6 +7,8 @@ import { readToken } from "@/lib/camp/tokens";
 import { CampBackLink, CampBanner } from "@/components/camp/photos";
 import { formatDate, headlineClass } from "@/components/camp/ui";
 import { PayForSomeone } from "./PayForSomeone";
+import { RoomFullCard } from "@/components/camp/RoomFullCard";
+import { roomFullness } from "@/lib/camp/room-full";
 import { PaymentsPaused } from "@/components/camp/PaymentsPaused";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
 
@@ -22,6 +24,7 @@ export default async function PayLinkPage({ params }: { params: Promise<{ slug: 
   const first = reg.full_name.split(" ")[0];
   const balance = reg.price_pesewas - reg.paid_pesewas;
   const provider = await getPaymentProvider();
+  const full = await roomFullness(reg);
 
   return (
     <div className="flex flex-col gap-3">
@@ -55,7 +58,7 @@ export default async function PayLinkPage({ params }: { params: Promise<{ slug: 
                 <dd>{formatCedis(balance)}</dd>
               </div>
             </dl>
-            {provider === "off" ? <PaymentsPaused /> : <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={camp} dueOn={formatDate(camp.payment_due_on)} moolre={provider === "moolre"} />}
+            {provider === "off" ? <PaymentsPaused /> : full.full ? <RoomFullCard slug={camp.slug} typeName={reg.room_type_name} price={reg.price_pesewas} gender={reg.gender} options={[]} forSomeone={first} /> : <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={camp} dueOn={formatDate(camp.payment_due_on)} moolre={provider === "moolre"} />}
           </>
         )}
       </div>

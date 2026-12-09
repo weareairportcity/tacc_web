@@ -22,6 +22,8 @@ import { SharePayLink, WithdrawRequest } from "./MeControls";
 import { NotifyPrompt } from "@/components/camp/notifications/NotifyPrompt";
 import { notifyPrefsAction, pushRemoveAction, pushSubscribeAction } from "../actions";
 import { PayForm } from "./PayForm";
+import { RoomFullCard } from "@/components/camp/RoomFullCard";
+import { roomFullness } from "@/lib/camp/room-full";
 import { PaymentsPaused } from "@/components/camp/PaymentsPaused";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
 import { ResumePayment } from "./ResumePayment";
@@ -67,6 +69,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
   const sleeps = roomTypes.find((t) => t.id === me.room_type_id)?.capacity;
   const balance = me.price_pesewas - me.paid_pesewas;
   const paymentsOff = provider === "off";
+  const full = await roomFullness(me);
   const share = me.price_pesewas > 0 ? me.paid_pesewas / me.price_pesewas : 1;
   const pending = payments.find((p) => p.status === "pending");
   const paid = payments.filter((p) => p.status === "success");
@@ -224,6 +227,8 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
             </p>
             {paymentsOff ? (
               <PaymentsPaused />
+            ) : full.full ? (
+              <RoomFullCard slug={camp.slug} typeName={me.room_type_name} price={me.price_pesewas} gender={me.gender} options={full.options} />
             ) : (
               <>
                 <PayForm
