@@ -140,7 +140,7 @@ export async function listKeyRooms(campId: string, scope: Scope): Promise<KeyRoo
         given_by: h?.bearer_id ? who(h.given_by) : null,
         given_at: h?.bearer_id ? h.given_at : null,
         distributors: codes.filter((c) => covers(c, r)).map((c) => c.holder_name),
-        mine: !(scope.kind === "room_type" && scope.owned) || r.key_owner === scope.holder,
+        mine: roomInScope(r, scope),
       };
     });
 }
@@ -216,9 +216,10 @@ async function roomFor(campId: string, roomId: string, scope: Scope, act = true)
     [checkId(roomId, "room"), checkId(campId, "camp")],
   );
   if (!room) throw new CampError("That room isn't in this camp.");
-  if (scope.kind === "room_type" && scope.owned) {
-    if (act && room.key_owner !== scope.holder) throw new CampError(`Room ${room.label} isn't one of yours. You can look at it, but only ${room.key_owner ?? "a coordinator"} hands out its key.`);
-  } else if (scope.kind === "room_type" && !roomInScope(room, scope)) throw new CampError(`Room ${room.label} isn't one of yours.`);
+  // A view-only distributor can look at any room, but acts only on their own.
+  if (scope.kind === "room_type" && !roomInScope(room, scope) && (act || !scope.owned)) {
+    throw new CampError(`Room ${room.label} isn't one of yours.${scope.owned ? ` You can look at it, but only ${room.key_owner ?? "a coordinator"} hands out its key.` : ""}`);
+  }
   if (scope.kind !== "all" && scope.kind !== "room_type") throw new CampError("Only coordinators and key distributors hand out keys.");
   return room;
 }

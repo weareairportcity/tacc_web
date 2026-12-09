@@ -16,7 +16,7 @@ const { currentLeader, leaderAccounts, leaderName, newLeaderCode, signInLeader, 
 const { markScan } = await import("@/lib/camp/checkin");
 const { scopeFor } = await import("@/lib/camp/reports");
 const { assertRole } = await import("@/lib/camp/roles");
-const { createRoom, createRoomType } = await import("@/lib/camp/rooms");
+const { createRoom, createRoomType, updateRoom } = await import("@/lib/camp/rooms");
 const { assignPerson } = await import("@/lib/camp/assignments");
 const { giveKey, keyHistory, listKeyDistributors, listKeyRooms, takeKey, syncKeyOps } = await import("@/lib/camp/room-keys");
 const { register } = await import("@/lib/camp/registrations");
@@ -171,6 +171,11 @@ describe("key distributors", () => {
     expect((await markScan("leader:keys:Eunice", camp.id, kofi.id, "checkin", scope)).already).toBe(false);
     await expect(giveKey("leader:keys:Eunice", "leader:e", camp.id, theirs, yaw.id, scope)).rejects.toThrow(/isn't one of yours/);
     expect(await giveKey("leader:keys:Eunice", "leader:e", camp.id, mine, kofi.id, scope)).toEqual({ already: false });
+    // A room that changes gender goes back to whoever looks after that half: the hand-given owner is dropped.
+    const empty = await createRoom(ACTOR, camp.id, { label: "M3", room_type_id: roomTypeId, gender: "male", capacity: 4 });
+    await query("app", "INSERT INTO camp_key_rooms (room_id, holder_name, updated_by) VALUES (?, ?, ?)", [empty, "Symphony", ACTOR]);
+    await updateRoom(ACTOR, empty, { room_type_id: roomTypeId, label: "M3", gender: "female", capacity: 4 });
+    expect(await query("app", "SELECT 1 FROM camp_key_rooms WHERE room_id = ?", [empty])).toHaveLength(0);
   });
 
   it("split a shared room type: one has its men's rooms, the other its women's, for check-in and keys", async () => {

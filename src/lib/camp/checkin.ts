@@ -73,9 +73,6 @@ export async function getArrival(registrationId: string): Promise<Arrival | null
 async function personFor(campId: string, registrationId: string, scope: Scope) {
   const person = await getArrival(registrationId);
   if (!person || person.camp_id !== campId) throw new CampError("That pass isn't for this camp.");
-  if (scope.kind === "room_type" && scope.owned && !inScope(person, scope)) {
-    throw new CampError(person.key_owner ? `${person.full_name} is in room ${person.room_label}, which is ${person.key_owner}'s. Direct them to ${person.key_owner}.` : `${person.full_name} isn't in one of your rooms. Direct them to a coordinator.`);
-  }
   if (scope.kind === "room_type" && !inScope(person, scope)) throw new CampError(await otherRoomType(person, scope.value));
   if (scope.kind !== "all" && !inScope(person, scope)) throw new CampError(`${person.full_name} isn't in ${scope.value}.`);
   return person;

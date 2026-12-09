@@ -410,6 +410,8 @@ export async function updateRoom(actor: string, id: string, raw: RoomInput) {
     },
     auditStatement({ actor, campId: before.camp_id, action: "room.update", entity: "room", entityId: id, before, after: input }),
     ...syncPlacesStatements([before, input]),
+    // A room that changes gender or room type goes back to whoever looks after that half: no hand-given owner is left behind.
+    ...(input.gender !== before.gender || input.room_type_id !== before.room_type_id ? [{ sql: "DELETE FROM camp_key_rooms WHERE room_id = ?", params: [id] }] : []),
   ]);
 }
 
