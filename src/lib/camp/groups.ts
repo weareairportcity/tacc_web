@@ -5,7 +5,7 @@ import { GROUP_CODE_LENGTH, generateGroupCode, normalizeCode } from "./codes";
 import { isAutoRoomLabel } from "./fill";
 import { allow } from "./rate-limit";
 import { todayInGhana } from "./registrations";
-import { getRoomType, syncPlacesStatements } from "./rooms";
+import { getRoomType } from "./rooms";
 import { fillOrder } from "./room-order";
 import { CampError, type Group, type GroupMember, type GroupState, type Registration } from "./types";
 
@@ -146,7 +146,7 @@ async function emptyAutoRoomStatements(roomId: string | null) {
     [roomId],
   );
   if (!row || !isAutoRoomLabel(row.label, row.gender, row.name, row.capacity)) return [];
-  return [deleteEmptyRoomStatement(roomId), ...syncPlacesStatements([row])];
+  return [deleteEmptyRoomStatement(roomId)];
 }
 
 /**

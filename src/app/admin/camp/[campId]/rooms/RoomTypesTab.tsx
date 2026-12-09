@@ -1,7 +1,7 @@
 "use client";
 
 import { Busy } from "@/components/camp/brand";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import { CircleSlash, Infinity as InfinityIcon, Pencil, Plus, Trash2 } from "lucide-react";
 import { formatCedis, pesewasToCedisInput } from "@/lib/camp/money";
@@ -11,7 +11,8 @@ import { useToast } from "@/components/camp/toast";
 import { ErrorText, Field, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 import { placesLeft, remainingBeds } from "@/components/camp/places";
-import { deleteRoomBlockAction, deleteRoomTypeAction, saveRoomBlockAction, saveRoomTypeAction, setPlacesLeftAction } from "../../actions";
+import { deleteRoomBlockAction, deleteRoomTypeAction, saveRoomBlockAction, saveRoomTypeAction, setPlacesLeftAction, planPlacesAction, applyPlacesAction } from "../../actions";
+import type { PlacesPlan } from "@/lib/camp/rooms";
 import { Stepper } from "./AllRooms";
 
 const ghost =
@@ -198,6 +199,7 @@ export function RoomTypesTab({ campId, roomTypes, blocks }: { campId: string; ro
           type={places.type}
           gender={places.gender}
           pending={pending}
+          blocks={blocks.filter((b) => b.room_type_id === places.type.id)}
           onClose={() => setPlaces(null)}
           onSave={(value, total, asRooms) => savePlaces(places.type, places.gender, value, total, asRooms)}
         />
@@ -222,13 +224,15 @@ function fullLine(taken: number, total: number | null) {
 function PlacesSheet({
   type,
   gender,
-  pending,
+  pending: busyOutside,
+  blocks,
   onClose,
   onSave,
 }: {
   type: RoomType;
   gender: Gender;
   pending: boolean;
+  blocks: RoomBlock[];
   onClose: () => void;
   onSave: (value: number | null, total: number | null, asRooms?: boolean) => void;
 }) {
@@ -244,6 +248,59 @@ function PlacesSheet({
   const bedsTotal = roomsN * bedsARoom;
   const leftover = Math.max(0, bedsTotal - taken);
   const totalToSave = venue === "total" ? roomsN : null;
+  const toast = useToast();
+  const [applying, startApply] = useOneAtATime();
+  const pending = busyOutside || applying;
+  // The rooms this number needs: found on the server a moment after the number stops changing.
+  const [plan, setPlan] = useState<PlacesPlan | null>(null);
+  const [planError, setPlanError] = useState("");
+  const [labels, setLabels] = useState<string[]>([]);
+  const [typed, setTyped] = useState(false);
+  const [blockId, setBlockId] = useState("");
+  const [floor, setFloor] = useState("");
+  const [removing, setRemoving] = useState<string[]>([]);
+  useEffect(() => {
+    if (venue !== "total") return;
+    let live = true;
+    const t = setTimeout(() => {
+      void planPlacesAction(type.id, gender, roomsN).then((r) => {
+        if (!live) return;
+        if (!r.ok) return void setPlanError(r.error);
+        setPlanError("");
+        setPlan(r.data);
+        setLabels(r.data.labels);
+        setTyped(false);
+        // Empty rooms first, then the fewest people: the ones that disturb nobody.
+        const order = [...r.data.rooms].sort((a, b) => a.occupied - b.occupied || b.label.localeCompare(a.label, undefined, { numeric: true }));
+        setRemoving(order.slice(0, r.data.remove).map((x) => x.id));
+      });
+    }, 350);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [venue, roomsN, type.id, gender]);
+  const mismatch = venue === "total" && !!plan && plan.target === roomsN * bedsARoom && (plan.add.length > 0 || plan.remove > 0);
+  const belowPaid = venue === "total" && !!plan && plan.target < plan.taken;
+  const picked = plan ? plan.rooms.filter((r) => removing.includes(r.id)) : [];
+  const pickedPeople = picked.reduce((n, r) => n + r.occupied, 0);
+  const roomsOk = !mismatch || (plan!.add.length ? labels.length === plan!.add.length && labels.every((l) => l.trim()) : picked.length === plan!.remove && picked.reduce((n, r) => n + r.capacity, 0) >= plan!.removeBeds);
+  const apply = () =>
+    startApply(async () => {
+      const r = await applyPlacesAction(
+        type.id,
+        gender,
+        roomsN,
+        plan!.add.length ? labels.map((label) => ({ label: label.trim(), block_id: blockId || null, floor: floor ? Number(floor) : null })) : [],
+        plan!.remove ? removing : [],
+      );
+      if (!r.ok) return void toast(r.error, { tone: "error" });
+      const { added, removed, unassigned } = r.data;
+      toast(
+        `${type.name} · ${who(gender)} saved${added ? ` · ${countWord(added, "room", "rooms")} added` : ""}${removed ? ` · ${countWord(removed, "room", "rooms")} removed` : ""}${unassigned ? ` · ${countWord(unassigned, "person", "people")} back to Unassigned` : ""}`,
+      );
+      onClose();
+    });
   const value = venue === "plenty" ? null : venue === "none" ? 0 : venue === "total" ? roomsN : leftN;
   const unchanged =
     venue === "plenty"
@@ -252,7 +309,7 @@ function PlacesSheet({
         ? current === 0 && currentTotal == null
         : venue === "few"
           ? current === leftN && currentTotal == null
-          : roomsFromTotal === roomsN;
+          : roomsFromTotal === roomsN && !mismatch;
   const choice = (v: Venue, label: string, extra?: React.ReactNode) => (
     <label className={cn("flex cursor-pointer flex-col gap-3 rounded-[12px] px-4 py-3.5", venue === v ? "border border-cyan-edge bg-cyan-tint shadow-[0_0_0_1px_#2f90da]" : "border border-stone-border hover:border-stone-muted")}>
       <span className="flex items-center gap-3 text-[15px] font-medium">
@@ -283,8 +340,15 @@ function PlacesSheet({
           <button type="button" onClick={onClose} className="cm-press h-12 rounded-full border border-stone-border bg-white px-5 text-sm font-medium">
             Cancel
           </button>
-          <button type="button" disabled={pending || unchanged} onClick={() => onSave(value, totalToSave, venue === "total")} className={`${primaryButtonClass} flex-1`}>
-            <Busy pending={pending} text="Saving…">Save</Busy>
+          <button
+            type="button"
+            disabled={pending || unchanged || belowPaid || (venue === "total" && (!plan || plan.target !== roomsN * bedsARoom || !roomsOk))}
+            onClick={() => (mismatch ? apply() : onSave(value, totalToSave, venue === "total"))}
+            className={`${primaryButtonClass} flex-1`}
+          >
+            <Busy pending={pending} text="Saving…">
+              {mismatch ? (plan!.add.length ? `Save and add ${countWord(plan!.add.length, "room", "rooms")}` : `Save and remove ${countWord(plan!.remove, "room", "rooms")}`) : "Save"}
+            </Busy>
           </button>
         </>
       }
@@ -309,7 +373,115 @@ function PlacesSheet({
         {choice("few", "Only a few left", chips(leftN, setLeftN, [5, 10, 20], "Places left", 9999))}
         {choice("none", "No more. Show it as Full")}
       </div>
-      <p className="text-[13px] leading-relaxed text-warm-gray">This follows your rooms from now on: adding, changing or removing a room updates it. Remaining beds count down as people pay in full. At 0 it shows Full and can&apos;t be picked; people already registered keep their place.</p>
+      {venue === "total" && planError && <p role="alert" className="text-[14px] text-[#b42318]">{planError}</p>}
+      {belowPaid && plan && (
+        <p role="alert" className="rounded-[10px] border border-[#b42318] bg-[#fef3f2] px-4 py-3 text-[14px]">
+          {countWord(plan.taken, "person has", "people have")} paid in full for {who(gender).toLowerCase()}, so this can&apos;t go below {plan.taken} beds ({Math.ceil(plan.taken / bedsARoom)} rooms). Everyone who paid needs a bed.
+        </p>
+      )}
+      {mismatch && plan && !belowPaid && plan.add.length > 0 && (
+        <section aria-label="Rooms to add" className="flex flex-col gap-3 rounded-[12px] border border-stone-border bg-white p-4">
+          <p className="text-[15px] font-medium">
+            {countWord(plan.add.length, "room needs", "rooms need")} adding
+          </p>
+          <p className="text-[13px] leading-relaxed text-warm-gray">
+            There are {countWord(plan.rooms.length, "room", "rooms")} ({countWord(plan.beds, "bed", "beds")}) for {who(gender).toLowerCase()} now, and {countWord(roomsN, "room", "rooms")} ({countWord(plan.target, "bed", "beds")}) are on sale. Add{" "}
+            {plan.add.length === 1 ? "this room" : "these rooms"} so every place has a bed.
+          </p>
+          <div role="group" aria-label="How to number them" className="grid grid-cols-2 gap-1 rounded-full border border-stone-border bg-white p-1">
+            {([[false, "Number them for me"], [true, "I'll type the numbers"]] as const).map(([t, label]) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={typed === t}
+                onClick={() => {
+                  setTyped(t);
+                  setLabels(t ? plan.add.map(() => "") : plan.labels);
+                }}
+                className={cn("cm-press h-10 rounded-full px-3 text-[13px] font-medium", typed === t ? "bg-soot text-white" : "text-warm-gray")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <ul className="flex flex-col gap-2">
+            {labels.map((l, i) => (
+              <li key={i} className="flex items-center gap-3">
+                <input
+                  aria-label={`Room number ${i + 1}`}
+                  className={inputClass}
+                  value={l}
+                  placeholder="Room number"
+                  onChange={(e) => setLabels(labels.map((x, j) => (j === i ? e.target.value : x)))}
+                />
+                <span className="flex-none text-[13px] tabular-nums text-warm-gray">{countWord(plan.add[i], "bed", "beds")}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="grid grid-cols-2 gap-3">
+            {blocks.length > 0 && (
+              <label className="flex flex-col gap-1 text-[13px] text-warm-gray">
+                Block
+                <select className={inputClass} value={blockId} onChange={(e) => setBlockId(e.target.value)}>
+                  <option value="">No block</option>
+                  {blocks.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="flex flex-col gap-1 text-[13px] text-warm-gray">
+              Floor (optional)
+              <input inputMode="numeric" className={inputClass} value={floor} onChange={(e) => setFloor(e.target.value.replace(/\D/g, "").slice(0, 2))} placeholder="Floor" />
+            </label>
+          </div>
+        </section>
+      )}
+      {mismatch && plan && !belowPaid && plan.remove > 0 && (
+        <section aria-label="Rooms to remove" className="flex flex-col gap-3 rounded-[12px] border border-stone-border bg-white p-4">
+          <p className="text-[15px] font-medium">Some rooms are being removed</p>
+          <p className="text-[13px] leading-relaxed text-warm-gray">
+            There are {countWord(plan.rooms.length, "room", "rooms")} ({countWord(plan.beds, "bed", "beds")}) for {who(gender).toLowerCase()}, and only {countWord(roomsN, "room", "rooms")} ({countWord(plan.target, "bed", "beds")}) are on sale. Choose{" "}
+            <strong className="font-medium">{plan.remove}</strong> to remove. Empty rooms are ticked first.
+          </p>
+          <ul className="flex max-h-[40dvh] flex-col overflow-y-auto rounded-[10px] border border-stone-border">
+            {[...plan.rooms]
+              .sort((a, b) => a.occupied - b.occupied || a.label.localeCompare(b.label, undefined, { numeric: true }))
+              .map((r) => {
+                const on = removing.includes(r.id);
+                return (
+                  <li key={r.id} className="border-t border-stone-border first:border-t-0">
+                    <label className="flex min-h-12 cursor-pointer items-center gap-3 px-3 py-2">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() => setRemoving(on ? removing.filter((x) => x !== r.id) : [...removing, r.id])}
+                        className="h-5 w-5 flex-none accent-[#1c1917]"
+                        aria-label={`Remove room ${r.label}`}
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="text-[15px] font-medium tabular-nums">{r.label}</span>
+                        <span className="truncate text-[13px] text-warm-gray">{r.occupied === 0 ? "Empty" : `${countWord(r.occupied, "person", "people")}: ${r.people.slice(0, 3).join(", ")}${r.people.length > 3 ? "…" : ""}`}</span>
+                      </span>
+                      <span className="flex-none text-[13px] tabular-nums text-warm-gray">{countWord(r.capacity, "bed", "beds")}</span>
+                    </label>
+                  </li>
+                );
+              })}
+          </ul>
+          <p className="text-[13px] text-warm-gray tabular-nums">
+            {picked.length} of {plan.remove} chosen
+          </p>
+          {pickedPeople > 0 && (
+            <p role="alert" className="rounded-[10px] border border-[#b42318] bg-[#fef3f2] px-4 py-3 text-[14px]">
+              <strong className="font-medium">{countWord(pickedPeople, "person is", "people are")} in the rooms you chose.</strong> They go back to Unassigned and will need a new room. Their payment and place stay.
+            </p>
+          )}
+        </section>
+      )}
+      <p className="text-[13px] leading-relaxed text-warm-gray">The number here is the truth. Change it and you choose which rooms to add or remove to match. Editing a single room never changes it. Remaining beds count down as people pay in full. At 0 it shows Full and can&apos;t be picked; people already registered keep their place.</p>
     </Sheet>
   );
 }

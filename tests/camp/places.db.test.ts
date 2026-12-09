@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { query } from "@/lib/cf";
 import { changeRoomType } from "@/lib/camp/adjustments";
 import { cancelRegistration, register } from "@/lib/camp/registrations";
-import { createRoom, createRoomType, deleteRoom, getRoomType, setPlacesLeft, updateRoom } from "@/lib/camp/rooms";
+import { applyPlaces, createRoom, createRoomType, deleteRoom, getRoomType, planPlaces, setPlacesLeft, updateRoom } from "@/lib/camp/rooms";
+import { assignPerson } from "@/lib/camp/assignments";
 import { ACTOR, attendee, openCamp, paidUp, paidWithPayment } from "./helpers";
 
 const left = async (id: string) => {
@@ -173,20 +174,46 @@ describe("places left", () => {
     expect(rows).toHaveLength(0);
   });
 
-  it("follows the rooms: adding, changing and deleting a room moves the places on sale", async () => {
+  it("the number on Room types is the truth: editing rooms never changes it", async () => {
     const { camp, roomTypeId } = await openCamp();
-    const campId = camp.id;
-    await setPlacesLeft(ACTOR, roomTypeId, "female", 0, 8);
-    expect((await getRoomType(roomTypeId))!.total_female).toBe(8);
-    const room = await createRoom(ACTOR, campId, { label: "S-1", room_type_id: roomTypeId, gender: "female", capacity: 4 });
-    expect((await getRoomType(roomTypeId))!.total_female).toBe(4);
-    await createRoom(ACTOR, campId, { label: "S-2", room_type_id: roomTypeId, gender: "female", capacity: 4 });
-    expect((await getRoomType(roomTypeId))!.total_female).toBe(8);
+    await setPlacesLeft(ACTOR, roomTypeId, "female", 0, 2, true);
+    const before = (await getRoomType(roomTypeId))!.total_female;
+    const room = await createRoom(ACTOR, camp.id, { label: "S-1", room_type_id: roomTypeId, gender: "female", capacity: 4 });
+    await createRoom(ACTOR, camp.id, { label: "S-2", room_type_id: roomTypeId, gender: "female", capacity: 4 });
     await updateRoom(ACTOR, room, { label: "S-1", room_type_id: roomTypeId, gender: "male", capacity: 4 });
-    expect((await getRoomType(roomTypeId))!.total_female).toBe(4);
     await deleteRoom(ACTOR, room);
-    expect((await getRoomType(roomTypeId))!.total_female).toBe(4);
-    // a gender with no limit stays with no limit
-    expect((await getRoomType(roomTypeId))!.total_male).toBeNull();
+    expect((await getRoomType(roomTypeId))!.total_female).toBe(before);
+  });
+
+  it("changing the number adds rooms, or removes the chosen ones and puts their people back to Unassigned", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    const cap = (await getRoomType(roomTypeId))!.capacity;
+    const a = await createRoom(ACTOR, camp.id, { label: "R-1", room_type_id: roomTypeId, gender: "female", capacity: cap });
+    const b = await createRoom(ACTOR, camp.id, { label: "R-2", room_type_id: roomTypeId, gender: "female", capacity: cap });
+    await setPlacesLeft(ACTOR, roomTypeId, "female", 0, 2, true);
+
+    // Three rooms on sale, two exist: one to add.
+    const more = await planPlaces(roomTypeId, "female", 3);
+    expect([more.add.length, more.remove]).toEqual([1, 0]);
+    await expect(applyPlaces(ACTOR, roomTypeId, "female", 3, [], [])).rejects.toThrow(/Enter/);
+    await expect(applyPlaces(ACTOR, roomTypeId, "female", 3, [{ label: "R-1" }], [])).rejects.toThrow(/already exists/);
+    expect(await applyPlaces(ACTOR, roomTypeId, "female", 3, [{ label: "R-3" }], [])).toMatchObject({ added: 1, removed: 0 });
+    expect((await getRoomType(roomTypeId))!.total_female).toBe(3 * cap);
+
+    // Down to one room: choose two to remove; the person in R-2 goes back to Unassigned.
+    const ama = await paidUp(camp, roomTypeId, { full_name: "Ama Placed", gender: "female" });
+    await assignPerson(ACTOR, b, ama.id);
+    const less = await planPlaces(roomTypeId, "female", 1);
+    expect(less.remove).toBe(2);
+    await expect(applyPlaces(ACTOR, roomTypeId, "female", 1, [], [a])).rejects.toThrow(/Choose 2 rooms/);
+    const r3 = less.rooms.find((r) => r.label === "R-3")!.id;
+    expect(await applyPlaces(ACTOR, roomTypeId, "female", 1, [], [b, r3])).toMatchObject({ removed: 2, unassigned: 1 });
+    expect((await getRoomType(roomTypeId))!.total_female).toBe(cap);
+    expect(await query("app", "SELECT 1 FROM camp_room_assignments WHERE registration_id = ?", [ama.id])).toHaveLength(0);
+
+    // One person has paid in full: it can't go below one bed's worth.
+    await expect(applyPlaces(ACTOR, roomTypeId, "female", 0 + 1, [], [])).resolves.toBeDefined();
+    const paid = (await planPlaces(roomTypeId, "female", 1)).taken;
+    expect(paid).toBe(1);
   });
 });

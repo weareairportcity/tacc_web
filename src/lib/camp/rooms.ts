@@ -2,7 +2,7 @@ import { batch, query } from "@/lib/cf";
 import { auditStatement } from "./audit";
 import { ID, checkId } from "./camps";
 import { parseRoomCsv, type CsvError } from "./csv";
-import { autoRoomNumber, formatAutoRoomLabel } from "./fill";
+import { autoRoomNumber, formatAutoRoomLabel, nextRoomLabels } from "./fill";
 import { placesLeft, remainingBeds } from "@/components/camp/places";
 import { CampError, GENDERS, type Gender, type Room, type RoomBlock, type RoomInput, type RoomType } from "./types";
 
@@ -206,31 +206,141 @@ export async function setPlacesLeft(
   ]);
 }
 
-// ─── Rooms decide the places ─────────────────────────────────────────────────
+// ─── Changing the places changes the rooms ───────────────────────────────────
 
 /**
- * Where a room type has a places total for a gender, the total follows the
- * beds in its rooms, and places left = beds minus people fully paid. Added to
- * every write that adds, changes or removes a room, so the two never drift.
- * No row (no limit) stays no limit.
+ * The number on the Room types screen is the truth. When it no longer matches
+ * the rooms, this works out what to add (and what to call it) or what to take
+ * away, for the coordinator to confirm. Editing a room never touches it.
  */
-export function syncPlacesStatements(pairs: { room_type_id: string; gender: Gender }[]) {
-  const seen = new Set<string>();
-  const stmts: { sql: string; params: unknown[] }[] = [];
-  for (const { room_type_id, gender } of pairs) {
-    const key = `${room_type_id}.${gender}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const beds = "(SELECT COALESCE(SUM(capacity), 0) FROM camp_rooms WHERE room_type_id = ?1 AND gender = ?2)";
-    stmts.push({
-      sql: `UPDATE camp_room_type_places SET places_total = ${beds},
-              places_left = MAX(0, ${beds} - (SELECT count(*) FROM camp_registrations r WHERE r.room_type_id = ?1 AND r.gender = ?2 AND r.status = 'fully_paid' AND r.deleted_at IS NULL)),
-              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-            WHERE room_type_id = ?1 AND gender = ?2 AND places_total IS NOT NULL`,
-      params: [room_type_id, gender],
-    });
+export type PlacesPlan = {
+  type_name: string;
+  capacity: number;
+  /** Beds in this gender's rooms now, and the beds the new number needs. */
+  beds: number;
+  target: number;
+  /** People fully paid for this gender: the number can't go below it. */
+  taken: number;
+  rooms: { id: string; label: string; capacity: number; occupied: number; people: string[]; block_name: string | null }[];
+  /** Rooms to add, with the beds each holds, and suggested numbers. */
+  add: number[];
+  labels: string[];
+  /** Rooms to take away, with at least this many beds between them. */
+  remove: number;
+  removeBeds: number;
+};
+
+export async function planPlaces(roomTypeId: string, gender: Gender, rooms: number): Promise<PlacesPlan> {
+  const type = await getRoomType(roomTypeId);
+  if (!type) throw new CampError("Unknown room type.");
+  if (!GENDERS.includes(gender)) throw new CampError("Choose male or female.");
+  if (!Number.isInteger(rooms) || rooms < 1 || rooms * type.capacity > 10_000) throw new CampError("Number of rooms must be a whole number from 1 to 10,000.");
+  const [list, people, labels, taken] = await Promise.all([
+    query<{ id: string; label: string; capacity: number; occupied: number; block_name: string | null }>(
+      "app",
+      `${ROOM_SELECT} WHERE r.room_type_id = ? AND r.gender = ? ORDER BY r.label COLLATE NOCASE`,
+      [type.id, gender],
+    ),
+    query<{ room_id: string; full_name: string }>(
+      "app",
+      `SELECT a.room_id, r.full_name FROM camp_room_assignments a JOIN camp_registrations r ON r.id = a.registration_id
+       JOIN camp_rooms x ON x.id = a.room_id WHERE x.room_type_id = ? AND x.gender = ?`,
+      [type.id, gender],
+    ),
+    query<{ label: string }>("app", "SELECT label FROM camp_rooms WHERE camp_id = ?", [type.camp_id]),
+    takenFor(type.id, gender),
+  ]);
+  const by = new Map<string, string[]>();
+  for (const p of people) by.set(p.room_id, [...(by.get(p.room_id) ?? []), p.full_name]);
+  const beds = list.reduce((n, r) => n + Number(r.capacity), 0);
+  const target = rooms * type.capacity;
+  const add: number[] = [];
+  for (let left = target - beds; left > 0; left -= type.capacity) add.push(Math.min(type.capacity, left));
+  const removeBeds = Math.max(0, beds - target);
+  return {
+    type_name: type.name,
+    capacity: type.capacity,
+    beds,
+    target,
+    taken,
+    rooms: list.map((r) => ({ id: r.id, label: r.label, capacity: Number(r.capacity), occupied: Number(r.occupied), people: by.get(r.id) ?? [], block_name: r.block_name })),
+    add,
+    labels: nextRoomLabels(labels.map((l) => l.label), gender, type.name, type.capacity, add.length),
+    remove: removeBeds ? Math.ceil(removeBeds / type.capacity) : 0,
+    removeBeds,
+  };
+}
+
+/**
+ * Saves the new number and the room changes it needs, together or not at all.
+ * Taking a room away puts the people in it back to Unassigned (the audit entry names them).
+ */
+export async function applyPlaces(
+  actor: string,
+  roomTypeId: string,
+  gender: Gender,
+  rooms: number,
+  adds: { label: string; block_id?: string | null; floor?: number | null }[],
+  removeIds: string[],
+) {
+  const plan = await planPlaces(roomTypeId, gender, rooms);
+  const type = (await getRoomType(roomTypeId))!;
+  if (plan.target < plan.taken) {
+    throw new CampError(`${plan.taken} ${gender === "male" ? "men have" : "women have"} paid in full, so this can't go below ${plan.taken} beds (${Math.ceil(plan.taken / plan.capacity)} rooms). Everyone who paid needs a bed.`);
   }
-  return stmts;
+  if (!plan.add.length && !plan.remove) {
+    await setPlacesLeft(actor, roomTypeId, gender, rooms, rooms, true);
+    return { added: 0, removed: 0, unassigned: 0 };
+  }
+  if (adds.length !== plan.add.length) throw new CampError(`Enter ${plan.add.length === 1 ? "the number for the room" : `the numbers for all ${plan.add.length} rooms`} to add.`);
+  const ids = [...new Set(removeIds.map(String))];
+  const chosen = plan.rooms.filter((r) => ids.includes(r.id));
+  if (chosen.length !== ids.length) throw new CampError("One of those rooms isn't in this room type. Open it again.");
+  if (chosen.length !== plan.remove || chosen.reduce((n, r) => n + r.capacity, 0) < plan.removeBeds) {
+    throw new CampError(`Choose ${plan.remove === 1 ? "1 room" : `${plan.remove} rooms`} to remove.`);
+  }
+  const inputs: RoomInput[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < adds.length; i++) {
+    const input = await validateRoom(type.camp_id, { label: adds[i].label, room_type_id: type.id, gender, capacity: plan.add[i], block_id: adds[i].block_id ?? null, floor: adds[i].floor ?? null });
+    if (seen.has(input.label.toLowerCase())) throw new CampError(`Room "${input.label}" is used twice.`);
+    seen.add(input.label.toLowerCase());
+    inputs.push(input);
+  }
+  const finalBeds = plan.beds + plan.add.reduce((n, c) => n + c, 0) - chosen.reduce((n, r) => n + r.capacity, 0);
+  if (finalBeds < plan.taken) throw new CampError(`Taking those rooms away leaves ${finalBeds} beds for ${plan.taken} people who have paid.`);
+  const newIds = inputs.map(() => crypto.randomUUID());
+  const before = placesFor(type, gender);
+  const beforeTotal = totalFor(type, gender);
+  await batch("app", [
+    ...chosen.flatMap((r) => [
+      { sql: "DELETE FROM camp_rooms WHERE id = ?", params: [r.id] },
+      auditStatement({ actor, campId: type.camp_id, action: "room.delete", entity: "room", entityId: r.id, before: { label: r.label, gender, capacity: r.capacity, occupants: r.people } }),
+    ]),
+    ...inputs.flatMap((input, i) => [
+      {
+        sql: "INSERT INTO camp_rooms (id, camp_id, room_type_id, label, gender, capacity, block_id, floor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        params: [newIds[i], type.camp_id, input.room_type_id, input.label, input.gender, input.capacity, input.block_id ?? null, input.floor ?? null],
+      },
+      auditStatement({ actor, campId: type.camp_id, action: "room.create", entity: "room", entityId: newIds[i], after: input }),
+    ]),
+    {
+      sql: `INSERT INTO camp_room_type_places (room_type_id, gender, places_left, places_total, updated_by) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (room_type_id, gender) DO UPDATE SET places_left = excluded.places_left, places_total = excluded.places_total,
+              updated_by = excluded.updated_by, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+      params: [type.id, gender, Math.max(0, finalBeds - plan.taken), finalBeds, actor],
+    },
+    auditStatement({
+      actor,
+      campId: type.camp_id,
+      action: "room_type.places_left",
+      entity: "room_type",
+      entityId: type.id,
+      before: { gender, places_left: before, places_total: beforeTotal },
+      after: { gender, places_left: Math.max(0, finalBeds - plan.taken), places_total: finalBeds, rooms_added: inputs.map((i) => i.label), rooms_removed: chosen.map((r) => r.label) },
+    }),
+  ]);
+  return { added: inputs.length, removed: chosen.length, unassigned: chosen.reduce((n, r) => n + r.people.length, 0) };
 }
 
 // ─── Rooms ───────────────────────────────────────────────────────────────────
@@ -382,7 +492,6 @@ export async function createRooms(actor: string, campId: string, raws: RoomInput
       params: [ids[i], campId, input.room_type_id, input.label, input.gender, input.capacity, input.block_id ?? null, input.floor ?? null],
     })),
     ...inputs.map((input, i) => auditStatement({ actor, campId, action: "room.create", entity: "room", entityId: ids[i], after: input })),
-    ...syncPlacesStatements(inputs),
   ]);
   return ids;
 }
@@ -409,7 +518,6 @@ export async function updateRoom(actor: string, id: string, raw: RoomInput) {
       params: [input.room_type_id, input.label, input.gender, input.capacity, input.block_id ?? null, input.floor ?? null, id],
     },
     auditStatement({ actor, campId: before.camp_id, action: "room.update", entity: "room", entityId: id, before, after: input }),
-    ...syncPlacesStatements([before, input]),
     // A room that changes gender or room type goes back to whoever looks after that half: no hand-given owner is left behind.
     ...(input.gender !== before.gender || input.room_type_id !== before.room_type_id ? [{ sql: "DELETE FROM camp_key_rooms WHERE room_id = ?", params: [id] }] : []),
   ]);
@@ -439,7 +547,6 @@ export async function deleteRoom(actor: string, id: string) {
       entityId: id,
       before: { ...before, occupants },
     }),
-    ...syncPlacesStatements([before]),
   ]);
   return { unassigned: 0 };
 }
@@ -479,7 +586,6 @@ export async function importRooms(
       entityId: campId,
       after: { count: rows.length, labels: rows.map((r) => r.label) },
     }),
-    ...syncPlacesStatements(rows),
   ]);
   return { created: rows.length, errors: [] };
 }

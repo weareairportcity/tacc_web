@@ -46,6 +46,8 @@ import {
   renameRoomBlock,
   listRoomTypes,
   setPlacesLeft,
+  planPlaces,
+  applyPlaces,
   updateRoom,
   updateRoomType,
 } from "@/lib/camp/rooms";
@@ -281,6 +283,23 @@ export async function setPlacesLeftAction(
     await setPlacesLeft(staff.email, roomTypeId, gender, placesLeft, placesTotal, asRooms);
     return null;
   });
+}
+
+/** What the new number needs: rooms to add (with suggested numbers) or to take away. */
+export async function planPlacesAction(roomTypeId: string, gender: Gender, rooms: number) {
+  return run(async () => {
+    await requireCampRole("coordinator");
+    return planPlaces(String(roomTypeId), gender, Number(rooms));
+  });
+}
+
+export async function applyPlacesAction(roomTypeId: string, gender: Gender, rooms: number, adds: { label: string; block_id?: string | null; floor?: number | null }[], removeIds: string[]) {
+  const r = await run(async () => {
+    const staff = await requireCampRole("coordinator");
+    return applyPlaces(staff.email, String(roomTypeId), gender, Number(rooms), Array.isArray(adds) ? adds : [], Array.isArray(removeIds) ? removeIds : []);
+  });
+  if (r.ok) revalidatePath("/admin/camp", "layout");
+  return r;
 }
 
 export async function deleteRoomTypeAction(id: string) {
