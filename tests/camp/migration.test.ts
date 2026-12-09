@@ -60,10 +60,13 @@ describe("camp migrations", () => {
     const beforeSplit = [...beforeKeys, "camp_room_keys"].sort();
     const beforePractice = [...beforeSplit, "camp_key_rooms"].sort();
     const withPractice = [...beforePractice, "camp_practice_start"].sort();
-    const expected = [...withPractice, "camp_duplicate_dismissals"].sort();
+    const withDismissals = [...withPractice, "camp_duplicate_dismissals"].sort();
+    const expected = [...withDismissals, "camp_key_owned_only", "camp_key_ops"].sort();
     await apply();
     expect(await tables()).toEqual(expected);
 
+    await down("0051_camp_key_offline");
+    expect(await tables()).toEqual(withDismissals);
     await down("0050_camp_duplicate_dismissals");
     expect(await tables()).toEqual(withPractice);
     await down("0048_camp_practice_start");

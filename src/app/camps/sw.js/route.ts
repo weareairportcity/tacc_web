@@ -11,7 +11,7 @@
  */
 
 const WORKER = `
-const CACHE = "commune-v4";
+const CACHE = "commune-v5";
 const SLOW_MS = 4000;
 const OFFLINE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · commune</title><body style="margin:0;background:#fafaf9;font:16px/1.6 Inter,ui-sans-serif,sans-serif;color:#0c0a09;display:grid;place-items:center;min-height:100vh;padding:24px;text-align:center"><div><p style="font-size:15px;font-weight:500;margin:0 0 20px;letter-spacing:-.01em">commune</p><p style="font-size:22px;margin:0 0 8px">No signal</p><p style="margin:0;color:#78716c;max-width:18em">Open this page once with signal and it will be here next time.</p></div>';
 
@@ -24,8 +24,32 @@ function mustBypass(url, request) {
 }
 
 function canStore(res) {
-  return res.ok && res.type === "basic" && !res.headers.get("Set-Cookie");
+  // A redirected answer can't be used to open a page later, so it isn't kept.
+  return res.ok && res.type === "basic" && !res.redirected && !res.headers.get("Set-Cookie");
 }
+
+// The saved copy of a page: the check-in page is one copy whichever pass opened it.
+function keyFor(u) {
+  return u.pathname.endsWith("/check-in") ? u.origin + u.pathname : u.href;
+}
+
+// The app asks for the pages people will need with no signal; each is fetched once and saved.
+self.addEventListener("message", (event) => {
+  const data = event.data || {};
+  if (data.type !== "warm" || !Array.isArray(data.urls)) return;
+  event.waitUntil(
+    caches.open(CACHE).then(async (cache) => {
+      for (const raw of data.urls.slice(0, 8)) {
+        try {
+          const u = new URL(raw, self.location.origin);
+          if (u.origin !== self.location.origin) continue;
+          const res = await fetch(u.href, { credentials: "same-origin", headers: { Accept: "text/html" } });
+          if (canStore(res)) await cache.put(keyFor(u), res);
+        } catch (e) {}
+      }
+    }),
+  );
+});
 
 // Saved copy first, then refresh the cache quietly so the next open is current.
 function staleWhileRevalidate(cacheKey, request, event) {
@@ -120,7 +144,7 @@ self.addEventListener("fetch", (event) => {
   if (!isStatic && !isNavigate) return;
 
   // Check-in (…/check-in?t=PASS): one copy, whichever pass opened it. The page reads the pass from the address.
-  const key = isNavigate && url.pathname.endsWith("/check-in") ? url.origin + url.pathname : request;
+  const key = isNavigate ? keyFor(url) : request;
 
   event.respondWith(
     (isNavigate ? networkFirst(key, request, event) : staleWhileRevalidate(key, request, event)).then(

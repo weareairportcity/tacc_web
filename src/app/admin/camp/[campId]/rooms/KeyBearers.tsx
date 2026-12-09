@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { giveKeyAction, keyHistoryAction, takeKeyAction } from "../../actions";
 import { PersonPanel, type Mode } from "../people/PersonPanel";
 import { Building, blockRuns } from "./AllRooms";
+import { overlayKeys, useKeyQueue, usePendingRooms, type KeyConflict, type QueuedKey } from "./keys-offline";
 
 const localPhone = (p: string) => (/^233\d{9}$/.test(p) ? `0${p.slice(3, 5)} ${p.slice(5, 8)} ${p.slice(8)}` : p);
 
@@ -45,8 +46,11 @@ export const keyWith = (r: KeyRoom, distributor: boolean) =>
  * paid), take it back, and see its history. Coordinators see every room; a
  * key distributor their own (their room type, or its men's or women's half).
  */
-export function KeyBearers({ campId, rows, distributor = false, team }: { campId: string; rows: KeyRoom[]; distributor?: boolean; team?: KeyDistributor[] }) {
+export function KeyBearers({ campId, rows: serverRows, distributor = false, team }: { campId: string; rows: KeyRoom[]; distributor?: boolean; team?: KeyDistributor[] }) {
   const router = useRouter();
+  const keys = useKeyQueue(campId, distributor);
+  const rows = useMemo(() => overlayKeys(serverRows, keys.queue), [serverRows, keys.queue]);
+  const waiting = usePendingRooms(keys.queue);
   const params = useSearchParams();
   const [q, setQ] = useState("");
   const [show, setShow] = useState<Show>("all");
@@ -85,6 +89,31 @@ export function KeyBearers({ campId, rows, distributor = false, team }: { campId
         {rows.length} {rows.length === 1 ? "room" : "rooms"}, {rows.filter((r) => r.occupied > 0).length} with people in. {rows.filter((r) => r.holder).length}{" "}
         {rows.filter((r) => r.holder).length === 1 ? "key is" : "keys are"} handed out.
       </p>
+
+      {distributor && !keys.online && (
+        <p role="status" className="rounded-[10px] border border-stone-border bg-stone-canvas px-4 py-3 text-[14px]">
+          No signal. You can hand out keys for the rooms given to you; they&apos;re sent as soon as you&apos;re back online. Rooms you share with someone else wait for signal, so a key is never given twice.
+        </p>
+      )}
+      {keys.queue.length > 0 && (
+        <p role="status" className="rounded-[10px] border border-stone-border bg-cyan-tint px-4 py-3 text-[14px]">
+          {keys.queue.length} {keys.queue.length === 1 ? "hand-out is" : "hand-outs are"} waiting to send ({keys.queue.map((o) => o.room_label).join(", ")}). {keys.online ? "Sending now." : "They go as soon as you have signal."}
+        </p>
+      )}
+      {keys.conflicts.length > 0 && (
+        <ul className="flex flex-col gap-2" aria-label="Hand-outs that could not be done">
+          {keys.conflicts.map((c: KeyConflict) => (
+            <li key={c.id} className="flex items-start justify-between gap-3 rounded-[10px] border border-[#b42318] bg-[#fef3f2] px-4 py-3 text-[14px]">
+              <span>
+                <strong className="font-medium">Room {c.room_label} was not handed out.</strong> {c.message}
+              </span>
+              <button type="button" onClick={() => keys.dismiss(c.id)} className="cm-press flex-none font-medium underline underline-offset-2">
+                Got it
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {team && (
         <section aria-labelledby="key-team" className="flex flex-col gap-2.5">
@@ -265,6 +294,9 @@ export function KeyBearers({ campId, rows, distributor = false, team }: { campId
           campId={campId}
           room={room}
           distributor={distributor}
+          waiting={waiting.has(room.id)}
+          online={keys.online}
+          add={keys.add}
           onClose={() => setRoomId(null)}
           onPerson={(id, mode) => setPerson({ id, mode })}
           onChanged={() => router.refresh()}
@@ -283,6 +315,9 @@ function RoomKey({
   campId,
   room,
   distributor,
+  waiting,
+  online,
+  add,
   onClose,
   onPerson,
   onChanged,
@@ -290,6 +325,9 @@ function RoomKey({
   campId: string;
   room: KeyRoom;
   distributor: boolean;
+  waiting: boolean;
+  online: boolean;
+  add: (op: Omit<QueuedKey, "id" | "tries">) => void;
   onClose: () => void;
   onPerson: (id: string, mode: Mode) => void;
   onChanged: () => void;
@@ -315,16 +353,37 @@ function RoomKey({
   const changingBearer = side === "bearer" && picked && picked.registration_id !== room.holder?.registration_id;
   const takingBack = side === "distributor" && room.holder;
 
+  // A distributor can queue a hand-out with no signal only for a room given to them alone.
+  const canQueue = distributor && room.mine && !!room.key_owner;
+  const readOnly = !room.mine;
+
+  const queueIt = () => {
+    if (takingBack) add({ kind: "take", room_id: room.id, room_label: room.label, expected: room.holder?.registration_id ?? null });
+    else if (changingBearer && picked) add({ kind: "give", room_id: room.id, registration_id: picked.registration_id, person_name: picked.full_name, room_label: room.label });
+    toast(`Saved for room ${room.label}. It's sent as soon as you have signal.`);
+    onClose();
+  };
+
   const save = () =>
     start(async () => {
-      if (takingBack) {
-        const r = await takeKeyAction(campId, room.id);
-        if (!r.ok) return void toast(r.error, { tone: "error" });
-        toast(`Key for ${room.label} taken back`);
-      } else if (changingBearer && picked) {
-        const r = await giveKeyAction(campId, room.id, picked.registration_id);
-        if (!r.ok) return void toast(r.error, { tone: "error" });
-        toast(`Key for ${room.label} given to ${picked.full_name}`);
+      if (!online) {
+        if (!canQueue) return void toast("No signal. This room's key is shared with another distributor, so it can only be handed out with signal. That way it can't be given twice.", { tone: "error" });
+        return queueIt();
+      }
+      try {
+        if (takingBack) {
+          const r = await takeKeyAction(campId, room.id);
+          if (!r.ok) return void toast(r.error, { tone: "error" });
+          toast(`Key for ${room.label} taken back`);
+        } else if (changingBearer && picked) {
+          const r = await giveKeyAction(campId, room.id, picked.registration_id);
+          if (!r.ok) return void toast(r.error, { tone: "error" });
+          toast(`Key for ${room.label} given to ${picked.full_name}`);
+        }
+      } catch {
+        // The signal went while sending: the same rule applies.
+        if (!canQueue) return void toast("The signal dropped. Try again when you have signal.", { tone: "error" });
+        return queueIt();
       }
       onChanged();
       onClose();
@@ -337,7 +396,7 @@ function RoomKey({
       title={`Room ${room.label}`}
       subtitle={`${room.room_type_name} · ${room.gender === "male" ? "men" : "women"} · ${room.occupied} of ${room.capacity} beds`}
       footer={
-        (takingBack || changingBearer) && (
+        !readOnly && !waiting && (takingBack || changingBearer) && (
           <button type="button" onClick={save} disabled={pending} aria-busy={pending} className={`${primaryButtonClass} h-12 w-full gap-2`}>
             <Busy pending={pending} text="Saving…">
               <KeyRound className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" />
@@ -368,6 +427,14 @@ function RoomKey({
           ))}
         </div>
 
+        {readOnly && (
+          <p className="rounded-[10px] border border-stone-border bg-stone-canvas px-4 py-3 text-[14px]">
+            You can look at this room, but only {room.key_owner ?? "a coordinator"} hands out its key.
+          </p>
+        )}
+        {waiting && (
+          <p className="rounded-[10px] border border-stone-border bg-cyan-tint px-4 py-3 text-[14px]">This room has a hand-out waiting to send. It goes as soon as you have signal.</p>
+        )}
         {room.holder && (
           <p className="text-[14px] text-warm-gray">
             {room.holder.full_name} has had it since {room.given_at ? formatAccraWhen(room.given_at) : "earlier"}, given by {room.given_by ?? "a coordinator"}.

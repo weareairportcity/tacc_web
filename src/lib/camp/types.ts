@@ -117,6 +117,8 @@ export type Staff = {
   scope_value: string | null;
   /** A key distributor sharing a room type: their men's or women's rooms only. */
   scope_gender?: Gender | null;
+  /** A key distributor who sees every room and key but acts only on rooms given to them. */
+  owned_only?: boolean;
 };
 
 /** A user-facing validation problem, safe to show as-is. */

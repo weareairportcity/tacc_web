@@ -11,6 +11,7 @@ import { appPass, campAndAttendee } from "@/lib/camp/session";
 import { AppGate, AppTracker } from "@/components/camp/notifications/AppGate";
 import { AttendeeBar } from "@/components/camp/shell/AttendeeBar";
 import { unreadCount } from "@/lib/camp/inbox";
+import { OfflineReady } from "@/components/camp/OfflineReady";
 import { IPadMark } from "@/components/camp/notifications/IPadMark";
 import { IPAD_COOKIE, agentFor } from "@/lib/camp/ipad";
 import { appInstalledAction, notifyPrefsAction, pushRemoveAction, pushSubscribeAction, textsOnlyAction } from "../actions";
@@ -39,6 +40,7 @@ export default async function MeLayout({ children, params }: { children: React.R
   const installed = appInstalledAction.bind(null, camp.slug);
   const tracker = (
     <>
+      <OfflineReady id={`me-${camp.slug}`} pages={[`/camps/${camp.slug}/me`, `/camps/${camp.slug}/me/room`, `/camps/${camp.slug}/me/pass`]} />
       <AppTracker known={info.installed} installed={installed} />
       <IPadMark />
     </>

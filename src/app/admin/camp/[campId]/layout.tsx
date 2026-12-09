@@ -19,6 +19,7 @@ import { listMyOpenBulkPayments } from "@/lib/camp/payments";
 import { pageStaff } from "../access";
 import { OpenPayments } from "./OpenPayments";
 import { PersonOnThisPage } from "@/components/camp/shell/PersonOnThisPage";
+import { OfflineReady } from "@/components/camp/OfflineReady";
 import { teamGate } from "../TeamGate";
 
 /**
@@ -117,6 +118,7 @@ export default async function CampShell({ children, params }: { children: React.
       </div>
       <OpenPayments campId={camp.id} payments={open} />
       {!leaderSide && !pastor && <PersonOnThisPage campId={camp.id} />}
+      {keys && <OfflineReady id={`keys-${camp.id}`} pages={[`${base}/keys`, `${base}/check-in`]} />}
       {tracker}
       {/* On a computer nobody is made to, but they're asked to turn on notifications each visit. */}
       <NotifyPrompt who="staff" actions={{ save: staffPushSubscribeAction, remove: staffPushRemoveAction, prefs: staffNotifyPrefsAction }} />

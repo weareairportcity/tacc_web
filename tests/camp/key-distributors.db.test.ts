@@ -18,7 +18,7 @@ const { scopeFor } = await import("@/lib/camp/reports");
 const { assertRole } = await import("@/lib/camp/roles");
 const { createRoom, createRoomType } = await import("@/lib/camp/rooms");
 const { assignPerson } = await import("@/lib/camp/assignments");
-const { giveKey, keyHistory, listKeyDistributors, listKeyRooms, takeKey } = await import("@/lib/camp/room-keys");
+const { giveKey, keyHistory, listKeyDistributors, listKeyRooms, takeKey, syncKeyOps } = await import("@/lib/camp/room-keys");
 const { register } = await import("@/lib/camp/registrations");
 const { teamOwner } = await import("@/lib/camp/team-app");
 const { validateStaff } = await import("@/lib/camp/staff");
@@ -126,6 +126,51 @@ describe("key distributors", () => {
       ["keys", "Key for K1 taken back"],
     ]);
     expect(told[1].body).toBe("coordinator took the key for room K1 back from Ama Bearer.");
+  });
+
+  it("a key has one holder: a second hand-out is refused until it is taken back, and an offline retry does it once", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
+    const room = await createRoom(ACTOR, camp.id, { label: "K1", room_type_id: roomTypeId, gender: "female", capacity: 4 });
+    const ama = await paidUp(camp, roomTypeId, { full_name: "Ama Bearer", gender: "female" });
+    const esi = await paidUp(camp, roomTypeId, { full_name: "Esi Later", gender: "female" });
+    await assignPerson(ACTOR, room, ama.id);
+    await assignPerson(ACTOR, room, esi.id);
+    const all = { kind: "all" as const };
+    await markScan(ACTOR, camp.id, ama.id, "checkin", all);
+    await markScan(ACTOR, camp.id, esi.id, "checkin", all);
+    expect(await giveKey(ACTOR, `staff:${ACTOR}`, camp.id, room, ama.id, all)).toEqual({ already: false });
+    // The phone that was offline sends its hand-out later: refused, and Ama still has it.
+    await expect(giveKey("leader:keys:Ella", "leader:x", camp.id, room, esi.id, all)).rejects.toThrow(/already with Ama Bearer/);
+    expect((await listKeyRooms(camp.id, all))[0].holder?.full_name).toBe("Ama Bearer");
+    // Taken back, then it can go to Esi.
+    await takeKey(ACTOR, `staff:${ACTOR}`, camp.id, room, all);
+    const op = { id: "11111111-1111-4111-8111-111111111111", kind: "give" as const, room_id: room, registration_id: esi.id };
+    expect((await syncKeyOps(ACTOR, `staff:${ACTOR}`, camp.id, [op], all))[0]).toMatchObject({ ok: true });
+    // Sent again (the answer never reached the phone): still done once.
+    expect((await syncKeyOps(ACTOR, `staff:${ACTOR}`, camp.id, [op], all))[0]).toMatchObject({ ok: true });
+    expect((await keyHistory(camp.id, room, all)).filter((h) => h.action === "give" && h.bearer === "Esi Later")).toHaveLength(1);
+  });
+
+  it("a view-only distributor sees every room but acts only on the rooms given to them", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
+    const mine = await createRoom(ACTOR, camp.id, { label: "M1", room_type_id: roomTypeId, gender: "male", capacity: 4 });
+    const theirs = await createRoom(ACTOR, camp.id, { label: "M2", room_type_id: roomTypeId, gender: "male", capacity: 4 });
+    const kofi = await paidUp(camp, roomTypeId, { full_name: "Kofi Mine", gender: "male" });
+    const yaw = await paidUp(camp, roomTypeId, { full_name: "Yaw Theirs", gender: "male" });
+    await assignPerson(ACTOR, mine, kofi.id);
+    await assignPerson(ACTOR, theirs, yaw.id);
+    await newLeaderCode(ACTOR, "keys", roomTypeId, "Eunice", "male");
+    await newLeaderCode(ACTOR, "keys", roomTypeId, "Symphony", "male");
+    await query("app", "INSERT INTO camp_key_rooms (room_id, holder_name, updated_by) VALUES (?, ?, ?), (?, ?, ?)", [mine, "Eunice", ACTOR, theirs, "Symphony", ACTOR]);
+    const scope = { kind: "room_type" as const, value: roomTypeId, gender: "male" as const, holder: "Eunice", owned: true };
+    const listed = await listKeyRooms(camp.id, scope);
+    expect(listed.map((r) => [r.label, r.mine])).toEqual([["M1", true], ["M2", false]]);
+    await expect(markScan("leader:keys:Eunice", camp.id, yaw.id, "checkin", scope)).rejects.toThrow(/Symphony/);
+    expect((await markScan("leader:keys:Eunice", camp.id, kofi.id, "checkin", scope)).already).toBe(false);
+    await expect(giveKey("leader:keys:Eunice", "leader:e", camp.id, theirs, yaw.id, scope)).rejects.toThrow(/isn't one of yours/);
+    expect(await giveKey("leader:keys:Eunice", "leader:e", camp.id, mine, kofi.id, scope)).toEqual({ already: false });
   });
 
   it("split a shared room type: one has its men's rooms, the other its women's, for check-in and keys", async () => {

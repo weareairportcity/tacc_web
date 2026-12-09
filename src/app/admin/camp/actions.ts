@@ -17,6 +17,7 @@ import { createCamp, getCamp, setAppSwitch, setCampPhoto, setShirtPaidOnly, setS
 import { setReporting } from "@/lib/camp/complaints";
 import { placesState } from "@/components/camp/places";
 import { dismissDuplicates } from "@/lib/camp/duplicates";
+import { syncKeyOps, type KeyOp } from "@/lib/camp/room-keys";
 import { appDetails, sendBroadcast, sendLeaderToPerson, sendToPeople, type Audience, type Delivery } from "@/lib/camp/broadcast";
 import { notifyLeaders, pushMany } from "@/lib/camp/notify";
 import { leaderOwners, markTeamInstalled, teamOwner } from "@/lib/camp/team-app";
@@ -1360,6 +1361,16 @@ export async function giveKeyAction(campId: string, roomId: string, registration
     return giveKey(staff.email, teamOwner(staff), String(campId), String(roomId), String(registrationId), scopeFor(staff));
   });
   if (r.ok) revalidatePath("/admin/camp", "layout");
+  return r;
+}
+
+/** Key hand-outs a key distributor's phone saved while offline, sent in one go (each id is done once). */
+export async function syncKeyOpsAction(campId: string, ops: KeyOp[]) {
+  const r = await run(async () => {
+    const staff = await requireCampRole("coordinator", "keys");
+    return syncKeyOps(staff.email, teamOwner(staff), String(campId), Array.isArray(ops) ? ops : [], scopeFor(staff));
+  });
+  if (r.ok && r.data.some((x) => x.ok)) revalidatePath("/admin/camp", "layout");
   return r;
 }
 

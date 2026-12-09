@@ -35,6 +35,8 @@ export type KeyRoom = Omit<RoomWithOccupants, "occupants"> & {
   distributors: string[];
   /** The one distributor it was given to (Keys › Move rooms, or a new distributor's share); null if it goes by room type. */
   key_owner: string | null;
+  /** Whether the viewer can hand this key out. False for a view-only distributor looking at someone else's room. */
+  mine: boolean;
 };
 
 /** A key distributor and how they're getting on, for Rooms › Keys. */
@@ -122,7 +124,8 @@ export async function listKeyRooms(campId: string, scope: Scope): Promise<KeyRoo
   const held = new Map(holders.map((h) => [h.room_id, h]));
   return rooms
     .map((r) => ({ ...r, key_owner: owners.get(r.id) ?? null }))
-    .filter((r) => roomInScope(r, scope))
+    // A view-only distributor (owned) sees every room, but can act only on theirs.
+    .filter((r) => (scope.kind === "room_type" && scope.owned) || roomInScope(r, scope))
     .map((r): KeyRoom => {
       const h = held.get(r.id);
       // Occupants come in the order they were put in the room.
@@ -137,6 +140,7 @@ export async function listKeyRooms(campId: string, scope: Scope): Promise<KeyRoo
         given_by: h?.bearer_id ? who(h.given_by) : null,
         given_at: h?.bearer_id ? h.given_at : null,
         distributors: codes.filter((c) => covers(c, r)).map((c) => c.holder_name),
+        mine: !(scope.kind === "room_type" && scope.owned) || r.key_owner === scope.holder,
       };
     });
 }
@@ -186,7 +190,7 @@ export async function listKeyDistributors(campId: string, rooms: KeyRoom[]): Pro
 
 /** One room's key history, newest first. */
 export async function keyHistory(campId: string, roomId: string, scope: Scope): Promise<KeyEvent[]> {
-  await roomFor(campId, roomId, scope);
+  await roomFor(campId, roomId, scope, false);
   const rows = await query<{ created_at: string; action: string; actor: string; after_json: string | null; before_json: string | null }>(
     "app",
     `SELECT created_at, action, actor, after_json, before_json FROM camp_audit_log
@@ -202,7 +206,7 @@ export async function keyHistory(campId: string, roomId: string, scope: Scope): 
   });
 }
 
-async function roomFor(campId: string, roomId: string, scope: Scope) {
+async function roomFor(campId: string, roomId: string, scope: Scope, act = true) {
   const [room] = await query<{ id: string; label: string; gender: string; room_type_id: string; room_type_name: string; slug: string; camp_name: string; key_owner: string | null }>(
     "app",
     `SELECT x.id, x.label, x.gender, x.room_type_id, t.name AS room_type_name, c.slug, c.name AS camp_name,
@@ -212,7 +216,9 @@ async function roomFor(campId: string, roomId: string, scope: Scope) {
     [checkId(roomId, "room"), checkId(campId, "camp")],
   );
   if (!room) throw new CampError("That room isn't in this camp.");
-  if (scope.kind === "room_type" && !roomInScope(room, scope)) throw new CampError(`Room ${room.label} isn't one of yours.`);
+  if (scope.kind === "room_type" && scope.owned) {
+    if (act && room.key_owner !== scope.holder) throw new CampError(`Room ${room.label} isn't one of yours. You can look at it, but only ${room.key_owner ?? "a coordinator"} hands out its key.`);
+  } else if (scope.kind === "room_type" && !roomInScope(room, scope)) throw new CampError(`Room ${room.label} isn't one of yours.`);
   if (scope.kind !== "all" && scope.kind !== "room_type") throw new CampError("Only coordinators and key distributors hand out keys.");
   return room;
 }
@@ -226,6 +232,9 @@ async function holderOf(roomId: string) {
   );
   return h ?? null;
 }
+
+const heldMessage = (label: string, h: Holder | null) =>
+  `The key for room ${label} is already with ${h?.full_name ?? "someone"}${h?.given_by ? `, given by ${who(h.given_by)}` : ""}${h?.given_at ? ` at ${h.given_at.slice(11, 16)} UTC` : ""}. Take it back first, then hand it over again.`;
 
 /**
  * Hands the room's key to someone in it. They must be checked in, which only
@@ -246,21 +255,31 @@ export async function giveKey(actor: string, owner: string, campId: string, room
   if (!person.checked_in_at) throw new CampError(`Check ${person.full_name} in first, then hand them the key.`);
   const before = await holderOf(room.id);
   if (before?.bearer_id === person.id) return { already: true };
-  await batch("app", [
+  // One key, one holder: it can't be given while someone has it. Take it back first.
+  if (before?.bearer_id) throw new CampError(heldMessage(room.label, before));
+  // The write itself refuses if somebody got there first (two phones, one of them offline): only one gets the key.
+  const [wrote] = await batch("app", [
     {
       sql: `INSERT INTO camp_room_keys (room_id, camp_id, bearer_id, given_by, given_owner, given_at, updated_at)
             VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
             ON CONFLICT (room_id) DO UPDATE SET bearer_id = excluded.bearer_id, given_by = excluded.given_by, given_owner = excluded.given_owner,
-              given_at = excluded.given_at, updated_at = excluded.updated_at`,
+              given_at = excluded.given_at, updated_at = excluded.updated_at
+            WHERE camp_room_keys.bearer_id IS NULL
+            RETURNING room_id`,
       params: [room.id, campId, person.id, actor, owner],
     },
+  ]);
+  if (!wrote?.results?.length) {
+    const now = await holderOf(room.id);
+    throw new CampError(now?.bearer_id === person.id ? "That key was just handed to them." : heldMessage(room.label, now));
+  }
+  await batch("app", [
     auditStatement({
       actor,
       campId,
       action: "key.give",
       entity: "room",
       entityId: room.id,
-      before: before?.bearer_id ? { bearer_id: before.bearer_id, bearer_name: before.full_name } : undefined,
       after: { bearer_id: person.id, bearer_name: person.full_name, room: room.label },
     }),
   ]);
@@ -270,17 +289,18 @@ export async function giveKey(actor: string, owner: string, campId: string, room
     body: `${by} gave the key for room ${room.label} to ${person.full_name}.`,
     url: `/admin/camp/${campId}/keys?room=${room.id}`,
     lines: [["Room", `${room.label} · ${room.room_type_name}`], ["Room rep", person.full_name], ["Handed over by", by]],
-    owners: [owner, before?.given_owner ?? null],
+    owners: [owner],
   });
   await text(campId, person.phone, `Hi ${firstName(person.full_name)}, you now hold the key for room ${room.label} at ${room.camp_name}. Please keep it safe and hand it back before you leave. ${SIGN_OFF}`);
   return { already: false };
 }
 
 /** Takes the key back: it's with the key distributors again. */
-export async function takeKey(actor: string, owner: string, campId: string, roomId: string, scope: Scope) {
+export async function takeKey(actor: string, owner: string, campId: string, roomId: string, scope: Scope, expectedBearer: string | null = null) {
   const room = await roomFor(campId, roomId, scope);
   const before = await holderOf(room.id);
   if (!before?.bearer_id) return { already: true };
+  if (expectedBearer && before.bearer_id !== expectedBearer) throw new CampError(`The key for room ${room.label} is now with ${before.full_name}, not the person you saw. Look again, then take it back.`);
   await batch("app", [
     {
       sql: "UPDATE camp_room_keys SET bearer_id = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE room_id = ? AND bearer_id = ?",
@@ -323,4 +343,57 @@ async function tell(campId: string, m: { title: string; body: string; url: strin
 async function text(campId: string, phone: string, message: string) {
   if (!phone) return;
   await sendCampText(campId, "key", phone, message).catch((err) => console.error("key text", err));
+}
+
+
+// ─── Hand-outs sent from a phone that was offline ────────────────────────────
+
+export type KeyOp = { id: string; kind: "give" | "take"; room_id: string; registration_id?: string; expected?: string | null };
+/** retry: not decided yet (for example, the person's check-in hasn't arrived), so the phone should send it again later. */
+export type KeyOpResult = { id: string; ok: boolean; message: string; retry?: boolean };
+
+/**
+ * Each op carries its own id: sent twice, it happens once. The same rules apply as online
+ * (one holder at a time, only your own rooms), so an offline hand-out that lost the race is
+ * refused with who has the key; it never takes it from them.
+ */
+export async function syncKeyOps(actor: string, owner: string, campId: string, ops: KeyOp[], scope: Scope): Promise<KeyOpResult[]> {
+  checkId(campId, "camp");
+  const list = ops.slice(0, 40);
+  const done = new Map(
+    (
+      await query<{ id: string; result: string }>(
+        "app",
+        `SELECT id, result FROM camp_key_ops WHERE id IN (SELECT value FROM json_each(?))`,
+        [JSON.stringify(list.map((o) => String(o.id)))],
+      )
+    ).map((r) => [r.id, r.result]),
+  );
+  const out: KeyOpResult[] = [];
+  for (const op of list) {
+    const id = String(op.id);
+    if (!/^[0-9a-f-]{8,64}$/i.test(id)) {
+      out.push({ id, ok: false, message: "Not a valid request." });
+      continue;
+    }
+    if (done.has(id)) {
+      out.push({ id, ok: true, message: done.get(id) ?? "Already done." });
+      continue;
+    }
+    let result: KeyOpResult;
+    try {
+      if (op.kind === "give") await giveKey(actor, owner, campId, String(op.room_id), String(op.registration_id), scope);
+      else await takeKey(actor, owner, campId, String(op.room_id), scope, op.expected ? String(op.expected) : null);
+      result = { id, ok: true, message: "Done." };
+    } catch (err) {
+      const message = err instanceof CampError ? err.message : "Couldn't send. It will be tried again.";
+      const waiting = err instanceof CampError ? /Check .* in first/.test(message) : true;
+      result = { id, ok: false, message, retry: waiting };
+    }
+    if (!result.retry) {
+      await query("app", "INSERT OR IGNORE INTO camp_key_ops (id, camp_id, actor, result) VALUES (?, ?, ?, ?)", [id, campId, actor, result.ok ? "Done." : result.message]);
+    }
+    out.push(result);
+  }
+  return out;
 }

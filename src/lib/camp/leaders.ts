@@ -187,6 +187,10 @@ async function checkSession(value: string | undefined): Promise<(Staff & { codeI
     [id],
   ).catch(() => []);
   if (!row || !same(signature, sign(`${id}.${expires}.${row.code_hash}`))) return null;
+  const ownedOnly =
+    row.scope_kind === "keys" && !!row.holder_name
+      ? ((await query<{ holder_name: string }>("app", "SELECT holder_name FROM camp_key_owned_only WHERE holder_name = ?", [row.holder_name]).catch(() => [])).length > 0)
+      : false;
   // The medical team's and key distributors' codes are their own roles: none of the leaders' pages or actions.
   const role = row.scope_kind === "medical" ? "medical" : row.scope_kind === "keys" ? "keys" : "leader";
   return {
@@ -195,6 +199,7 @@ async function checkSession(value: string | undefined): Promise<(Staff & { codeI
     scope_kind: row.scope_kind,
     scope_value: row.scope_value,
     scope_gender: row.scope_kind === "keys" ? (row.scope_gender ?? null) : null,
+    ...(ownedOnly ? { owned_only: true } : {}),
     codeId: id,
   };
 }

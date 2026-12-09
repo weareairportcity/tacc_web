@@ -40,7 +40,7 @@ export type { Scope } from "./scope";
 export function scopeFor(staff: Staff): Scope {
   if (staff.role === "admin" || staff.role === "coordinator" || staff.role === "pastor") return { kind: "all" };
   // A key distributor: their room type.
-  if (staff.role === "keys" && staff.scope_kind === "keys" && staff.scope_value) return { kind: "room_type", value: staff.scope_value, gender: staff.scope_gender ?? null, holder: staff.email.replace(/^leader:keys:/, "") };
+  if (staff.role === "keys" && staff.scope_kind === "keys" && staff.scope_value) return { kind: "room_type", value: staff.scope_value, gender: staff.scope_gender ?? null, holder: staff.email.replace(/^leader:keys:/, ""), ...(staff.owned_only ? { owned: true } : {}) };
   if (staff.role === "leader" && staff.scope_kind && staff.scope_kind !== "medical" && staff.scope_kind !== "keys" && staff.scope_value) {
     return { kind: staff.scope_kind, value: staff.scope_value };
   }
