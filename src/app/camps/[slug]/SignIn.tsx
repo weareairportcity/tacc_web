@@ -94,18 +94,21 @@ export function SignIn({ slug, next }: { slug: string; next?: string }) {
         </h2>
         <p className="text-[15px] leading-relaxed text-warm-gray">Type the phone number you registered with. We&apos;ll text you a new code, and the old one stops working.</p>
         <Field label="Phone number">
-          <input ref={lost} required type="tel" inputMode="tel" autoComplete="tel" className={`${inputClass} h-[52px] sm:h-[52px] sm:text-base`} placeholder="055 111 2222" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <input ref={lost} required type="tel" inputMode="tel" autoComplete="tel" className={`${inputClass} h-[52px] sm:h-[52px] sm:text-base`} placeholder="055 111 2222" value={phone} onChange={(e) => {
+            setPhone(e.target.value);
+            setSent(false);
+          }} />
         </Field>
         <ErrorText>{lostError}</ErrorText>
         {sent && (
           <p role="status" className="flex items-start gap-2 text-[15px] leading-snug">
             <CircleCheck className="mt-0.5 h-4 w-4 flex-none" strokeWidth={1.8} aria-hidden="true" />
-            If that number is registered, we&apos;ve texted it a new code. Your old code no longer works.
+            If that number is registered, we&apos;ve texted it a new code. It can take a few minutes. If you get more than one, use the newest.
           </p>
         )}
         <HumanCheck onToken={setHuman} round={round} />
-        <button type="submit" disabled={sending} aria-busy={sending} className={`${secondaryButtonClass} h-[52px] w-full text-[15px]`}>
-          <Busy pending={sending} text="Sending…">Text me a new code</Busy>
+        <button type="submit" disabled={sending || sent} aria-busy={sending} className={`${secondaryButtonClass} h-[52px] w-full text-[15px]`}>
+          <Busy pending={sending} text="Sending…">{sent ? "Sent. Check your texts" : "Text me a new code"}</Busy>
         </button>
       </form>
     </>

@@ -284,7 +284,9 @@ export async function findByCode(campId: string, rawCode: string) {
 /**
  * "Forgot your code?": issues a new code for each registration this phone
  * reaches (its own, and any children registered through it), which also signs
- * out their old sessions. Empty if there's none.
+ * out their old sessions. Empty if there's none. Asking again within a couple
+ * of minutes changes nothing: the text is still on its way, and a second code
+ * would cancel it.
  */
 export async function resetCode(campId: string, rawPhone: string) {
   const phone = normalizePhone(rawPhone);
@@ -293,6 +295,8 @@ export async function resetCode(campId: string, rawPhone: string) {
     "app",
     `SELECT id, full_name, phone LIKE 'child:%' AS child FROM camp_registrations
      WHERE camp_id = ? AND deleted_at IS NULL AND ((phone = ?) OR (phone LIKE 'child:%' AND guardian_phone = ?))
+       AND NOT EXISTS (SELECT 1 FROM camp_audit_log a WHERE a.camp_id = camp_registrations.camp_id AND a.entity_id = camp_registrations.id
+         AND a.action = 'registration.code_reset' AND a.created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-2 minutes'))
      ORDER BY child, created_at`,
     [campId, phone, phone],
   );
