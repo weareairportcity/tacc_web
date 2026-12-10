@@ -66,6 +66,7 @@ describe("camp migrations", () => {
     await apply();
     expect(await tables()).toEqual(expected);
 
+    await down("0055_camp_unpaid_loses_bed");
     await down("0054_camp_posts");
     await down("0053_camp_map_url");
     await down("0052_camp_registration_switch");

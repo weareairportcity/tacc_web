@@ -42,7 +42,7 @@ const refreshStatement = (registrationId: string) => ({
   params: [registrationId],
 });
 
-async function placement(registrationId: string) {
+export async function placement(registrationId: string) {
   const [row] = await query<{ group_code: string | null; room_label: string | null }>(
     "app",
     `SELECT (SELECT g.code FROM camp_group_members m JOIN camp_groups g ON g.id = m.group_id WHERE m.registration_id = ?1) AS group_code,
@@ -79,13 +79,18 @@ async function assertNoTransfer(registrationId: string, name: string) {
   if (row?.n) throw new CampError(`A refund to ${name} is still on its way. Wait for Moolre to confirm it first.`);
 }
 
-/** After money goes back: says so if they're no longer fully paid but still hold a place. */
-export async function heldAfterRefund(before: Registration) {
+/**
+ * After money goes back or away from someone: says what became of their place. The database frees the
+ * bed and group of anyone no longer fully paid, except someone already checked in.
+ */
+export async function heldAfterRefund(before: Registration, had?: Awaited<ReturnType<typeof placement>>) {
   const after = await getRegistration(before.id);
   if (!after || before.status !== "fully_paid" || after.status === "fully_paid") return null;
-  const { group_code, room_label } = await placement(before.id);
-  const holds = [group_code && "a roommate group", room_label && `room ${room_label}`].filter(Boolean);
-  return holds.length ? `${before.full_name} is no longer fully paid but still has ${holds.join(" and ")}. Remove them if they shouldn't keep it.` : null;
+  const words = (p?: Awaited<ReturnType<typeof placement>>) => [p?.group_code && "a roommate group", p?.room_label && `room ${p.room_label}`].filter(Boolean).join(" and ");
+  const holds = words(await placement(before.id));
+  if (holds) return `${before.full_name} is no longer fully paid but still has ${holds}, because they've checked in. Remove them if they shouldn't keep it.`;
+  const lost = words(had);
+  return lost ? `${before.full_name} is no longer fully paid, so they've been taken out of ${lost}.` : null;
 }
 
 /**
@@ -109,6 +114,7 @@ export async function recordRefund(actor: string, registrationId: string, raw: R
 
   await assertNoTransfer(before.id, before.full_name);
 
+  const had = await placement(before.id);
   const id = crypto.randomUUID();
   const results = await batch("app", [
     {
@@ -132,7 +138,7 @@ export async function recordRefund(actor: string, registrationId: string, raw: R
   ]);
   if (!results[0].results.length) throw new CampError("The amount paid changed. Please refresh and try again.");
 
-  return { warning: await heldAfterRefund(before) };
+  return { warning: await heldAfterRefund(before, had) };
 }
 
 // ─── Moving a payment ────────────────────────────────────────────────────────
@@ -173,6 +179,7 @@ export async function movePayment(actor: string, paymentId: string, toRegistrati
 
   await assertNoTransfer(from.id, from.full_name);
 
+  const had = await placement(from.id);
   const net = (col: string) => NET_PAID.replaceAll("camp_registrations.id", col);
   const results = await batch("app", [
     {
@@ -202,13 +209,7 @@ export async function movePayment(actor: string, paymentId: string, toRegistrati
   if (!results[0].results.length) throw new CampError("The balances changed. Please refresh and try again.");
 
   await paymentMoved({ from_id: from.id, to_id: to.id, reference: pay.reference, amount_pesewas: pay.amount_pesewas, by: actor, camp_id: from.camp_id });
-  const after = (await getRegistration(from.id))!;
-  if (from.status === "fully_paid" && after.status !== "fully_paid") {
-    const { group_code, room_label } = await placement(from.id);
-    const holds = [group_code && "a roommate group", room_label && `room ${room_label}`].filter(Boolean);
-    if (holds.length) return { from: from.full_name, to: to.full_name, warning: `${from.full_name} is no longer fully paid but still has ${holds.join(" and ")}. Remove them if they shouldn't keep it.` };
-  }
-  return { from: from.full_name, to: to.full_name, warning: null };
+  return { from: from.full_name, to: to.full_name, warning: await heldAfterRefund(from, had) };
 }
 
 // ─── Moving part of a payment ────────────────────────────────────────────────
@@ -282,6 +283,7 @@ export async function moveMoney(actor: string, paymentId: string, fromId: string
 
   const net = (col: string) => NET_PAID.replaceAll("camp_registrations.id", col);
   const id = crypto.randomUUID();
+  const had = await placement(from.id);
   const results = await batch("app", [
     {
       // Every rule again in the one statement, so two moves at once can't move the same money twice.
@@ -311,7 +313,7 @@ export async function moveMoney(actor: string, paymentId: string, fromId: string
   if (!results[0].results.length) throw new CampError("The balances changed. Please refresh and try again.");
 
   await paymentMoved({ from_id: from.id, to_id: to.id, reference: pay.reference, amount_pesewas: amountPesewas, by: actor, camp_id: from.camp_id, part: true });
-  return { warning: await heldAfterRefund(from) };
+  return { warning: await heldAfterRefund(from, had) };
 }
 
 // ─── Room type changes ───────────────────────────────────────────────────────

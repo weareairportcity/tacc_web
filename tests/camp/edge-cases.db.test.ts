@@ -60,13 +60,14 @@ describe("recording a refund", () => {
     await expect(query("app", "UPDATE camp_refunds SET amount_pesewas = 1 WHERE registration_id = ?", [ama.id])).rejects.toThrow();
   });
 
-  it("warns when someone is no longer fully paid but keeps a bed", async () => {
+  it("frees the bed of someone no longer fully paid, and says so", async () => {
     const { camp, hostel } = await campWithTypes();
     const room = await createRoom(ACTOR, camp.id, { label: "A1", room_type_id: hostel, gender: "female", capacity: 4 });
     const ama = await paidWithPayment(camp, hostel);
     await assignPerson(ACTOR, room, ama.id);
     const { warning } = await recordRefund(ACTOR, ama.id, { amount_pesewas: 100, reference: "", note: "" });
-    expect(warning).toMatch(/no longer fully paid but still has room A1/);
+    expect(warning).toMatch(/no longer fully paid, so they've been taken out of room A1/);
+    expect(await getMyRoom(ama.id)).toBeNull();
   });
 
   it("on a cancelled registration moves money from 'to refund' to 'refunded', and the balance can be paid again", async () => {

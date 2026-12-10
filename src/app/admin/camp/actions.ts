@@ -59,7 +59,7 @@ import { markComplaintRead, resolveComplaint } from "@/lib/camp/complaints";
 import { changeGender, roomsFor } from "@/lib/camp/gender";
 import { assignGroup, assignPerson, getMyRoom, getPoolBoard, listPools, unassign, unassignMany } from "@/lib/camp/assignments";
 import { cancelRegistration, getRegistration, listPayments } from "@/lib/camp/registrations";
-import { heldAfterRefund, listPartMoves, listRefunds } from "@/lib/camp/adjustments";
+import { heldAfterRefund, listPartMoves, listRefunds, placement } from "@/lib/camp/adjustments";
 import { checkPayout, refundName, refundOptions, releasePayout, sendPayout } from "@/lib/camp/payouts";
 import type { Channel } from "@/lib/camp/momo";
 import { giveKey, keyHistory, takeKey } from "@/lib/camp/room-keys";
@@ -1377,6 +1377,7 @@ export async function sendRefundAction(
     const person = await personIn(campId, registrationId);
     // A downgrade: don't send money back for a room that can't take them.
     if (input.requestId) await assertCanMove(String(input.requestId));
+    const had = await placement(person.id);
     const sent = await sendPayout({
       campId: person.camp_id,
       registrationId: person.id,
@@ -1391,7 +1392,7 @@ export async function sendRefundAction(
     if (sent.status !== "success") return { ...sent, warning: null, moved: false };
     // A downgrade is moved straight away; the move says what they've left behind.
     const [move] = await finishRoomMoves({ campId: person.camp_id });
-    return { ...sent, warning: move ? move.warning : await heldAfterRefund(person), moved: !!move };
+    return { ...sent, warning: move ? move.warning : await heldAfterRefund(person, had), moved: !!move };
   });
 }
 
