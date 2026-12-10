@@ -39,14 +39,16 @@ export type Arrival = {
   roommates: string | null;
   health_notes: string;
   checked_in_at: string | null;
+  checked_in_by: string | null;
   shirt_size: string;
   shirt_given_at: string | null;
+  shirt_given_by: string | null;
   arrival_day: string;
   full_price_pesewas: number | null;
 };
 
 const SELECT = `SELECT r.id, r.camp_id, r.full_name, r.fellowship, r.pfcc, r.status, r.price_pesewas, r.paid_pesewas, r.room_type_id, r.gender, t.name AS room_type_name,
-    x.label AS room_label, bl.name AS room_block, r.health_notes, r.checked_in_at, r.shirt_size, r.shirt_given_at, r.arrival_day, r.full_price_pesewas,
+    x.label AS room_label, bl.name AS room_block, r.health_notes, r.checked_in_at, r.checked_in_by, r.shirt_size, r.shirt_given_at, r.shirt_given_by, r.arrival_day, r.full_price_pesewas,
     (SELECT group_concat(o.full_name, ', ') FROM camp_room_assignments b JOIN camp_registrations o ON o.id = b.registration_id
        WHERE b.room_id = a.room_id AND b.registration_id <> r.id) AS roommates,
     (SELECT ko.holder_name FROM camp_key_owners ko WHERE ko.room_id = a.room_id) AS key_owner

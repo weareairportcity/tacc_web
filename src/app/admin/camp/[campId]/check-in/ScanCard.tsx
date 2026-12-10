@@ -1,5 +1,6 @@
 "use client";
 
+import { scannedBy } from "@/lib/camp/scanned-by";
 import { useRef } from "react";
 import { Check, CloudOff, History, ScanLine, Search, Wallet, X } from "lucide-react";
 import type { Arrival, RosterPerson, ScanMode } from "@/lib/camp/checkin";
@@ -191,7 +192,8 @@ export function ScanCard({
     verdict = result.already ? (shirt ? "Already has a T-shirt" : "Already checked in") : shirt ? "Give this T-shirt" : "Checked in";
     name = p.full_name;
     const owing = p.price_pesewas - p.paid_pesewas;
-    sub = result.already && at ? when(at) : `${p.fellowship} · ${owing > 0 ? `${formatCedis(owing)} outstanding` : "paid in full"}`;
+    const by = scannedBy(shirt ? p.shirt_given_by : p.checked_in_by);
+    sub = result.already && at ? `${when(at)}${by ? ` · by ${by}` : ""}` : `${p.fellowship} · ${owing > 0 ? `${formatCedis(owing)} outstanding` : "paid in full"}`;
     body = shirt ? (
       <Big label="Size" value={p.shirt_size || "None"} />
     ) : (

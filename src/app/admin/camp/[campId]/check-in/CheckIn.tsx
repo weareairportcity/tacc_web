@@ -1,5 +1,6 @@
 "use client";
 
+import { scannedBy } from "@/lib/camp/scanned-by";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import { ChevronRight, CloudOff, ScanLine, Search, Shirt, X } from "lucide-react";
@@ -551,6 +552,11 @@ function Arrivals({
           <span className="truncate text-[13px] text-warm-gray">
             {p.fellowship} · {mode === "checkin" ? (p.room_label ?? "No room") : p.shirt_size || "No size"}
           </span>
+          {(mode === "checkin" ? p.checked_in_at && p.checked_in_by : p.shirt_given_at && p.shirt_given_by) && (
+            <span className="truncate text-[13px] text-warm-gray">
+              {mode === "checkin" ? "Checked in" : "Given"} by {scannedBy(mode === "checkin" ? p.checked_in_by : p.shirt_given_by)}
+            </span>
+          )}
         </span>
         {right}
         <ChevronRight className="h-4 w-4 flex-none text-ash-gray" strokeWidth={1.8} aria-hidden="true" />
