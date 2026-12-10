@@ -285,6 +285,8 @@ export type GroupMember = {
 };
 
 export type Group = {
+  /** Places a friend can still take: never more than the free beds in the group's room. */
+  free: number;
   id: string;
   camp_id: string;
   room_type_id: string;

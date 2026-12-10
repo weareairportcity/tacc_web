@@ -36,7 +36,7 @@ export function groupState(g: { roommate_deadline_on: string }, today = todayInG
   return today > g.roommate_deadline_on ? "final" : "open";
 }
 
-type GroupRow = Omit<Group, "state" | "members">;
+type GroupRow = Omit<Group, "state" | "members" | "free">;
 
 const GROUP_SELECT = `SELECT g.id, g.camp_id, g.room_type_id, t.name AS room_type_name, g.gender, g.code,
     g.owner_registration_id, t.capacity, c.roommate_deadline_on
@@ -52,7 +52,38 @@ async function loadGroup(where: string, params: unknown[]): Promise<Group | null
      WHERE m.group_id = ? ORDER BY m.joined_at, m.rowid`,
     [row.id],
   );
-  return { ...row, state: groupState(row), members };
+  const roomId = await roomIdForGroup(row.id);
+  let free = row.capacity - members.length;
+  if (roomId) {
+    // Others may have been put in the same room, so count its real beds; members still without one need theirs first.
+    const [beds] = await query<{ free: number }>(
+      "app",
+      `SELECT x.capacity - (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id)
+         - (SELECT COUNT(*) FROM camp_group_members m WHERE m.group_id = ? AND NOT EXISTS (SELECT 1 FROM camp_room_assignments a WHERE a.registration_id = m.registration_id)) AS free
+       FROM camp_rooms x WHERE x.id = ? AND x.reserved_at IS NULL`,
+      [row.id, roomId],
+    );
+    if (beds) free = Math.min(free, Number(beds.free));
+  }
+  return { ...row, state: groupState(row), members, free: Math.max(0, free) };
+}
+
+/**
+ * Everyone in their room (or their group's room) who isn't in their group, such as people a coordinator
+ * put there, so the Roommates page shows who they'll really be sharing with.
+ */
+export async function getOthersInRoom(registrationId: string, groupId: string | null) {
+  const roomId = (await roomIdForPerson(checkId(registrationId, "registration"))) ?? (groupId ? await roomIdForGroup(groupId) : null);
+  if (!roomId) return [];
+  return query<{ registration_id: string; full_name: string; fellowship: string | null; added: number }>(
+    "app",
+    `SELECT r.id AS registration_id, r.full_name, r.fellowship, a.assigned_by NOT LIKE 'attendee:%' AS added
+     FROM camp_room_assignments a JOIN camp_registrations r ON r.id = a.registration_id
+     WHERE a.room_id = ? AND r.id <> ?
+       AND NOT EXISTS (SELECT 1 FROM camp_group_members m WHERE m.group_id = ? AND m.registration_id = r.id)
+     ORDER BY a.assigned_at, r.full_name`,
+    [roomId, registrationId, groupId ?? ""],
+  );
 }
 
 /** The group this registration is in, or null. */
@@ -232,6 +263,14 @@ export async function createGroup(me: Registration): Promise<string> {
   throw last instanceof Error ? last : new CampError("Couldn't open a room. Please try again.");
 }
 
+/** The group has no room yet (or only a reserved one, which a coordinator fills), the joiner already has a bed, or the group's room has one free. (g and r in scope.) */
+const HAS_BED = `NOT EXISTS (SELECT 1 FROM camp_group_members m JOIN camp_room_assignments a ON a.registration_id = m.registration_id JOIN camp_rooms x ON x.id = a.room_id WHERE m.group_id = g.id AND x.reserved_at IS NULL)
+  OR EXISTS (SELECT 1 FROM camp_room_assignments a WHERE a.registration_id = r.id)
+  OR EXISTS (SELECT 1 FROM camp_group_members m JOIN camp_room_assignments a ON a.registration_id = m.registration_id JOIN camp_rooms x ON x.id = a.room_id
+       WHERE m.group_id = g.id AND x.reserved_at IS NULL AND (SELECT COUNT(*) FROM camp_room_assignments b WHERE b.room_id = x.id) < x.capacity)`;
+
+const ROOM_FULL = "That group's room has no free beds. Ask a coordinator, or join another group.";
+
 /** One guarded insert: open, room left, same camp, room type and gender, Fully Paid, in no other group. */
 function joinStatement(groupId: string, registrationId: string) {
   return {
@@ -245,6 +284,7 @@ function joinStatement(groupId: string, registrationId: string) {
             AND r.status = 'fully_paid'
             AND (SELECT COUNT(*) FROM camp_group_members m WHERE m.group_id = g.id) < t.capacity
             AND NOT EXISTS (SELECT 1 FROM camp_group_members m WHERE m.registration_id = r.id)
+            AND (${HAS_BED})
           RETURNING group_id`,
     params: [registrationId, groupId],
   };
@@ -263,6 +303,7 @@ async function explainJoin(me: Registration, groupId: string): Promise<CampError
   }
   if (group.state === "final") return new CampError(PASSED);
   if (group.members.length >= group.capacity) return new CampError("That group is full.");
+  if (group.free <= 0) return new CampError(ROOM_FULL);
   return new CampError("You couldn't join that group. Please try again.");
 }
 
@@ -319,6 +360,9 @@ export async function joinByCode(me: Registration, rawCode: string, opts: { leav
   if (mine?.id === group.id) return group.id;
   if (mine) {
     if (!opts.leaveCurrent) throw new CampError("You're already in a group. Leave it first.");
+    // Check before they give up their bed: a full room would leave them with none.
+    const target = await roomIdForGroup(group.id);
+    if (target && target !== (await roomIdForPerson(me.id)) && (await loadGroup("g.id = ?", [group.id]))!.free <= 0) throw new CampError(ROOM_FULL);
     await leaveGroup(me);
     try {
       await join(me, group.id);

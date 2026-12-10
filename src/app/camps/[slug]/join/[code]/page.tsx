@@ -160,7 +160,7 @@ export default async function JoinPage({ params }: { params: Promise<{ slug: str
       </Problem>
     );
   }
-  if (group.members.length >= group.capacity) {
+  if (group.free <= 0) {
     return (
       <Problem
         camp={camp}
@@ -170,7 +170,7 @@ export default async function JoinPage({ params }: { params: Promise<{ slug: str
         primary={{ href: roommates, label: "Start my own group" }}
         secondary={{ href: home, label: "Back to home" }}
       >
-        All {group.capacity} places are taken. Ask {ownerName} if anyone is leaving, or start your own group.
+        There are no free beds in their room. Ask {ownerName} if anyone is leaving, or start your own group.
       </Problem>
     );
   }
@@ -193,11 +193,11 @@ export default async function JoinPage({ params }: { params: Promise<{ slug: str
         </p>
       </div>
       <section aria-label={`${ownerName}'s group`} className="cm-rise flex flex-col gap-4 rounded-2xl bg-white p-5 shadow-seline-hero" style={{ animationDelay: "60ms" }}>
-        <Faces names={group.members.map((m) => m.full_name)} open={group.capacity - group.members.length} />
+        <Faces names={group.members.map((m) => m.full_name)} open={group.free} />
         <dl className="grid grid-cols-2 gap-3 text-[13px]">
           {[
             ["In the group", group.members.map((m) => first(m.full_name)).join(", ")],
-            ["Places left", `${group.capacity - group.members.length} of ${group.capacity}`],
+            ["Places left", `${group.free} of ${group.capacity}`],
             ["Room type", group.room_type_name],
             ["Choose by", deadline],
           ].map(([k, v]) => (

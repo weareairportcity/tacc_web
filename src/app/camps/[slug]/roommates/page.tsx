@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Check, Link2, Lock, Plus } from "lucide-react";
-import { getGroupFor } from "@/lib/camp/groups";
+import { getGroupFor, getOthersInRoom } from "@/lib/camp/groups";
 import { campOrigin } from "@/lib/camp/origin";
 import { todayInGhana } from "@/lib/camp/registrations";
 import { listRoomTypes } from "@/lib/camp/rooms";
@@ -43,6 +43,19 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
   const sleeps = types.find((t) => t.id === me.room_type_id)?.capacity;
   const firstName = me.full_name.split(" ")[0];
   const unread = await unreadCount(`attendee:${me.id}`);
+  const others = await getOthersInRoom(me.id, group?.id ?? null);
+  const otherList = (list: typeof others) =>
+    list.map((o) => (
+      <li key={o.registration_id} className="flex min-h-[60px] items-center border-t border-stone-border">
+        <span className="flex flex-col">
+          <span className="text-base font-medium">{o.full_name}</span>
+          <span className="text-[13px] text-warm-gray">
+            {o.fellowship}
+            {o.added ? `${o.fellowship ? " · " : ""}added by a coordinator` : ""}
+          </span>
+        </span>
+      </li>
+    ));
 
   if (!group) {
     const closed = todayInGhana() > camp.roommate_deadline_on;
@@ -56,7 +69,9 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
             </>
           }
         >
-          {closed ? (
+          {others.length > 0 ? (
+            "These are the people in your room."
+          ) : closed ? (
             "The deadline has passed. A coordinator is placing everyone in rooms now, and we'll text you yours."
           ) : (
             <>
@@ -66,7 +81,14 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
           )}
         </Intro>
 
-        {!closed && (
+        {others.length > 0 && (
+          <section className="flex flex-col">
+            <h2 className="mb-2 font-display text-xl tracking-[-0.017em]">In your room</h2>
+            <ul className="flex flex-col">{otherList(others)}</ul>
+          </section>
+        )}
+
+        {!closed && others.length === 0 && (
           <>
             {me.any_room ? (
               <Note icon={Check} className="mt-3">
@@ -103,7 +125,10 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
 
   const isOwner = group.owner_registration_id === me.id;
   const open = group.state === "open";
-  const left = group.capacity - group.members.length;
+  const left = group.free;
+  // Their own group, then anyone else in the room, then the beds still free.
+  const faces = [...group.members, ...others];
+  const places = faces.length + left;
 
   return (
     <div className="flex flex-col gap-6">
@@ -111,7 +136,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
         slug={camp.slug}
         title={
           <>
-            Your room of <span className="text-cyan-edge">{group.capacity}</span>
+            Your room of <span className="text-cyan-edge">{Math.max(group.capacity, places)}</span>
           </>
         }
       >
@@ -120,9 +145,9 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
       </Intro>
 
       <section aria-label="Your group" className="cm-rise flex flex-col gap-[18px] rounded-2xl bg-white p-5 shadow-seline-hero" style={{ animationDelay: "60ms" }}>
-        <ul className="grid grid-cols-4 gap-2" aria-label={`${group.members.length} of ${group.capacity} places taken`}>
-          {Array.from({ length: group.capacity }, (_, i) => {
-            const m = group.members[i];
+        <ul className="grid grid-cols-4 gap-2" aria-label={`${faces.length} of ${places} places taken`}>
+          {Array.from({ length: places }, (_, i) => {
+            const m = faces[i];
             return (
               <li key={i} className="flex flex-col items-center gap-1.5 text-center text-[13px]">
                 <span
@@ -151,7 +176,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
             </>
           ) : (
             <p className="flex items-center justify-center gap-2 text-center text-base">
-              <Check className="h-[18px] w-[18px] text-st-paid" strokeWidth={2.4} aria-hidden="true" /> Your group is full.
+              <Check className="h-[18px] w-[18px] text-st-paid" strokeWidth={2.4} aria-hidden="true" /> Your room is full.
             </p>
           )
         ) : (
@@ -182,6 +207,13 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
           ))}
         </ul>
       </section>
+
+      {others.length > 0 && (
+        <section className="flex flex-col">
+          <h2 className="mb-2 font-display text-xl tracking-[-0.017em]">Also in your room</h2>
+          <ul className="flex flex-col">{otherList(others)}</ul>
+        </section>
+      )}
 
       {open && (
         <section className="flex flex-col gap-2.5">
