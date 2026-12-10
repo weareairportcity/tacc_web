@@ -72,7 +72,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
           {others.length > 0 ? (
             "These are the people in your room."
           ) : closed ? (
-            "The deadline has passed. A coordinator is placing everyone in rooms now, and we'll text you yours."
+            "Choosing roommates has closed. You get your room when you check in."
           ) : (
             <>
               {sleeps ? `${me.room_type_name} rooms have ${sleeps} ${gender} in each. ` : ""}Choose your roommates by{" "}
@@ -141,7 +141,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
         }
       >
         {me.room_type_name} · {gender} ·{" "}
-        {open ? `choose by ${deadline}. A coordinator gives your group a room after that.` : "the deadline has passed, so this group is final. A coordinator will give it a room."}
+        {open ? `choose by ${deadline}. A coordinator gives your group a room after that.` : "choosing roommates has closed, so this group is final."}
       </Intro>
 
       <section aria-label="Your group" className="cm-rise flex flex-col gap-[18px] rounded-2xl bg-white p-5 shadow-seline-hero" style={{ animationDelay: "60ms" }}>
@@ -182,7 +182,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
         ) : (
           <p className="flex items-start gap-2 text-sm leading-relaxed">
             <Lock className="mt-0.5 h-4 w-4 flex-none" strokeWidth={1.7} aria-hidden="true" />
-            Groups closed on {deadline}. A coordinator will give this group a room, and we&apos;ll text you.
+            Choosing roommates has closed. Anyone without a bed gets one when they check in.
           </p>
         )}
       </section>

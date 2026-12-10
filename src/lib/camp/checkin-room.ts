@@ -6,9 +6,10 @@ import { fillOrder } from "./room-order";
 /**
  * Checking someone in gives them a bed. Someone already in a room (they made
  * one, or a friend's group link put them in one) just keeps it. Everyone else
- * goes into the venue room for their room type and gender that comes first
- * and still has a free bed: a room fills before the next one is touched, and
- * none is skipped. The ground floor is men's, so men go there first, then up
+ * goes into a venue room for their room type and gender with a free bed.
+ * Rooms that already have people are filled before an empty one is opened,
+ * the fullest first, so no room is left with only a few people in it. Between
+ * empty rooms (and equally full ones) the floor order applies: the ground floor is men's, so men go there first, then up
  * the floors; women start on the 2nd floor and go up, and only use the
  * ground floor once their own floors are full. Inside a floor it is room
  * number order, except that women on the ground floor take the highest
@@ -17,7 +18,7 @@ import { fillOrder } from "./room-order";
  * coordinator places them.
  */
 
-type Open = { id: string; label: string; floor: number | null };
+type Open = { id: string; label: string; floor: number | null; capacity: number; taken: number };
 
 async function placedRoom(registrationId: string) {
   const [row] = await query<{ label: string }>(
@@ -32,12 +33,14 @@ async function placedRoom(registrationId: string) {
 export async function fillingRoom(campId: string, roomTypeId: string, gender: string): Promise<Open | null> {
   const rooms = await query<Open>(
     "app",
-    `SELECT x.id, x.label, x.floor FROM camp_rooms x
+    `SELECT x.id, x.label, x.floor, x.capacity, (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id) AS taken FROM camp_rooms x
      WHERE x.camp_id = ? AND x.room_type_id = ? AND x.gender = ? AND x.reserved_at IS NULL
        AND x.capacity > (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id)`,
     [campId, roomTypeId, gender],
   );
-  rooms.sort((a, b) => fillOrder(gender, a, b));
+  // Rooms in use first, fewest free beds first; then empty rooms. Floor order breaks ties.
+  const free = (r: Open) => (r.taken > 0 ? r.capacity - r.taken : Number.MAX_SAFE_INTEGER);
+  rooms.sort((a, b) => free(a) - free(b) || fillOrder(gender, a, b));
   return rooms[0] ?? null;
 }
 
