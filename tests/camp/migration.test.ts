@@ -61,10 +61,12 @@ describe("camp migrations", () => {
     const beforePractice = [...beforeSplit, "camp_key_rooms"].sort();
     const withPractice = [...beforePractice, "camp_practice_start"].sort();
     const withDismissals = [...withPractice, "camp_duplicate_dismissals"].sort();
-    const expected = [...withDismissals, "camp_key_owned_only", "camp_key_ops"].sort();
+    const beforePosts = [...withDismissals, "camp_key_owned_only", "camp_key_ops"].sort();
+    const expected = [...beforePosts, "camp_posts"].sort();
     await apply();
     expect(await tables()).toEqual(expected);
 
+    await down("0054_camp_posts");
     await down("0053_camp_map_url");
     await down("0052_camp_registration_switch");
     await down("0051_camp_key_offline");

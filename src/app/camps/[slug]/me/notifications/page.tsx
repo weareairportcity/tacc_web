@@ -11,8 +11,9 @@ import { markInboxReadAction } from "../../actions";
 export const metadata: Metadata = { title: "Inbox" };
 
 /** An attendee's notifications: every app notification sent to them, to open again later. */
-export default async function MyNotificationsPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function MyNotificationsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ open?: string }> }) {
   const { slug } = await params;
+  const { open } = await searchParams;
   const { camp, me } = await campAndAttendee(slug);
   if (!camp) notFound();
   if (!me) redirect(`/camps/${camp.slug}`);
@@ -26,9 +27,9 @@ export default async function MyNotificationsPage({ params }: { params: Promise<
         slug={camp.slug}
         title="Inbox"
       >
-        Everything Commune has sent to your phone, newest first. Tap one to open it.
+        Everything Commune has sent to your phone, newest first. Tap one to read it all.
       </Intro>
-      <InboxList items={items} />
+      <InboxList items={items} open={open} />
       <MarkRead action={markInboxReadAction.bind(null, camp.slug)} unread={unread} />
     </div>
   );

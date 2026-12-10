@@ -1,7 +1,6 @@
-import Link from "next/link";
 import { Bell, BedDouble, Megaphone, CalendarClock, CircleAlert, CreditCard, Inbox, KeyRound, MessageSquare, UserPlus, type LucideIcon } from "lucide-react";
 import type { InboxItem } from "@/lib/camp/inbox";
-import { cn } from "@/lib/utils";
+import { InboxRow } from "./InboxRow";
 
 const ICON: Record<string, LucideIcon> = {
   registration: UserPlus,
@@ -42,11 +41,11 @@ function ago(t: number) {
 }
 
 /**
- * Notifications, newest first, Today then Earlier. Each opens where it
- * pointed when it was sent. Ones new since the last visit get the cyan dot
+ * Notifications, newest first, Today then Earlier. Each opens in place to
+ * show all of it, with a button to where it pointed. Ones new since the last visit get the cyan dot
  * (the page marks them read once shown, and the dot stays for this visit).
  */
-export function InboxList({ items }: { items: InboxItem[] }) {
+export function InboxList({ items, open }: { items: InboxItem[]; open?: string }) {
   if (!items.length)
     return (
       <div className="flex flex-col items-center gap-2 rounded-[10px] border border-stone-border bg-white p-8 text-center">
@@ -67,27 +66,14 @@ export function InboxList({ items }: { items: InboxItem[] }) {
               const Icon = ICON[i.kind] ?? Bell;
               const unread = !i.read_at;
               return (
-                <li key={i.id} className="border-t border-stone-border first:border-t-0">
-                  <Link prefetch={false} href={i.url} className="cm-row flex min-h-[64px] items-start gap-3.5 px-4 py-3">
-                    <span className={cn("mt-0.5 flex h-9 w-9 flex-none items-center justify-center rounded-full", unread ? "bg-sky-wash text-ink-black" : "bg-stone-canvas text-[#57534e]")}>
-                      <Icon className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="flex items-baseline gap-2">
-                        <span className={cn("min-w-0 flex-1 truncate text-[15px]", unread ? "font-semibold" : "font-medium")}>{i.title}</span>
-                        <time dateTime={i.created_at} className="flex-none text-[12px] tabular-nums text-warm-gray">
-                          {ago(stamp(i.created_at))}
-                        </time>
-                        {unread && (
-                          <span className="h-2 w-2 flex-none self-center rounded-full bg-cyan-signal">
-                            <span className="sr-only">New</span>
-                          </span>
-                        )}
-                      </span>
-                      <span className="line-clamp-2 text-[14px] leading-snug text-[#57534e]">{i.body}</span>
-                    </span>
-                  </Link>
-                </li>
+                <InboxRow
+                  key={i.id}
+                  item={i}
+                  icon={<Icon className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />}
+                  when={ago(stamp(i.created_at))}
+                  unread={unread}
+                  start={!!open && i.url.includes(`open=${open}`)}
+                />
               );
             })}
           </ul>

@@ -6,7 +6,8 @@ import { auditStatement } from "./audit";
 import { checkId } from "./camps";
 import { CONTACT_PHONE_SQL } from "./contact";
 import { pushMany } from "./notify";
-import { coordinatorText, firstName, MAX_COORDINATOR_MESSAGE } from "./sms";
+import { checkPhotos, postLink } from "./posts";
+import { coordinatorText, firstName, isRich, MAX_APP_MESSAGE, MAX_COORDINATOR_MESSAGE, opening, textVersion } from "./sms";
 import { logCampSms } from "./sms-log";
 import { CampError, type Camp, type RegistrationStatus } from "./types";
 import { AUDIENCES, inAudience, type Audience } from "./broadcast-audience";
@@ -45,29 +46,38 @@ const PARALLEL = 10;
 export const DELIVERIES: readonly Delivery[] = ["app", "both", "text"];
 export type { Delivery };
 
-function checkMessage(message: string) {
+function checkMessage(message: string, max = MAX_COORDINATOR_MESSAGE) {
   const text = String(message ?? "").trim();
   if (text.length < 3) throw new CampError("Write the message first.");
-  if (text.length > MAX_COORDINATOR_MESSAGE) throw new CampError(`Keep it to ${MAX_COORDINATOR_MESSAGE} characters.`);
+  if (text.length > max) throw new CampError(`Keep it to ${max} characters.`);
   return text;
 }
 
 /** Sends one coordinator message to these people, each greeted by first name, and counts what it cost. */
-async function deliver(actor: string, camp: Camp, people: Recipient[], text: string, how: Delivery, kind: "broadcast" | "message", audit: Record<string, unknown>) {
+async function deliver(actor: string, camp: Camp, people: Recipient[], text: string, how: Delivery, kind: "broadcast" | "message", audit: Record<string, unknown>, photos: string[] = []) {
   if (!DELIVERIES.includes(how)) throw new CampError("Pick how to send it.");
   if (!people.length) throw new CampError("Nobody to send it to.");
+  // A long message or one with photos is read in the app, so it goes into everyone's Inbox first.
+  const rich = isRich(text, photos.length);
+  if (rich && how === "text") how = "app";
+  const postId = rich ? crypto.randomUUID() : null;
+  if (postId) {
+    await batch("app", [
+      { sql: "INSERT INTO camp_posts (id, camp_id, body, photos_json, created_by) VALUES (?, ?, ?, ?, ?)", params: [postId, camp.id, text, JSON.stringify(photos), actor] },
+    ]);
+  }
   const { delivered } =
     how === "text"
       ? { delivered: new Set<string>() }
       : await pushMany(
           people
-            .filter((p) => p.app === "on")
+            .filter((p) => rich || p.app === "on")
             .map((p) => ({
               registration_id: p.id,
               kind: "messages" as const,
               title: camp.name,
-              body: `Hi ${firstName(p.full_name)}, ${text}`,
-              url: `/camps/${camp.slug}/me`,
+              body: `Hi ${firstName(p.full_name)}, ${rich ? opening(text, 120) : text}`,
+              url: postId ? `/camps/${camp.slug}/me/notifications?open=${postId}` : `/camps/${camp.slug}/me`,
             })),
         );
 
@@ -77,7 +87,7 @@ async function deliver(actor: string, camp: Camp, people: Recipient[], text: str
   for (let i = 0; i < toText.length; i += PARALLEL) {
     await Promise.all(
       toText.slice(i, i + PARALLEL).map(async (p) => {
-        const sms = coordinatorText(p.full_name, text, !!p.child);
+        const sms = coordinatorText(p.full_name, textVersion(text, photos.length, postLink(camp.slug)), !!p.child);
         if (await sendSMS(p.phone, sms, COMMUNE_SENDER).catch(() => false)) {
           texts++;
           credits += smsPartsOf(sms);
@@ -87,7 +97,7 @@ async function deliver(actor: string, camp: Camp, people: Recipient[], text: str
   }
   const failed = toText.length - texts;
   if (!texts && !delivered.size) throw new CampError("Nothing went. Please try again.");
-  await logCampSms({ campId: camp.id, kind, texts, credits, pushed: delivered.size, actor, note: text });
+  await logCampSms({ campId: camp.id, kind, texts, credits, pushed: delivered.size, actor, note: text.slice(0, 400) });
   await batch("app", [
     auditStatement({ actor, campId: camp.id, action: kind === "broadcast" ? "people.broadcast" : "people.text", entity: "camp", entityId: camp.id, after: { ...audit, how, texts, credits, app: delivered.size, failed } }),
   ]);
@@ -95,11 +105,12 @@ async function deliver(actor: string, camp: Camp, people: Recipient[], text: str
 }
 
 /** Texts tab: everyone registered, or part of them. */
-export async function sendBroadcast(actor: string, camp: Camp, audience: Audience, message: string, how: Delivery) {
-  const text = checkMessage(message);
+export async function sendBroadcast(actor: string, camp: Camp, audience: Audience, message: string, how: Delivery, photos: string[] = []) {
+  const text = checkMessage(message, MAX_APP_MESSAGE);
+  const urls = checkPhotos(photos);
   if (!AUDIENCES.includes(audience)) throw new CampError("Pick who it's for.");
   const people = (await listRecipients(camp.id)).filter((r) => inAudience(r, audience));
-  return deliver(actor, camp, people, text, how, "broadcast", { audience });
+  return deliver(actor, camp, people, text, how, "broadcast", { audience, ...(urls.length ? { photos: urls.length } : {}) }, urls);
 }
 
 /** People and the person panel: the people picked, by id. */

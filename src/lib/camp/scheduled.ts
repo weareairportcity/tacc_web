@@ -2,7 +2,8 @@ import { batch, query } from "@/lib/cf";
 import { auditStatement } from "./audit";
 import { checkId, getCamp } from "./camps";
 import { AUDIENCES, sendBroadcast, type Audience } from "./broadcast";
-import { MAX_COORDINATOR_MESSAGE } from "./sms";
+import { checkPhotos } from "./posts";
+import { MAX_APP_MESSAGE } from "./sms";
 import { CampError } from "./types";
 import { DELIVERIES, type Delivery } from "./broadcast";
 import { sendArrivalReminders } from "./arrival-reminder";
@@ -32,14 +33,15 @@ export type Scheduled = {
 const MIN_AHEAD_MS = 2 * 60 * 1000;
 const MAX_AHEAD_MS = 90 * 86_400_000;
 
-export async function scheduleMessage(actor: string, campId: string, o: { audience: Audience; message: string; how: Delivery; sendAt: string }) {
+export async function scheduleMessage(actor: string, campId: string, o: { audience: Audience; message: string; how: Delivery; sendAt: string; photos?: string[] }) {
+  const photos = checkPhotos(o.photos ?? []);
   const camp = await getCamp(checkId(campId, "camp"));
   if (!camp) throw new CampError("Unknown camp.");
   if (!AUDIENCES.includes(o.audience)) throw new CampError("Pick who it's for.");
   if (!DELIVERIES.includes(o.how)) throw new CampError("Pick how to send it.");
   const message = String(o.message ?? "").trim();
   if (message.length < 3) throw new CampError("Write the message first.");
-  if (message.length > MAX_COORDINATOR_MESSAGE) throw new CampError(`Keep it to ${MAX_COORDINATOR_MESSAGE} characters.`);
+  if (message.length > MAX_APP_MESSAGE) throw new CampError(`Keep it to ${MAX_APP_MESSAGE} characters.`);
   const at = new Date(o.sendAt);
   if (Number.isNaN(at.getTime())) throw new CampError("Choose when to send it.");
   if (at.getTime() < Date.now() + MIN_AHEAD_MS) throw new CampError("Choose a time at least a few minutes from now.");
@@ -47,8 +49,8 @@ export async function scheduleMessage(actor: string, campId: string, o: { audien
   const id = crypto.randomUUID();
   await batch("app", [
     {
-      sql: "INSERT INTO camp_scheduled_sends (id, camp_id, kind, send_at, created_by, audience, how, message) VALUES (?, ?, 'message', ?, ?, ?, ?, ?)",
-      params: [id, camp.id, at.toISOString(), actor, o.audience, o.how, message],
+      sql: "INSERT INTO camp_scheduled_sends (id, camp_id, kind, send_at, created_by, audience, how, message, photos_json) VALUES (?, ?, 'message', ?, ?, ?, ?, ?, ?)",
+      params: [id, camp.id, at.toISOString(), actor, o.audience, o.how, message, photos.length ? JSON.stringify(photos) : null],
     },
     auditStatement({ actor, campId: camp.id, action: "people.schedule", entity: "camp", entityId: camp.id, after: { audience: o.audience, how: o.how, send_at: at.toISOString(), note: message.slice(0, 120) } }),
   ]);
@@ -81,11 +83,11 @@ export async function cancelScheduled(actor: string, id: string) {
 
 /** Sends one that's due. Claimed first, so two callers never send it twice. Never throws: the outcome is saved on the row. */
 export async function sendScheduled(id: string, origin: string) {
-  const [job] = await query<Scheduled & { camp_id: string }>(
+  const [job] = await query<Scheduled & { camp_id: string; photos_json: string | null }>(
     "app",
     `UPDATE camp_scheduled_sends SET sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
      WHERE id = ? AND sent_at IS NULL AND cancelled_at IS NULL AND send_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-     RETURNING id, camp_id, kind, created_by, audience, how, message`,
+     RETURNING id, camp_id, kind, created_by, audience, how, message, photos_json`,
     [checkId(id, "scheduled message")],
   );
   if (!job) return { skipped: true as const };
@@ -96,7 +98,7 @@ export async function sendScheduled(id: string, origin: string) {
     result =
       job.kind === "arrival_details"
         ? await sendArrivalReminders(camp.id, { origin })
-        : await sendBroadcast(job.created_by, camp, job.audience as Audience, job.message ?? "", job.how as Delivery);
+        : await sendBroadcast(job.created_by, camp, job.audience as Audience, job.message ?? "", job.how as Delivery, JSON.parse(job.photos_json ?? "[]") as string[]);
   } catch (err) {
     result = { error: err instanceof Error ? err.message : "Nothing went." };
   }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCamp, ID } from "@/lib/camp/camps";
+import { postLink } from "@/lib/camp/posts";
 import { listRecipients } from "@/lib/camp/broadcast";
 import { listBroadcasts, smsUse } from "@/lib/camp/sms-log";
 import { listScheduled } from "@/lib/camp/scheduled";
@@ -42,7 +43,7 @@ export default async function TextsPage({ params, searchParams }: { params: Prom
   // No phone numbers go to the browser: first names, payment and app status only.
   return (
     <div className="flex flex-col gap-6">
-      <TextsView camp={camp} recipients={recipients.map(({ full_name, status, app }) => ({ full_name, status, app }))} use={use} broadcasts={broadcasts} balance={balance} audience={to === "noapp" || to === "owing" || to === "paid" ? to : "all"} />
+      <TextsView camp={camp} link={postLink(camp.slug)} recipients={recipients.map(({ full_name, status, app }) => ({ full_name, status, app }))} use={use} broadcasts={broadcasts} balance={balance} audience={to === "noapp" || to === "owing" || to === "paid" ? to : "all"} />
       <ScheduledList campId={camp.id} waiting={scheduled.waiting} done={scheduled.done} />
       <LeadersMessage campId={camp.id} codes={leaders[0]?.codes ?? 0} phones={leaders[0]?.phones ?? 0} />
     </div>

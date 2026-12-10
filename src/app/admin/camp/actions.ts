@@ -18,6 +18,7 @@ import { setReporting } from "@/lib/camp/complaints";
 import { placesState } from "@/components/camp/places";
 import { dismissDuplicates } from "@/lib/camp/duplicates";
 import { moveRooms, planMove } from "@/lib/camp/room-move";
+import { uploadPostPhoto } from "@/lib/camp/posts";
 import { syncKeyOps, type KeyOp } from "@/lib/camp/room-keys";
 import { appDetails, sendBroadcast, sendLeaderToPerson, sendToPeople, type Audience, type Delivery } from "@/lib/camp/broadcast";
 import { notifyLeaders, pushMany } from "@/lib/camp/notify";
@@ -796,25 +797,35 @@ export async function leaderMessageAction(campId: string, registrationId: string
 }
 
 /** Texts: one message to everyone registered, or part of them. appFirst: app notifications for people with the app. */
-export async function broadcastAction(campId: string, audience: Audience, message: string, how: Delivery) {
+/** One photo for a message, already shrunk on the phone. */
+export async function uploadPostPhotoAction(form: FormData) {
+  return run(async () => {
+    await requireCampRole("coordinator");
+    const file = form.get("photo");
+    if (!(file instanceof Blob)) throw new CampError("Add the photo again.");
+    return uploadPostPhoto(new Uint8Array(await file.arrayBuffer()));
+  });
+}
+
+export async function broadcastAction(campId: string, audience: Audience, message: string, how: Delivery, photos: string[] = []) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
     await once(staff.email, "broadcastAction", [campId, audience, message]);
     const camp = await getCamp(String(campId));
     if (!camp) throw new CampError("Unknown camp.");
-    const r = await sendBroadcast(staff.email, camp, audience, message, how);
+    const r = await sendBroadcast(staff.email, camp, audience, message, how, photos);
     revalidatePath(`/admin/camp/${camp.id}/texts`);
     return r;
   });
 }
 
 /** Texts: schedule a message for later. `sendAtGhana` is "YYYY-MM-DDTHH:mm" in Ghana time (the same as UTC). */
-export async function scheduleBroadcastAction(campId: string, audience: Audience, message: string, how: Delivery, sendAtGhana: string) {
+export async function scheduleBroadcastAction(campId: string, audience: Audience, message: string, how: Delivery, sendAtGhana: string, photos: string[] = []) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
     await once(staff.email, "scheduleBroadcastAction", [campId, audience, message, how, sendAtGhana]);
     const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(sendAtGhana)) ? `${sendAtGhana}:00Z` : "";
-    const r = await scheduleMessage(staff.email, String(campId), { audience, message: String(message), how, sendAt: at });
+    const r = await scheduleMessage(staff.email, String(campId), { audience, message: String(message), how, sendAt: at, photos });
     revalidatePath(`/admin/camp/${campId}/texts`);
     return r;
   });

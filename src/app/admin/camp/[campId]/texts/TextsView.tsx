@@ -12,6 +12,7 @@ const n = (x: number) => x.toLocaleString("en-GB");
 /** The Texts page itself, given its data (the page loads it; kept apart so it can be shown with sample data). */
 export function TextsView({
   camp,
+  link,
   recipients,
   use,
   broadcasts,
@@ -19,6 +20,8 @@ export function TextsView({
   audience = "all",
 }: {
   camp: { id: string; name: string };
+  /** Where a long message or photos are read, for the text version. */
+  link: string;
   recipients: Pick<Recipient, "full_name" | "status" | "app">[];
   use: SmsUse[];
   broadcasts: Broadcast[];
@@ -48,6 +51,7 @@ export function TextsView({
       <Composer
         campId={camp.id}
         campName={camp.name}
+        link={link}
         balance={balance}
         initialAudience={audience}
         people={recipients.map((r) => ({ first: firstName(r.full_name), status: r.status, app: r.app }))}
