@@ -371,9 +371,11 @@ export async function getPoolBoard(campId: string, roomTypeId: string, gender: G
 
 /** The attendee's own room and the first names of the people sharing it. */
 export async function getMyRoom(registrationId: string): Promise<MyRoom | null> {
-  const rows = await query<{ label: string; room_type_name: string; block_name: string | null; full_name: string | null }>(
+  const rows = await query<{ label: string; room_type_name: string; block_name: string | null; full_name: string | null; phone: string | null }>(
     "app",
-    `SELECT x.label, t.name AS room_type_name, bl.name AS block_name, other.full_name
+    // Never a child's or under-18's number, nor their parent's.
+    `SELECT x.label, t.name AS room_type_name, bl.name AS block_name, other.full_name,
+       CASE WHEN other.phone LIKE 'child:%' OR COALESCE(other.guardian_phone, '') <> '' THEN NULL ELSE other.phone END AS phone
      FROM camp_room_assignments a
      JOIN camp_rooms x ON x.id = a.room_id
      JOIN camp_room_types t ON t.id = x.room_type_id
@@ -389,6 +391,7 @@ export async function getMyRoom(registrationId: string): Promise<MyRoom | null> 
     room_type_name: rows[0].room_type_name,
     block_name: rows[0].block_name,
     roommates: rows.filter((r) => r.full_name).map((r) => r.full_name!.split(" ")[0]),
+    contacts: rows.filter((r) => r.full_name).map((r) => ({ name: r.full_name!, phone: r.phone })),
   };
 }
 

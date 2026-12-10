@@ -33,6 +33,7 @@ import { unreadCount } from "@/lib/camp/inbox";
 import { isFullName } from "@/lib/camp/names";
 import { PendingJoin } from "./PendingJoin";
 import { RoomHeadline } from "./RoomHeadline";
+import { Roommates } from "./Roommates";
 import { BeforeCamp } from "./BeforeCamp";
 
 const PAYMENT_LABELS = { pending: "Processing", success: "Paid", failed: "Not completed" } as const;
@@ -340,6 +341,8 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
           }}
         />
       )}
+
+      {room && roomShown && <Roommates people={room.contacts} />}
 
       {open.map((r) => (
         <p key={r.id} className="flex items-center gap-3 rounded-[10px] border border-stone-border bg-white px-4 py-2 text-sm">

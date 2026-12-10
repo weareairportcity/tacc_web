@@ -230,7 +230,10 @@ describe("what people see", () => {
     const { roomIds: [room], people: [a, b, c] } = await setup(3);
     expect(await getMyRoom(a.id)).toBeNull();
     for (const p of [a, b, c]) await assignPerson(ACTOR, room, p.id);
-    expect(await getMyRoom(a.id)).toEqual({ label: "A1", room_type_name: "Hostel", block_name: null, roommates: ["Person2", "Person3"] });
+    expect(await getMyRoom(a.id)).toMatchObject({ label: "A1", room_type_name: "Hostel", block_name: null, roommates: ["Person2", "Person3"] });
+    // Each roommate comes with a number to call; a parent's or a child's never does.
+    const { contacts } = (await getMyRoom(a.id))!;
+    expect(contacts.map((c) => /^233\d{9}$/.test(c.phone ?? ""))).toEqual([true, true]);
   });
 
   it("gives the coordinator pools, waiting groups and unmatched people", async () => {

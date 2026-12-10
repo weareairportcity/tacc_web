@@ -332,4 +332,12 @@ export type WaitingGroup = {
 export type WaitingPerson = { id: string; full_name: string; fellowship: string; any_room: 0 | 1 };
 
 /** What an attendee sees once placed. */
-export type MyRoom = { label: string; room_type_name: string; block_name: string | null; roommates: string[] };
+export type MyRoom = {
+  label: string;
+  room_type_name: string;
+  block_name: string | null;
+  /** First names of the others in the room. */
+  roommates: string[];
+  /** The same people with the number to call them on; none for under-18s. */
+  contacts: { name: string; phone: string | null }[];
+};
