@@ -93,6 +93,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "room_type.update": "edited a room type",
   "room_type.delete": "deleted a room type",
   "room_type.places_left": "updated places left",
+  "room.move_gender": "moved rooms to the other gender",
 };
 
 /** Names we still store after a wipe, which must not be shown as a person. */

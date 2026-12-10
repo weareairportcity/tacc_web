@@ -14,6 +14,7 @@ import { placesLeft, remainingBeds } from "@/components/camp/places";
 import { deleteRoomBlockAction, deleteRoomTypeAction, saveRoomBlockAction, saveRoomTypeAction, setPlacesLeftAction, planPlacesAction, applyPlacesAction } from "../../actions";
 import type { PlacesPlan } from "@/lib/camp/rooms";
 import { Stepper } from "./AllRooms";
+import { MoveRooms } from "./MoveRooms";
 
 const ghost =
   "cm-press inline-flex h-10 items-center gap-2 rounded-full border border-stone-border bg-white px-4 text-[13px] font-medium text-ink-black transition-colors hover:border-stone-muted";
@@ -35,6 +36,7 @@ const venueOf = (left: number | null, total: number | null): Venue =>
 export function RoomTypesTab({ campId, roomTypes, blocks }: { campId: string; roomTypes: RoomType[]; blocks: RoomBlock[] }) {
   const toast = useToast();
   const [places, setPlaces] = useState<{ type: RoomType; gender: Gender } | null>(null);
+  const [move, setMove] = useState<{ typeId: string; from: Gender; suggest: number } | null>(null);
   const [edit, setEdit] = useState<{ id: string | null; name: string; price: string; capacity: number; subtext: string } | null>(null);
   const [blockEdit, setBlockEdit] = useState<{ type: RoomType; id: string | null; name: string } | null>(null);
   const [pending, start] = useOneAtATime();
@@ -177,6 +179,14 @@ export function RoomTypesTab({ campId, roomTypes, blocks }: { campId: string; ro
                         </span>
                         <button
                           type="button"
+                          onClick={() => setMove({ typeId: t.id, from: g, suggest: 0 })}
+                          aria-label={`Move ${who(g).toLowerCase()}'s rooms in ${t.name} to ${g === "male" ? "women" : "men"}`}
+                          className="cm-press h-9 flex-none rounded-full px-3 text-[13px] font-medium text-warm-gray hover:bg-stone-canvas hover:text-soot"
+                        >
+                          Move
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setPlaces({ type: t, gender: g })}
                           aria-label={`Change places left for ${who(g).toLowerCase()} in ${t.name}`}
                           className="cm-press -mr-2 h-9 flex-none rounded-full px-3 text-[13px] font-medium text-cyan-deep hover:bg-cyan-tint"
@@ -202,8 +212,13 @@ export function RoomTypesTab({ campId, roomTypes, blocks }: { campId: string; ro
           blocks={blocks.filter((b) => b.room_type_id === places.type.id)}
           onClose={() => setPlaces(null)}
           onSave={(value, total, asRooms) => savePlaces(places.type, places.gender, value, total, asRooms)}
+          onMove={(suggest) => {
+            setMove({ typeId: places.type.id, from: places.gender === "male" ? "female" : "male", suggest });
+            setPlaces(null);
+          }}
         />
       )}
+      {move && <MoveRooms key={`${move.typeId}.${move.from}`} roomTypeId={move.typeId} from={move.from} suggest={move.suggest} onClose={() => setMove(null)} />}
       {blockEdit && <BlockSheet key={`${blockEdit.type.id}.${blockEdit.id ?? "new"}`} draft={blockEdit} onClose={() => setBlockEdit(null)} />}
       {edit && <EditTypeSheet campId={campId} draft={edit} onClose={() => setEdit(null)} canDelete={!!edit.id} />}
     </div>
@@ -228,11 +243,13 @@ function PlacesSheet({
   blocks,
   onClose,
   onSave,
+  onMove,
 }: {
   type: RoomType;
   gender: Gender;
   pending: boolean;
   blocks: RoomBlock[];
+  onMove: (rooms: number) => void;
   onClose: () => void;
   onSave: (value: number | null, total: number | null, asRooms?: boolean) => void;
 }) {
@@ -388,6 +405,9 @@ function PlacesSheet({
             There are {countWord(plan.rooms.length, "room", "rooms")} ({countWord(plan.beds, "bed", "beds")}) for {who(gender).toLowerCase()} now, and {countWord(roomsN, "room", "rooms")} ({countWord(plan.target, "bed", "beds")}) are on sale. Add{" "}
             {plan.add.length === 1 ? "this room" : "these rooms"} so every place has a bed.
           </p>
+          <button type="button" onClick={() => onMove(plan.add.length)} className="cm-press self-start rounded-full border border-stone-border bg-white px-4 py-2 text-left text-[13px] font-medium text-cyan-deep">
+            Move {plan.add.length === 1 ? "a room" : "rooms"} from {gender === "male" ? "women" : "men"} instead
+          </button>
           <div role="group" aria-label="How to number them" className="grid grid-cols-2 gap-1 rounded-full border border-stone-border bg-white p-1">
             {([[false, "Number them for me"], [true, "I'll type the numbers"]] as const).map(([t, label]) => (
               <button

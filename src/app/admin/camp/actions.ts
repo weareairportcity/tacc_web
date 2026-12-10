@@ -17,6 +17,7 @@ import { createCamp, getCamp, setAppSwitch, setCampPhoto, setRegistrationOpen, s
 import { setReporting } from "@/lib/camp/complaints";
 import { placesState } from "@/components/camp/places";
 import { dismissDuplicates } from "@/lib/camp/duplicates";
+import { moveRooms, planMove } from "@/lib/camp/room-move";
 import { syncKeyOps, type KeyOp } from "@/lib/camp/room-keys";
 import { appDetails, sendBroadcast, sendLeaderToPerson, sendToPeople, type Audience, type Delivery } from "@/lib/camp/broadcast";
 import { notifyLeaders, pushMany } from "@/lib/camp/notify";
@@ -307,6 +308,23 @@ export async function applyPlacesAction(roomTypeId: string, gender: Gender, room
   const r = await run(async () => {
     const staff = await requireCampRole("coordinator");
     return applyPlaces(staff.email, String(roomTypeId), gender, Number(rooms), Array.isArray(adds) ? adds : [], Array.isArray(removeIds) ? removeIds : []);
+  });
+  if (r.ok) revalidatePath("/admin/camp", "layout");
+  return r;
+}
+
+export async function planMoveAction(roomTypeId: string, from: Gender, roomIds: string[]) {
+  return run(async () => {
+    await requireCampRole("coordinator");
+    return planMove(String(roomTypeId), from, Array.isArray(roomIds) ? roomIds : []);
+  });
+}
+
+/** Moves rooms to the other gender, with the people in them re-placed. */
+export async function moveRoomsAction(roomTypeId: string, from: Gender, roomIds: string[]) {
+  const r = await run(async () => {
+    const staff = await requireCampRole("coordinator");
+    return moveRooms(staff.email, String(roomTypeId), from, Array.isArray(roomIds) ? roomIds : []);
   });
   if (r.ok) revalidatePath("/admin/camp", "layout");
   return r;

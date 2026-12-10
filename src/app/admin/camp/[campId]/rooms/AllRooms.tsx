@@ -12,6 +12,7 @@ import { useToast } from "@/components/camp/toast";
 import { ErrorText, Field, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 import { assignPersonAction, deleteRoomAction, importRoomsAction, reserveRoomAction, saveRoomAction, unassignAction } from "../../actions";
+import { MoveRooms } from "./MoveRooms";
 import { Arrived, BedBar } from "./Beds";
 import { PersonLink } from "@/components/camp/shell/PersonOnThisPage";
 
@@ -39,6 +40,7 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
   const [q, setQ] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [importing, setImporting] = useState(false);
+  const [moving, setMoving] = useState<{ typeId: string; from: "male" | "female"; id: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState("");
   const [pending, start] = useOneAtATime();
@@ -233,6 +235,7 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
         })
       )}
 
+      {moving && <MoveRooms key={moving.id} roomTypeId={moving.typeId} from={moving.from} start={[moving.id]} onClose={() => setMoving(null)} />}
       <Sheet
         open={!!draft}
         onClose={close}
@@ -295,6 +298,18 @@ export function AllRooms({ campId, rooms, roomTypes, blocks }: { campId: string;
                   {editing.reserved_at ? "Open it" : "Reserve"}
                 </button>
               </section>
+            )}
+            {editing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMoving({ typeId: editing.room_type_id, from: editing.gender, id: editing.id });
+                  close();
+                }}
+                className="cm-press self-start rounded-full border border-stone-border bg-white px-4 py-2.5 text-[13px] font-medium"
+              >
+                Move this room to {editing.gender === "male" ? "women" : "men"}
+              </button>
             )}
             {editing && editing.occupants.length > 0 && (
               <section className="flex flex-col">
