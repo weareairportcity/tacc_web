@@ -282,6 +282,8 @@ export type GroupMember = {
   full_name: string;
   fellowship: string;
   joined_at: string;
+  /** The room they have a bed in; a group can end up across two rooms. */
+  room_id?: string | null;
 };
 
 export type Group = {

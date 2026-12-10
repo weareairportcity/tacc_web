@@ -42,5 +42,7 @@ describe("check-in filling", () => {
     await assignPerson(ACTOR, ids.B1, people[4].id);
     expect((await roomOnCheckIn(ACTOR, people[2].id)).label).toBe("B2");
     for (const p of [people[1], people[3]]) expect(await roomOnCheckIn(ACTOR, p.id)).toMatchObject({ label: "B2", placed: false });
+    // The roommates page tells who is really in their room from each member's bed.
+    expect((await getGroupFor(people[1].id))!.members.map((m) => m.room_id)).toEqual([ids.B2, ids.B2, ids.B2]);
   });
 });

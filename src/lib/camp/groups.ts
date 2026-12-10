@@ -47,8 +47,9 @@ async function loadGroup(where: string, params: unknown[]): Promise<Group | null
   if (!row) return null;
   const members = await query<GroupMember>(
     "app",
-    `SELECT m.registration_id, r.full_name, r.fellowship, m.joined_at
+    `SELECT m.registration_id, r.full_name, r.fellowship, m.joined_at, a.room_id
      FROM camp_group_members m JOIN camp_registrations r ON r.id = m.registration_id
+     LEFT JOIN camp_room_assignments a ON a.registration_id = r.id
      WHERE m.group_id = ? ORDER BY m.joined_at, m.rowid`,
     [row.id],
   );
