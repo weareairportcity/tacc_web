@@ -3,6 +3,7 @@ import { query } from "@/lib/cf";
 import { formatCode, generateCode, hashCode, normalizeCode } from "@/lib/camp/codes";
 import { allow } from "@/lib/camp/rate-limit";
 import {
+  registrationOpen,
   cancelRegistration,
   findByCode,
   getRegistration,
@@ -11,6 +12,7 @@ import {
   resetCode,
 } from "@/lib/camp/registrations";
 import { createRoomType, deleteRoomType } from "@/lib/camp/rooms";
+import { getCamp, setRegistrationOpen } from "@/lib/camp/camps";
 import { ACTOR, attendee, openCamp, registered } from "./helpers";
 
 describe("registering", () => {
@@ -147,5 +149,18 @@ describe("phone numbers", () => {
     expect(normalizePhone("551112222")).toBe("233551112222");
     expect(normalizePhone("05511122")).toBeNull();
     expect(normalizePhone("")).toBeNull();
+  });
+});
+
+describe("the registration switch", () => {
+  it("opens or closes registration whatever the dates say, and never opens a draft", async () => {
+    const { camp } = await openCamp();
+    const after = "2099-01-01";
+    expect(registrationOpen(camp, after)).toBe(false);
+    await setRegistrationOpen(ACTOR, camp.id, true);
+    expect(registrationOpen((await getCamp(camp.id))!, after)).toBe(true);
+    await setRegistrationOpen(ACTOR, camp.id, false);
+    expect(registrationOpen((await getCamp(camp.id))!)).toBe(false);
+    expect(registrationOpen({ ...camp, status: "draft", registration_switch: "open" })).toBe(false);
   });
 });

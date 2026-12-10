@@ -65,6 +65,7 @@ describe("camp migrations", () => {
     await apply();
     expect(await tables()).toEqual(expected);
 
+    await down("0052_camp_registration_switch");
     await down("0051_camp_key_offline");
     expect(await tables()).toEqual(withDismissals);
     await down("0050_camp_duplicate_dismissals");

@@ -171,7 +171,7 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
   ];
 
   const dates = [
-    phase !== "closed" && { label: phase === "upcoming" ? "Registration opens" : "Registration closes", date: phase === "upcoming" ? camp.registration_opens_on : camp.registration_closes_on },
+    phase !== "closed" && !camp.registration_switch && { label: phase === "upcoming" ? "Registration opens" : "Registration closes", date: phase === "upcoming" ? camp.registration_opens_on : camp.registration_closes_on },
     { label: "Payment due", date: camp.payment_due_on },
     { label: "Roommates by", date: camp.roommate_deadline_on },
     { label: "Camp", date: camp.starts_on },

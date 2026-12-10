@@ -22,6 +22,8 @@ export type Camp = {
   ends_on: string;
   registration_opens_on: string;
   registration_closes_on: string;
+  /** Set by a coordinator to open or close registration whatever the dates say. */
+  registration_switch?: "open" | "closed" | null;
   payment_due_on: string;
   roommate_deadline_on: string;
   /**

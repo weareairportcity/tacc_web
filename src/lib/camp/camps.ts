@@ -11,7 +11,7 @@ import { CAMP_PHOTOS, CAMP_STATUSES, CampError, type Camp, type CampInput, type 
 
 const COLUMNS = `id, created_at, name, slug, venue, starts_on, ends_on, registration_opens_on,
   registration_closes_on, payment_due_on, roommate_deadline_on, fee_bps, momo_fee_bps, status,
-  logo_url, logo_credit, banner_url, banner_credit, venue_photo_url, venue_photo_credit, shirt_paid_only, shirts_on, help_phone, app_required, leader_reminders, details_required, half_price_day, reporting`;
+  logo_url, logo_credit, banner_url, banner_credit, venue_photo_url, venue_photo_credit, shirt_paid_only, shirts_on, help_phone, app_required, leader_reminders, details_required, half_price_day, reporting, registration_switch`;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const ID = /^[0-9a-f-]{36}$/i;
@@ -195,6 +195,17 @@ export async function setShirtsOn(actor: string, id: string, on: boolean) {
   await batch("app", [
     { sql: "UPDATE camps SET shirts_on = ? WHERE id = ?", params: [on ? 1 : 0, id] },
     auditStatement({ actor, campId: id, action: "camp.shirts", entity: "camp", entityId: id, before: { shirts_on: before.shirts_on }, after: { shirts_on: on ? 1 : 0 } }),
+  ]);
+}
+
+/** Settings: open or close registration by hand. */
+export async function setRegistrationOpen(actor: string, id: string, open: boolean) {
+  const before = await getCamp(id);
+  if (!before) throw new CampError("Unknown camp.");
+  const next = open ? "open" : "closed";
+  await batch("app", [
+    { sql: "UPDATE camps SET registration_switch = ? WHERE id = ?", params: [next, id] },
+    auditStatement({ actor, campId: id, action: "camp.registration", entity: "camp", entityId: id, before: { registration_switch: before.registration_switch ?? null }, after: { registration_switch: next } }),
   ]);
 }
 

@@ -13,7 +13,7 @@ import { leaderAccounts, newLeaderCode, turnOffLeaderCode } from "@/lib/camp/lea
 import { batch } from "@/lib/cf";
 import { auditStatement } from "@/lib/camp/audit";
 import { requireCampRole } from "@/lib/camp/auth";
-import { createCamp, getCamp, setAppSwitch, setCampPhoto, setShirtPaidOnly, setShirtsOn, updateCamp, setHelpPhone, type AppSwitch } from "@/lib/camp/camps";
+import { createCamp, getCamp, setAppSwitch, setCampPhoto, setRegistrationOpen, setShirtPaidOnly, setShirtsOn, updateCamp, setHelpPhone, type AppSwitch } from "@/lib/camp/camps";
 import { setReporting } from "@/lib/camp/complaints";
 import { placesState } from "@/components/camp/places";
 import { dismissDuplicates } from "@/lib/camp/duplicates";
@@ -176,6 +176,16 @@ export async function setShirtRuleAction(campId: string, on: boolean) {
     await setShirtPaidOnly(staff.email, String(campId), on === true);
     return null;
   });
+}
+
+export async function setRegistrationOpenAction(campId: string, open: boolean) {
+  const r = await run(async () => {
+    const staff = await requireCampRole("coordinator");
+    await setRegistrationOpen(staff.email, String(campId), open === true);
+    return null;
+  });
+  if (r.ok) revalidatePath("/camps", "layout");
+  return r;
 }
 
 /** Complaints: whether people can send a report now. */

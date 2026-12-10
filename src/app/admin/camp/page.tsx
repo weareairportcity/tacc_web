@@ -19,7 +19,7 @@ function campState(camp: Camp) {
   if (camp.status === "archived") return "Archived";
   const phase = registrationPhase(camp);
   if (phase === "upcoming") return `Registration opens ${formatDate(camp.registration_opens_on)}`;
-  if (phase === "open") return `Registration open · closes ${formatDate(camp.registration_closes_on)}`;
+  if (phase === "open") return camp.registration_switch ? "Registration open" : `Registration open · closes ${formatDate(camp.registration_closes_on)}`;
   return "Registration closed";
 }
 

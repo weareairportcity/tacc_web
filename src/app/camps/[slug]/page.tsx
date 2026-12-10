@@ -58,7 +58,7 @@ export default async function CampLanding({ params, searchParams }: { params: Pr
         )}
         {phase === "open" && (
           <StatusLine dot="live" strong="Registration is open">
-            closes in {daysUntil(camp.registration_closes_on)} days
+            {daysUntil(camp.registration_closes_on) > 0 ? `closes in ${daysUntil(camp.registration_closes_on)} days` : null}
           </StatusLine>
         )}
         {phase === "upcoming" && (

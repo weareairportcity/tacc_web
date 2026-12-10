@@ -60,12 +60,15 @@ export function normalizePhone(raw: string): string | null {
 }
 
 export function registrationOpen(camp: Camp, today = todayInGhana()) {
-  return camp.status === "open" && today >= camp.registration_opens_on && today <= camp.registration_closes_on;
+  if (camp.status !== "open") return false;
+  // A coordinator's switch (Settings) wins over the dates.
+  if (camp.registration_switch) return camp.registration_switch === "open";
+  return today >= camp.registration_opens_on && today <= camp.registration_closes_on;
 }
 
 /** Where a camp is in its registration window, for what attendees see. */
 export function registrationPhase(camp: Camp, today = todayInGhana()): "upcoming" | "open" | "closed" {
-  if (camp.status === "open" && today < camp.registration_opens_on) return "upcoming";
+  if (camp.status === "open" && !camp.registration_switch && today < camp.registration_opens_on) return "upcoming";
   return registrationOpen(camp, today) ? "open" : "closed";
 }
 

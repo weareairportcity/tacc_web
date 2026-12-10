@@ -11,6 +11,8 @@ import { CampPhotos } from "./CampPhotos";
 import { HelpPhone } from "./HelpPhone";
 import { ShirtRule } from "./ShirtRule";
 import { AppRules } from "./AppRules";
+import { RegistrationSwitch } from "./RegistrationSwitch";
+import { registrationOpen } from "@/lib/camp/registrations";
 import { SummaryPhone } from "./SummaryPhone";
 import { PaymentSwitch } from "../../PaymentSwitch";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
@@ -46,6 +48,9 @@ export default async function CampSettingsPage({ params }: { params: Promise<{ c
       <header className="pb-6">
         <h1 className={`${headlineClass} text-[34px]`}>Settings</h1>
       </header>
+      <Section title="Registration" text="Whether new people can register right now.">
+        <RegistrationSwitch campId={camp.id} open={registrationOpen(camp)} draft={camp.status !== "open"} />
+      </Section>
       <Section title="The camp" text="Name, dates and whether it's live.">
         <CampForm camp={camp} />
       </Section>

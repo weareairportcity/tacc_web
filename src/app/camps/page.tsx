@@ -76,7 +76,7 @@ function CampCard({ camp }: { camp: Camp }) {
       <span className="flex flex-col gap-3 p-5">
       {phase === "open" ? (
         <StatusLine dot="live" strong="Registration open">
-          closes {formatDate(camp.registration_closes_on)}
+          {daysUntil(camp.registration_closes_on) > 0 ? `closes ${formatDate(camp.registration_closes_on)}` : null}
         </StatusLine>
       ) : (
         <StatusLine icon={Clock} strong={`Registration opens ${formatDate(camp.registration_opens_on)}`}>
