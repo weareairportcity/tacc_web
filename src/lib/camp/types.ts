@@ -24,6 +24,8 @@ export type Camp = {
   registration_closes_on: string;
   /** Set by a coordinator to open or close registration whatever the dates say. */
   registration_switch?: "open" | "closed" | null;
+  /** The venue's exact pin on Google Maps, if one was set. */
+  map_url?: string | null;
   payment_due_on: string;
   roommate_deadline_on: string;
   /**

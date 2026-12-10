@@ -138,7 +138,7 @@ export default async function CampLanding({ params, searchParams }: { params: Pr
           <VenuePhoto camp={camp} className="h-[200px]" />
           {camp.venue && (
             <a
-              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(camp.venue)}`}
+              href={camp.map_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(camp.venue)}`}
               target="_blank"
               rel="noreferrer"
               className={`${secondaryButtonClass} h-12 self-start px-5`}
