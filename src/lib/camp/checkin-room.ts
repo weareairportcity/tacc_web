@@ -5,7 +5,9 @@ import { fillOrder } from "./room-order";
 
 /**
  * Checking someone in gives them a bed. Someone already in a room (they made
- * one, or a friend's group link put them in one) just keeps it. Everyone else
+ * one, or a friend's group link put them in one) just keeps it. Someone in a
+ * roommate group is kept with it: they join their group's room, or else the
+ * whole group gets beds together at once (see groupRoom). Everyone else
  * goes into a venue room for their room type and gender with a free bed.
  * Rooms that already have people are filled before an empty one is opened,
  * the fullest first, so no room is left with only a few people in it. Between
@@ -29,8 +31,8 @@ async function placedRoom(registrationId: string) {
   return row?.label ?? null;
 }
 
-/** The next room with a free bed for this room type and gender, in the order above. */
-export async function fillingRoom(campId: string, roomTypeId: string, gender: string): Promise<Open | null> {
+/** Rooms with a free bed for this room type and gender, in the order above. */
+async function openRooms(campId: string, roomTypeId: string, gender: string): Promise<Open[]> {
   const rooms = await query<Open>(
     "app",
     `SELECT x.id, x.label, x.floor, x.capacity, (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id) AS taken FROM camp_rooms x
@@ -40,8 +42,39 @@ export async function fillingRoom(campId: string, roomTypeId: string, gender: st
   );
   // Rooms in use first, fewest free beds first; then empty rooms. Floor order breaks ties.
   const free = (r: Open) => (r.taken > 0 ? r.capacity - r.taken : Number.MAX_SAFE_INTEGER);
-  rooms.sort((a, b) => free(a) - free(b) || fillOrder(gender, a, b));
-  return rooms[0] ?? null;
+  return rooms.sort((a, b) => free(a) - free(b) || fillOrder(gender, a, b));
+}
+
+/** The next room with a free bed for this room type and gender, in the order above. */
+export async function fillingRoom(campId: string, roomTypeId: string, gender: string): Promise<Open | null> {
+  return (await openRooms(campId, roomTypeId, gender))[0] ?? null;
+}
+
+/** Their group's paid members who have no bed yet (them first), and the rooms the others are in. */
+async function groupOf(registrationId: string) {
+  const members = await query<{ id: string; room_id: string | null }>(
+    "app",
+    `SELECT r.id, a.room_id FROM camp_group_members me
+     JOIN camp_group_members m ON m.group_id = me.group_id
+     JOIN camp_registrations r ON r.id = m.registration_id
+     LEFT JOIN camp_room_assignments a ON a.registration_id = r.id
+     WHERE me.registration_id = ? AND (r.status = 'fully_paid' OR a.room_id IS NOT NULL)
+     ORDER BY r.id <> me.registration_id, m.joined_at`,
+    [registrationId],
+  );
+  return { waiting: members.filter((m) => !m.room_id).map((m) => m.id), used: members.flatMap((m) => (m.room_id ? [m.room_id] : [])) };
+}
+
+/**
+ * Where a group goes: the room its members are already in, else the first room
+ * (in the order above) that fits everyone still waiting, else the one with the
+ * most free beds so as many as possible stay together.
+ */
+function groupRoom(rooms: Open[], need: number, used: string[]): Open | null {
+  const free = (r: Open) => r.capacity - r.taken;
+  const mates = (r: Open) => used.filter((id) => id === r.id).length;
+  const theirs = rooms.filter((r) => mates(r) > 0).sort((a, b) => mates(b) - mates(a))[0];
+  return theirs ?? rooms.find((r) => free(r) >= need) ?? [...rooms].sort((a, b) => free(b) - free(a))[0] ?? null;
 }
 
 /**
@@ -58,10 +91,16 @@ export async function roomOnCheckIn(actor: string, registrationId: string): Prom
     if (person.status !== "fully_paid") return { label: null, placed: false, warning: null };
 
     for (let attempt = 0; attempt < 3; attempt++) {
-      const room = await fillingRoom(person.camp_id, person.room_type_id, person.gender);
+      const group = await groupOf(person.id);
+      const rooms = await openRooms(person.camp_id, person.room_type_id, person.gender);
+      const room = group.waiting.length ? groupRoom(rooms, group.waiting.length, group.used) : (rooms[0] ?? null);
       if (!room) return { label: null, placed: false, warning: "Checked in, but every room for this type is full. A coordinator can place them." };
       try {
         await assignPerson(actor, room.id, person.id);
+        // Hold the rest of the group's beds now, before other check-ins take them.
+        for (const mate of group.waiting.filter((id) => id !== person.id).slice(0, room.capacity - room.taken - 1)) {
+          await assignPerson(actor, room.id, mate).catch((err) => console.error("check-in group", err));
+        }
         return { label: room.label, placed: true, warning: null };
       } catch (err) {
         // It filled up meanwhile (another check-in at the same moment): look again for the first room with a bed.
