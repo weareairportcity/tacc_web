@@ -82,7 +82,9 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
   const revealOn = new Date(Date.parse(`${camp.starts_on}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const local = (p: string) => (/^233\d{9}$/.test(p) ? `0${p.slice(3)}` : p);
   const choosing = todayInGhana() <= camp.roommate_deadline_on;
-  const others = group ? group.members.filter((m) => m.registration_id !== me.id).map((m) => m.full_name.split(" ")[0]) : [];
+  // Once they have a room, only the people really in it; their group until then.
+  const others = room ? room.roommates : group ? group.members.filter((m) => m.registration_id !== me.id).map((m) => m.full_name.split(" ")[0]) : [];
+  const together = room ? others.length + 1 : (group?.members.length ?? 0);
 
   const countdown =
     days > 0 ? (
@@ -113,7 +115,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
   );
 
   const roommatesSub = group
-    ? `${group.members.length} of ${group.capacity} in your group`
+    ? `${together} of ${group.capacity} in your ${room ? "room" : "group"}`
     : room
       ? `Placed in ${room.label}`
       : me.any_room
@@ -315,7 +317,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
                   ? `A coordinator placed you in ${room.label}.`
                   : "A coordinator has placed you."
                 : group
-                ? `With ${others.length ? others.join(", ") : "nobody yet"}. ${group.members.length} of ${group.capacity}${choosing && group.members.length < group.capacity ? `; friends can join until ${formatDay(camp.roommate_deadline_on)}` : ""}.`
+                ? `With ${others.length ? others.join(", ") : "nobody yet"}. ${together} of ${group.capacity}${choosing && together < group.capacity ? `; friends can join until ${formatDay(camp.roommate_deadline_on)}` : ""}.`
                 : me.any_room
                   ? "Any room is fine. We'll place you."
                   : choosing

@@ -129,8 +129,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
   const myRoom = group.members.find((m) => m.registration_id === me.id)?.room_id;
   const roomId = myRoom ?? group.members.find((m) => m.room_id)?.room_id;
   const here = group.members.filter((m) => (myRoom ? m.room_id === myRoom : !m.room_id || m.room_id === roomId));
-  const elsewhere = new Set(group.members.filter((m) => !here.includes(m)).map((m) => m.registration_id));
-  const left = elsewhere.size ? 0 : group.free;
+  const left = here.length < group.members.length ? 0 : group.free;
   // Their own group, then anyone else in the room, then the beds still free.
   const faces = [...here, ...others];
   const places = faces.length + left;
@@ -195,7 +194,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
       <section className="flex flex-col">
         <h2 className="mb-2 font-display text-xl tracking-[-0.017em]">In this group</h2>
         <ul className="flex flex-col">
-          {group.members.map((m) => (
+          {here.map((m) => (
             <li key={m.registration_id} className="flex min-h-[60px] items-center justify-between gap-3 border-t border-stone-border">
               <span className="flex flex-col">
                 <span className="text-base font-medium">
@@ -205,7 +204,6 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
                 <span className="text-[13px] text-warm-gray">
                   {m.fellowship}
                   {m.registration_id === group.owner_registration_id ? " · started the group" : ""}
-                  {elsewhere.has(m.registration_id) ? " · not in your room" : ""}
                 </span>
               </span>
               {isOwner && open && m.registration_id !== me.id && <RemoveMember slug={camp.slug} registrationId={m.registration_id} name={m.full_name} />}
