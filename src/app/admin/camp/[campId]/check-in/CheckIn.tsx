@@ -12,7 +12,7 @@ import { useToast } from "@/components/camp/toast";
 import { PersonCardSheet } from "@/components/camp/PersonCard";
 import { StackedBar, formatAccraClock, formatAccraDay, headlineClass, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
-import { arrivalsAction, findArrivalsAction, scannerScanAction, undoScanAction } from "../../actions";
+import { arrivalsAction, findArrivalsAction, giveKeyAction, scannerScanAction, undoScanAction } from "../../actions";
 import { useScanner } from "./camera";
 import { idOf, useOfflineScans, type Problem } from "./offline";
 import { EDGES, ScanCard, toneOf, type Result } from "./ScanCard";
@@ -208,13 +208,13 @@ export function CheckIn({
         moveOn();
         if (!r.ok) return show({ error: r.error, mode: m });
         if (r.data.refused !== undefined) return show({ error: r.data.refused, mode: m, person: r.data.person });
-        const { person, already, room } = r.data;
+        const { person, already, room, keyable, keyGiven } = r.data;
         if (!already) {
           bump(m, 1);
           moved(person, m, true);
           owe(person.id, m);
         }
-        show({ person, already, mode: m, warning: room?.warning ?? null });
+        show({ person, already, mode: m, warning: room?.warning ?? null, keyable, keyGiven });
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [campId, keepScan, owe, moveOn],
@@ -312,6 +312,15 @@ export function CheckIn({
       onNext={next}
       onUndo={undo}
       onDetails={setOpenedPerson}
+      onGiveKey={async (p) => {
+        if (!p.room_id) return "They don't have a room yet.";
+        try {
+          const r = await giveKeyAction(campId, p.room_id, p.id);
+          return r.ok ? null : r.error;
+        } catch {
+          return "No signal. Give the key from Keys when you're back online.";
+        }
+      }}
       onFind={() => {
         next();
         if (open) setSearching(true);

@@ -242,7 +242,7 @@ const heldMessage = (label: string, h: Holder | null) =>
  * people who've paid in full can be. Handing it to someone else moves it
  * from whoever had it.
  */
-export async function giveKey(actor: string, owner: string, campId: string, roomId: string, registrationId: string, scope: Scope) {
+export async function giveKey(actor: string, owner: string, campId: string, roomId: string, registrationId: string, scope: Scope, opts: { auto?: boolean } = {}) {
   const room = await roomFor(campId, roomId, scope);
   const [person] = await query<{ id: string; full_name: string; status: string; checked_in_at: string | null; price_pesewas: number; paid_pesewas: number; phone: string }>(
     "app",
@@ -281,11 +281,12 @@ export async function giveKey(actor: string, owner: string, campId: string, room
       action: "key.give",
       entity: "room",
       entityId: room.id,
-      after: { bearer_id: person.id, bearer_name: person.full_name, room: room.label },
+      after: { bearer_id: person.id, bearer_name: person.full_name, room: room.label, ...(opts.auto ? { first_in: true } : {}) },
     }),
   ]);
   const by = who(actor) ?? actor;
-  await tell(campId, {
+  // Given at check-in: the scanning phone shows it on the card, so the distributor isn't sent a notification for every room.
+  if (!opts.auto) await tell(campId, {
     title: `Key for ${room.label} handed over`,
     body: `${by} gave the key for room ${room.label} to ${person.full_name}.`,
     url: `/admin/camp/${campId}/keys?room=${room.id}`,

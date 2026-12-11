@@ -1,8 +1,8 @@
 "use client";
 
 import { scannedBy } from "@/lib/camp/scanned-by";
-import { useRef } from "react";
-import { Check, CloudOff, History, ScanLine, Search, Wallet, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { Check, CloudOff, History, KeyRound, ScanLine, Search, Wallet, X } from "lucide-react";
 import type { Arrival, RosterPerson, ScanMode } from "@/lib/camp/checkin";
 import { formatCedis } from "@/lib/camp/money";
 import { formatAccraClock, formatAccraDay, primaryButtonClass } from "@/components/camp/ui";
@@ -11,7 +11,7 @@ import type { Tone } from "./sound";
 
 export type Refused = { id: string; full_name: string; price_pesewas: number; paid_pesewas: number; status: string; early_pesewas?: number };
 export type Result =
-  | { person: Arrival; already: boolean; mode: ScanMode; warning?: string | null }
+  | { person: Arrival; already: boolean; mode: ScanMode; warning?: string | null; keyable?: boolean; keyGiven?: boolean }
   // Kept on the phone with no signal. `person` is from the phone's copy of the list, if it knows them.
   | { kept: true; person: RosterPerson | null; already: boolean; key: string | null; mode: ScanMode }
   | { error: string; mode: ScanMode; person?: Refused | null };
@@ -62,6 +62,68 @@ function Line({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
+const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
+
+/**
+ * Their room's key, right after the scan: who has it, or one tap to hand it to them now.
+ * Nothing is recorded until the distributor taps.
+ */
+function RoomKey({ person, firstIn, offer, onGive }: { person: Arrival; firstIn: boolean; offer: boolean; onGive?: (p: Arrival) => Promise<string | null> }) {
+  const [state, setState] = useState<"idle" | "busy" | "given">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const holder = state === "given" ? person.full_name : person.key_bearer_name;
+  if (firstIn) {
+    return (
+      <p className="flex items-center gap-2.5 rounded-[12px] bg-[#086e08]/10 p-3 text-[15px] leading-snug">
+        <KeyRound className="h-5 w-5 flex-none text-[#086e08]" strokeWidth={2} aria-hidden="true" />
+        <span>
+          <strong className="font-semibold">First in {person.room_label}. Hand {first(person.full_name)} the key.</strong> They&apos;re the room rep now.
+        </span>
+      </p>
+    );
+  }
+  if (holder) {
+    return (
+      <Line label="Room key">
+        <span className="flex items-center gap-2">
+          {state === "given" && <Check className="h-4 w-4 flex-none text-[#086e08]" strokeWidth={2.6} aria-hidden="true" />}
+          {holder === person.full_name ? (state === "given" ? `Given to ${first(person.full_name)}` : `${first(person.full_name)} has it`) : `With ${holder}`}
+        </span>
+      </Line>
+    );
+  }
+  if (!offer || !onGive) return null;
+  const give = async () => {
+    setState("busy");
+    setError(null);
+    const err = await onGive(person);
+    if (err) {
+      setError(err);
+      setState("idle");
+    } else setState("given");
+  };
+  return (
+    <div className="border-t border-stone-border pt-2.5">
+      <p className="text-[13px] text-warm-gray">Room key · nobody has it yet</p>
+      <button
+        type="button"
+        onClick={give}
+        disabled={state === "busy"}
+        aria-busy={state === "busy"}
+        className="cm-press mt-2 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-ink-black bg-white px-4 text-[15px] font-medium disabled:opacity-60"
+      >
+        <KeyRound className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
+        {state === "busy" ? "Giving the key…" : `Give the key for ${person.room_label} to ${first(person.full_name)}`}
+      </button>
+      {error && (
+        <p role="alert" className="mt-2 text-sm leading-snug text-[#bd2c1a]">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 const when = (at: string) => {
   const today = formatAccraDay(new Date().toISOString());
   const day = formatAccraDay(at);
@@ -82,6 +144,7 @@ export function ScanCard({
   onUndo,
   onDetails,
   onFind,
+  onGiveKey,
 }: {
   result: Result;
   leader: boolean;
@@ -91,6 +154,8 @@ export function ScanCard({
   onUndo: (p: { id: string; full_name: string }, mode: ScanMode, key?: string | null) => void;
   onDetails: (id: string) => void;
   onFind: () => void;
+  /** Hands them their room's key. Resolves to an error, or null once it's recorded. */
+  onGiveKey?: (p: Arrival) => Promise<string | null>;
 }) {
   const card = useRef<HTMLElement>(null);
   const drag = useRef<{ y: number; t: number; dy: number } | null>(null);
@@ -200,6 +265,7 @@ export function ScanCard({
       <>
         <Big label="Room" value={p.room_label ?? "None yet"} side={p.room_block} />
         {result.warning && <p className="rounded-[12px] bg-st-part/20 p-3 text-sm leading-snug">{result.warning}</p>}
+        {p.room_label && <RoomKey person={p} firstIn={Boolean(result.keyGiven)} offer={Boolean(result.keyable && onGiveKey)} onGive={onGiveKey} />}
         {!leader && p.roommates && <Line label="Sharing with">{p.roommates}</Line>}
         {result.already && <p className="border-t border-stone-border pt-2.5 text-[15px] leading-snug">If someone else is holding this pass, ask for their name and search.</p>}
       </>

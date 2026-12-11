@@ -937,7 +937,7 @@ export async function scanAction(campId: string, tokenOrId: string, mode: ScanMo
     const staff = await requireCampRole("coordinator", "keys");
     const scope = scopeFor(staff);
     // No counts here: the scanning phone adds one itself, and asks for fresh counts every 20 s.
-    return markScan(staff.email, String(campId), scanTarget(tokenOrId), scanModeFor(staff, mode), scope);
+    return markScan(staff.email, String(campId), scanTarget(tokenOrId), scanModeFor(staff, mode), scope, null, teamOwner(staff));
   }, { quiet: true });
 }
 
@@ -970,7 +970,7 @@ export async function scannerScanAction(campId: string, tokenOrId: string, mode:
     const scope = scopeFor(staff);
     const id = scanTarget(tokenOrId);
     try {
-      const scanned = await markScan(staff.email, String(campId), id, scanModeFor(staff, mode), scope);
+      const scanned = await markScan(staff.email, String(campId), id, scanModeFor(staff, mode), scope, null, teamOwner(staff));
       return { ...scanned, person: noHealth(scanned.person) };
     } catch (err) {
       if (!(err instanceof CampError)) throw err;
@@ -1057,7 +1057,7 @@ export async function syncScansAction(campId: string, scans: { key: string; targ
         return [];
       }
     });
-    const results = [...bad, ...(await syncScans(staff.email, String(campId), good, scope))];
+    const results = [...bad, ...(await syncScans(staff.email, String(campId), good, scope, teamOwner(staff)))];
     // Scans kept with no signal are accepted already, so these people are told as they go up.
     const fresh = new Set(results.flatMap((r) => (r.ok && !r.already ? [r.key] : [])));
     after(async () => {

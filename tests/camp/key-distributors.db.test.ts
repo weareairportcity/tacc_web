@@ -72,6 +72,48 @@ describe("key distributors", () => {
     await expect(markScan("leader:keys:Ella Kabe", camp.id, owing.id, "checkin", scope)).rejects.toThrow(/left to pay|paid/i);
   });
 
+  it("give the key to the first person checked in to a room, offer it after, and take it back on Undo", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    await checkInOpens(camp.id);
+    const room = await createRoom(ACTOR, camp.id, { label: "F1", room_type_id: roomTypeId, gender: "female", capacity: 4 });
+    const old = await createRoom(ACTOR, camp.id, { label: "F2", room_type_id: roomTypeId, gender: "female", capacity: 4 });
+    const ama = await paidUp(camp, roomTypeId, { full_name: "Ama First", gender: "female" });
+    const esi = await paidUp(camp, roomTypeId, { full_name: "Esi Second", gender: "female" });
+    const yaa = await paidUp(camp, roomTypeId, { full_name: "Yaa Before", gender: "female" });
+    const efua = await paidUp(camp, roomTypeId, { full_name: "Efua After", gender: "female" });
+    await assignPerson(ACTOR, room, ama.id);
+    await assignPerson(ACTOR, room, esi.id);
+    await assignPerson(ACTOR, old, yaa.id);
+    await assignPerson(ACTOR, old, efua.id);
+    const { code, id } = await newLeaderCode(ACTOR, "keys", roomTypeId, "Ella Kabe");
+    await signInLeader(code);
+    const me = (await currentLeader())!;
+    const scope = scopeFor(me);
+    const owner = teamOwner(me);
+
+    // First in F1: they hold the key, and the scanning phone isn't sent a notification for it.
+    const first = await markScan(me.email, camp.id, ama.id, "checkin", scope, null, owner);
+    expect(first).toMatchObject({ keyGiven: true, keyable: false, person: { key_bearer_id: ama.id, key_bearer_name: "Ama First" } });
+    expect(await inbox(`leader:${id}`)).toEqual([]);
+    // Second in F1: the key is already out.
+    const second = await markScan(me.email, camp.id, esi.id, "checkin", scope, null, owner);
+    expect(second).toMatchObject({ keyGiven: false, keyable: false, person: { key_bearer_name: "Ama First" } });
+
+    // F2: someone checked in before this, with no key recorded. The next one isn't first in, so it's offered, not given.
+    await markScan(me.email, camp.id, yaa.id, "checkin", scope);
+    const later = await markScan(me.email, camp.id, efua.id, "checkin", scope, null, owner);
+    expect(later).toMatchObject({ keyGiven: false, keyable: true });
+
+    // Undo Ama's check-in: the key goes back to the distributors.
+    const { undoScan } = await import("@/lib/camp/checkin");
+    await undoScan(me.email, camp.id, ama.id, "checkin", scope);
+    expect((await listKeyRooms(camp.id, scope)).find((r) => r.label === "F1")!.holder).toBeNull();
+    expect((await keyHistory(camp.id, room, scope)).map((h) => [h.action, h.bearer])).toEqual([
+      ["take", "Ama First"],
+      ["give", "Ama First"],
+    ]);
+  });
+
   it("hand a checked-in person their room's key and take it back, with the history and everyone told", async () => {
     const { camp, roomTypeId } = await openCamp();
     const other = await createRoomType(ACTOR, camp.id, { name: "Two in a room with AC", price_pesewas: 160000, capacity: 2 });

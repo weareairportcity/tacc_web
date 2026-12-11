@@ -5,6 +5,7 @@ import { inScope as personInScope, scopeSql, type Scope } from "./scope";
 import { earlyBalance, earlyRefusal } from "./half-day";
 import { checkInRefusal, shirtRefusal } from "./shirts";
 import { roomOnCheckIn } from "./checkin-room";
+import { giveKey } from "./room-keys";
 import { daysUntil } from "./registrations";
 import { APP_STATE_SQL, type AppState } from "./app-first";
 import { CampError, type RegistrationStatus } from "./types";
@@ -23,6 +24,10 @@ export type ScanMode = "checkin" | "shirt";
 export type Arrival = {
   /** The key distributor their room was given to, if one. */
   key_owner?: string | null;
+  room_id?: string | null;
+  /** Who holds their room's key now, if anyone. */
+  key_bearer_id?: string | null;
+  key_bearer_name?: string | null;
   id: string;
   camp_id: string;
   full_name: string;
@@ -51,7 +56,10 @@ const SELECT = `SELECT r.id, r.camp_id, r.full_name, r.fellowship, r.pfcc, r.sta
     x.label AS room_label, bl.name AS room_block, r.health_notes, r.checked_in_at, r.checked_in_by, r.shirt_size, r.shirt_given_at, r.shirt_given_by, r.arrival_day, r.full_price_pesewas,
     (SELECT group_concat(o.full_name, ', ') FROM camp_room_assignments b JOIN camp_registrations o ON o.id = b.registration_id
        WHERE b.room_id = a.room_id AND b.registration_id <> r.id) AS roommates,
-    (SELECT ko.holder_name FROM camp_key_owners ko WHERE ko.room_id = a.room_id) AS key_owner
+    (SELECT ko.holder_name FROM camp_key_owners ko WHERE ko.room_id = a.room_id) AS key_owner,
+    a.room_id,
+    (SELECT kb.bearer_id FROM camp_room_keys kb WHERE kb.room_id = a.room_id) AS key_bearer_id,
+    (SELECT o.full_name FROM camp_room_keys kb JOIN camp_registrations o ON o.id = kb.bearer_id WHERE kb.room_id = a.room_id) AS key_bearer_name
   FROM camp_registrations r
   JOIN camp_room_types t ON t.id = r.room_type_id
   LEFT JOIN camp_room_assignments a ON a.registration_id = r.id
@@ -184,11 +192,11 @@ export async function refusedPerson(campId: string, registrationId: string, scop
 }
 
 /** Checks someone in, or marks their T-shirt given. `already` when it was done before. `at`: when, for a scan sent late. */
-export async function markScan(actor: string, campId: string, registrationId: string, mode: ScanMode, scope: Scope = ALL, at: string | null = null) {
+export async function markScan(actor: string, campId: string, registrationId: string, mode: ScanMode, scope: Scope = ALL, at: string | null = null, owner: string | null = null) {
   const person = await personFor(campId, registrationId, scope);
   if (person.status === "cancelled") throw new CampError(`${person.full_name}'s registration is cancelled.`);
   const done = mode === "checkin" ? person.checked_in_at : person.shirt_given_at;
-  if (done) return { person: forViewer(person, scope), already: true, room: null };
+  if (done) return { person: forViewer(person, scope), already: true, room: null, keyable: mode === "checkin" && keyable(person, scope), keyGiven: false };
   // Check-in opens the night before camp.
   if (mode === "checkin") {
     const [camp] = await query<{ starts_on: string; half_price_day: string }>("app", "SELECT starts_on, half_price_day FROM camps WHERE id = ?", [campId]);
@@ -225,11 +233,49 @@ export async function markScan(actor: string, campId: string, registrationId: st
   ]);
   // Checking in gives a bed: their own room if they have one, else one is found or opened for them.
   const room = mode === "checkin" ? await roomOnCheckIn(actor, person.id) : null;
-  const after = (await getArrival(person.id))!;
+  let after = (await getArrival(person.id))!;
+  // The first one checked in to a room holds its key.
+  const firstKey = mode === "checkin" && owner && (await firstIn(after, scope));
+  if (firstKey) {
+    try {
+      await giveKey(actor, owner, campId, after.room_id!, after.id, scope, { auto: true });
+      after = (await getArrival(person.id))!;
+    } catch (err) {
+      // Someone else got it at the same moment, or the room isn't this phone's: the card offers it instead.
+      if (!(err instanceof CampError)) console.error("first key", err);
+    }
+  }
   // A distributor checked in someone whose new bed is in another distributor's room: say who has that key.
   const elsewhere = room && scope.kind === "room_type" && scope.holder && after.key_owner && after.key_owner !== scope.holder;
   const told = elsewhere ? { ...room, warning: [room.warning, `Room ${after.room_label} is ${after.key_owner}'s. Direct them to ${after.key_owner} for the key.`].filter(Boolean).join(" ") } : room;
-  return { person: forViewer(after, scope), already: false, room: told };
+  return {
+    person: forViewer(after, scope),
+    already: false,
+    room: told,
+    keyable: mode === "checkin" && keyable(after, scope),
+    keyGiven: Boolean(firstKey && after.key_bearer_id === after.id),
+  };
+}
+
+/** No key holder yet, and nobody else in the room has checked in: they're the first in. */
+async function firstIn(p: Arrival, scope: Scope) {
+  if (!keyable(p, scope)) return false;
+  const [row] = await query<{ n: number }>(
+    "app",
+    `SELECT COUNT(*) AS n FROM camp_room_assignments a JOIN camp_registrations r ON r.id = a.registration_id
+     WHERE a.room_id = ? AND r.id <> ? AND r.checked_in_at IS NOT NULL`,
+    [p.room_id, p.id],
+  );
+  return (row?.n ?? 0) === 0;
+}
+
+/**
+ * The scanner can offer to hand them their room's key: they're checked in and paid, the room has
+ * no key holder yet, and the room is this phone's to give (a coordinator's, or this distributor's).
+ */
+function keyable(p: Arrival, scope: Scope) {
+  if (!p.room_id || p.key_bearer_id || !p.checked_in_at || p.status !== "fully_paid") return false;
+  return !(scope.kind === "room_type" && scope.holder && p.key_owner && p.key_owner !== scope.holder);
 }
 
 /**
@@ -264,6 +310,22 @@ export async function undoScan(actor: string, campId: string, registrationId: st
     { sql: `UPDATE camp_registrations SET ${at} = NULL, ${by} = NULL WHERE id = ? AND ${at} IS NOT NULL`, params: [person.id] },
     { sql: `UPDATE camp_scan_counts SET ${TALLY[mode]} = MAX(0, ${TALLY[mode]} - 1) WHERE camp_id = ? AND changes() = 1`, params: [campId] },
     auditStatement({ actor, campId, action: `${ACTIONS[mode]}_undo`, entity: "registration", entityId: person.id, ifChanged: true }),
+    // Not checked in means not holding a key: it goes back to the distributors (they took it as first in).
+    ...(mode === "checkin" && person.key_bearer_id === person.id && person.room_id
+      ? [
+          { sql: "UPDATE camp_room_keys SET bearer_id = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE room_id = ? AND bearer_id = ?", params: [person.room_id, person.id] },
+          auditStatement({
+            actor,
+            campId,
+            action: "key.take",
+            entity: "room",
+            entityId: person.room_id,
+            before: { bearer_id: person.id, bearer_name: person.full_name, room: person.room_label },
+            after: { reason: "check-in undone" },
+            ifChanged: true,
+          }),
+        ]
+      : []),
   ]);
 }
 
@@ -373,11 +435,11 @@ export type QueuedScan = { key: string; id: string; mode: ScanMode; at: string }
 export type SyncedScan = { key: string; ok: true; name: string; already: boolean } | { key: string; ok: false; error: string };
 
 /** Scans a phone kept while it had no signal, in the order they happened. Each one stands alone. */
-export async function syncScans(actor: string, campId: string, scans: QueuedScan[], scope: Scope = ALL): Promise<SyncedScan[]> {
+export async function syncScans(actor: string, campId: string, scans: QueuedScan[], scope: Scope = ALL, owner: string | null = null): Promise<SyncedScan[]> {
   const out: SyncedScan[] = [];
   for (const scan of [...scans].sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
     try {
-      const r = await markScan(actor, campId, scan.id, scan.mode, scope, scanTime(scan.at));
+      const r = await markScan(actor, campId, scan.id, scan.mode, scope, scanTime(scan.at), owner);
       out.push({ key: scan.key, ok: true, name: r.person.full_name, already: r.already });
     } catch (err) {
       if (!(err instanceof CampError)) throw err;
