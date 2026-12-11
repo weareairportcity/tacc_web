@@ -43,6 +43,7 @@ export type Complaint = {
   room_type_name: string | null;
   phone: string;
   body: string;
+  category: ComplaintCategory;
   photo_url: string;
   status: "open" | "resolved";
   resolved_at: string | null;
@@ -51,17 +52,18 @@ export type Complaint = {
 };
 
 export { MAX_COMPLAINT } from "./complaints-shared";
-import { MAX_COMPLAINT } from "./complaints-shared";
+import { COMPLAINT_CATEGORIES, MAX_COMPLAINT, type ComplaintCategory } from "./complaints-shared";
 const PER_HOUR = 5;
 
-const SELECT = `SELECT c.id, c.created_at, c.registration_id, r.full_name, r.fellowship, r.pfcc, ${CONTACT_PHONE_SQL} AS phone, c.body, c.photo_url, c.status, c.resolved_at, c.resolved_by, c.resolution_note,
+const SELECT = `SELECT c.id, c.created_at, c.registration_id, r.full_name, r.fellowship, r.pfcc, ${CONTACT_PHONE_SQL} AS phone, c.body, c.category, c.photo_url, c.status, c.resolved_at, c.resolved_by, c.resolution_note,
   (SELECT x.label FROM camp_room_assignments a JOIN camp_rooms x ON x.id = a.room_id WHERE a.registration_id = r.id) AS room_label,
   (SELECT bl.name FROM camp_room_assignments a JOIN camp_rooms x ON x.id = a.room_id JOIN camp_room_blocks bl ON bl.id = x.block_id WHERE a.registration_id = r.id) AS block_name,
   (SELECT t.name FROM camp_room_types t WHERE t.id = r.room_type_id) AS room_type_name
   FROM camp_complaints c JOIN camp_registrations r ON r.id = c.registration_id`;
 
-export async function createComplaint(me: Registration, rawBody: string, photoUrl = "") {
+export async function createComplaint(me: Registration, rawBody: string, photoUrl = "", category: ComplaintCategory = "other") {
   const body = String(rawBody ?? "").trim();
+  if (!COMPLAINT_CATEGORIES.includes(category)) throw new CampError("Say whether it's about your room or something else.");
   if (body.length < 3) throw new CampError("Tell us what the problem is.");
   if (body.length > MAX_COMPLAINT) throw new CampError(`Keep it to ${MAX_COMPLAINT} characters.`);
   if (me.status === "cancelled") throw new CampError("This registration is cancelled.");
@@ -69,7 +71,7 @@ export async function createComplaint(me: Registration, rawBody: string, photoUr
   if ((recent?.n ?? 0) >= PER_HOUR) throw new CampError("You've sent a few already. Please wait a little before sending another.");
   const id = crypto.randomUUID();
   await batch("app", [
-    { sql: "INSERT INTO camp_complaints (id, camp_id, registration_id, body, photo_url) VALUES (?, ?, ?, ?, ?)", params: [id, me.camp_id, me.id, body, photoUrl] },
+    { sql: "INSERT INTO camp_complaints (id, camp_id, registration_id, body, photo_url, category) VALUES (?, ?, ?, ?, ?, ?)", params: [id, me.camp_id, me.id, body, photoUrl, category] },
     auditStatement({ actor: `attendee:${me.id}`, campId: me.camp_id, action: "complaint.create", entity: "complaint", entityId: id, after: { note: body.slice(0, 100), photo: Boolean(photoUrl) } }),
   ]);
   await complaintReceived({ id, camp_id: me.camp_id, registration_id: me.id, full_name: me.full_name, fellowship: me.fellowship, body, photo: Boolean(photoUrl) });
@@ -139,4 +141,20 @@ export async function resolveComplaint(actor: string, id: string, note = "", sco
   const reg = await getRegistration(c.registration_id);
   const camp = await getCamp(c.camp_id);
   if (reg && camp) await complaintResolved({ registration_id: reg.id, slug: camp.slug, full_name: reg.full_name });
+}
+
+/** Several at once (Complaints › select). Each person is thanked; ones already resolved are skipped. */
+export async function resolveComplaints(actor: string, ids: string[], note = "", scope: Scope = { kind: "all" }) {
+  let resolved = 0;
+  let skipped = 0;
+  for (const id of [...new Set((Array.isArray(ids) ? ids : []).map(String))].slice(0, 200)) {
+    try {
+      await resolveComplaint(actor, id, note, scope);
+      resolved++;
+    } catch (err) {
+      if (!(err instanceof CampError)) throw err;
+      skipped++;
+    }
+  }
+  return { resolved, skipped };
 }

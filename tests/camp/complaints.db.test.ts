@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createComplaint, listComplaints, listMyComplaints, markComplaintRead, openComplaintCount, reportingOpen, resolveComplaint, setReporting, unreadComplaints } from "@/lib/camp/complaints";
+import { createComplaint, listComplaints, listMyComplaints, markComplaintRead, openComplaintCount, reportingOpen, resolveComplaint, resolveComplaints, setReporting, unreadComplaints } from "@/lib/camp/complaints";
 import { getCamp } from "@/lib/camp/camps";
 import { listHistory } from "@/lib/camp/reports";
 import { getRegistration, register } from "@/lib/camp/registrations";
@@ -13,6 +13,19 @@ async function person(camp: Awaited<ReturnType<typeof openCamp>>["camp"], roomTy
 }
 
 describe("complaints", () => {
+  it("say whether they're about a room or something else, and several can be resolved at once", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    const ama = await person(camp, roomTypeId, "Ama Mensah", "Qadash");
+    const a = await createComplaint(ama, "The fan is broken", "", "room");
+    const b = await createComplaint(ama, "The bus left early", "", "other");
+    await expect(createComplaint(ama, "Hmm", "", "food" as never)).rejects.toThrow("about your room");
+    const rows = await listComplaints(camp.id);
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.category]))).toEqual({ [a]: "room", [b]: "other" });
+    expect(await resolveComplaints(ACTOR, [a, b, a])).toEqual({ resolved: 2, skipped: 0 });
+    expect(await resolveComplaints(ACTOR, [a])).toEqual({ resolved: 0, skipped: 1 });
+    expect((await listComplaints(camp.id)).every((r) => r.status === "resolved")).toBe(true);
+  });
+
   it("are saved with a time, listed for coordinators, and only a leader's own people's for a leader", async () => {
     const { camp, roomTypeId } = await openCamp();
     const ama = await person(camp, roomTypeId, "Ama Mensah", "Qadash");

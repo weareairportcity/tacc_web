@@ -529,6 +529,8 @@ export async function submitComplaintAction(slug: string, form: FormData) {
     const camp = await getCamp(me.camp_id);
     if (camp && !reportingOpen(camp)) throw new CampError("Reporting is closed right now. Call the coordinators if you need something.");
     const text = String(form.get("body") ?? "");
+    const category = String(form.get("category") ?? "");
+    if (category !== "room" && category !== "other") throw new CampError("Say whether it's about your room or something else.");
     if (text.trim().length < 3) throw new CampError("Tell us what the problem is.");
     if (text.trim().length > MAX_COMPLAINT) throw new CampError(`Keep it to ${MAX_COMPLAINT} characters.`);
     let photo = "";
@@ -540,7 +542,7 @@ export async function submitComplaintAction(slug: string, form: FormData) {
       // A long random name, so only someone given the link can open it.
       photo = await putMedia(`complaint-${crypto.randomUUID()}.jpg`, bytes, "image/jpeg");
     }
-    await createComplaint(me, text, photo);
+    await createComplaint(me, text, photo, category);
     return null;
   });
 }

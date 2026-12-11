@@ -56,7 +56,7 @@ import {
 } from "@/lib/camp/rooms";
 import { changeRoomType, moveMoney, recordRefund } from "@/lib/camp/adjustments";
 import { cancelScheduled, scheduleMessage } from "@/lib/camp/scheduled";
-import { markComplaintRead, resolveComplaint } from "@/lib/camp/complaints";
+import { markComplaintRead, resolveComplaint, resolveComplaints } from "@/lib/camp/complaints";
 import { changeGender, roomsFor } from "@/lib/camp/gender";
 import { assignGroup, assignPerson, getMyRoom, moveIntoRoom, getPoolBoard, listPools, unassign, unassignMany } from "@/lib/camp/assignments";
 import { cancelRegistration, getRegistration, listPayments } from "@/lib/camp/registrations";
@@ -849,6 +849,17 @@ export async function resolveComplaintAction(campId: string, id: string, note: s
     revalidatePath(`/admin/camp/${String(campId)}/complaints`);
     revalidatePath(`/leaders/${String(campId)}/complaints`);
     return null;
+  });
+}
+
+/** Complaints › select several › Mark resolved. Each person is thanked. */
+export async function resolveComplaintsAction(campId: string, ids: string[]) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator", "leader");
+    const r = await resolveComplaints(staff.email, Array.isArray(ids) ? ids.map(String) : [], "", scopeFor(staff));
+    revalidatePath(`/admin/camp/${String(campId)}/complaints`);
+    revalidatePath(`/leaders/${String(campId)}/complaints`);
+    return r;
   });
 }
 

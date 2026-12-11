@@ -3,6 +3,7 @@ import autoTable from "jspdf-autotable";
 import { formatAccraLong } from "@/components/camp/ui";
 import { actorName } from "./history-words";
 import type { Complaint } from "./complaints";
+import { CATEGORY_WORDS } from "./complaints-shared";
 import type { Camp } from "./types";
 
 /**
@@ -89,7 +90,21 @@ function fit(p: Photo, box: number) {
   return { w: p.w * scale, h: p.h * scale };
 }
 
-export function complaintsPdf(camp: Pick<Camp, "name">, rows: Complaint[], photos: Map<string, Photo>, printedBy: string, now = new Date()): ArrayBuffer {
+/**
+ * Who it's for. In-house: everything. Facility managers: what's wrong and
+ * where, never who reported it (no name, phone or fellowship).
+ */
+export type ComplaintsAudience = "inhouse" | "facility";
+
+export function complaintsPdf(
+  camp: Pick<Camp, "name">,
+  rows: Complaint[],
+  photos: Map<string, Photo>,
+  printedBy: string,
+  now = new Date(),
+  options: { title?: string; audience?: ComplaintsAudience } = {},
+): ArrayBuffer {
+  const facility = options.audience === "facility";
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
   const nowMs = now.getTime();
   const open = rows.filter((r) => r.status === "open");
@@ -108,10 +123,15 @@ export function complaintsPdf(camp: Pick<Camp, "name">, rows: Complaint[], photo
   // ── Top: what this is, how many, where ────────────────────────────────────
   let y = M + 18;
   set(22, INK);
-  doc.text("Complaints", M, y);
+  doc.text(clean(options.title ?? "Complaints"), M, y);
   set(9, MUTED);
   doc.text(clean(camp.name), PAGE_W - M, y - 8, { align: "right" });
   doc.text(formatAccraLong(now.toISOString()), PAGE_W - M, y + 3, { align: "right" });
+  if (facility) {
+    y += 16;
+    set(9, MUTED);
+    doc.text("For facility managers: what and where only. No personal details.", M, y);
+  }
   y += 20;
 
   // The one coloured thing on the page: how many are still open.
@@ -211,12 +231,13 @@ export function complaintsPdf(camp: Pick<Camp, "name">, rows: Complaint[], photo
       doc.text(type, M, top + 16);
 
       // Middle: who and when, then what's wrong.
+      // Facility managers see what it's about in place of who reported it.
       set(9.5, INK, "bold");
-      const who = clean(c.full_name);
+      const who = facility ? CATEGORY_WORDS[c.category] : clean(c.full_name);
       doc.text(who, textX, top + 4);
       const nameW = doc.getTextWidth(who);
       set(8, MUTED);
-      const meta = clean([c.fellowship, localPhone(c.phone)].filter(Boolean).join(" · "));
+      const meta = facility ? "" : clean([CATEGORY_WORDS[c.category], c.fellowship, localPhone(c.phone)].filter(Boolean).join(" · "));
       const ago = `${stamp(c.created_at)} · ${span(c.created_at, nowMs)} ago`;
       const agoW = doc.getTextWidth(ago);
       const metaRoom = textW - nameW - agoW - 18;
@@ -272,14 +293,15 @@ export function complaintsPdf(camp: Pick<Camp, "name">, rows: Complaint[], photo
         3: { cellWidth: 120 },
         4: { cellWidth: PHOTO_COL, minCellHeight: 0 },
       },
-      head: [["Room", "Person", "Complaint", "Resolved", ""]],
+      head: [["Room", facility ? "About" : "Person", "Complaint", "Resolved", ""]],
       body: resolved.map((c) => [
         `${clean(c.room_label ?? "No room")}\n${clean(c.block_name ?? "")}`.trim(),
-        `${clean(c.full_name)}\n${clean(c.room_type_name ?? "")}`,
+        facility ? `${CATEGORY_WORDS[c.category]}\n${clean(c.room_type_name ?? "")}` : `${clean(c.full_name)}\n${clean(c.room_type_name ?? "")}`,
         `${clean(c.body)}\n${stamp(c.created_at)}`,
         [
           c.resolved_at ? `${stamp(c.resolved_at)}, after ${span(c.created_at, new Date(c.resolved_at).getTime())}` : "",
-          c.resolved_by ? `by ${clean(actorName(c.resolved_by, null))}` : "",
+          // A leader's name would say whose fellowship it was: in-house only.
+          c.resolved_by && !facility ? `by ${clean(actorName(c.resolved_by, null))}` : "",
           c.resolution_note ? `"${clean(c.resolution_note)}"` : "",
         ]
           .filter(Boolean)

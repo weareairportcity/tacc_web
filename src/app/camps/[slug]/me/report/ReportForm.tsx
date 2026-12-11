@@ -2,17 +2,19 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, Check, X } from "lucide-react";
+import { BedDouble, Camera, Check, MessageCircle, X } from "lucide-react";
 import { Busy } from "@/components/camp/brand";
 import { downsizePhoto } from "@/components/camp/downsize";
 import { ErrorText, inputClass, primaryButtonClass, secondaryButtonClass } from "@/components/camp/ui";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
-import { MAX_COMPLAINT } from "@/lib/camp/complaints-shared";
+import { MAX_COMPLAINT, type ComplaintCategory } from "@/lib/camp/complaints-shared";
+import { cn } from "@/lib/utils";
 import { submitComplaintAction } from "../../actions";
 
 /** Words, and a photo if they like (shrunk on the phone before it's sent). */
 export function ReportForm({ slug }: { slug: string }) {
   const router = useRouter();
+  const [category, setCategory] = useState<ComplaintCategory | null>(null);
   const [body, setBody] = useState("");
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [reading, setReading] = useState(false);
@@ -37,15 +39,18 @@ export function ReportForm({ slug }: { slug: string }) {
       className="flex flex-col gap-4 rounded-2xl border border-stone-border bg-white p-5 shadow-seline-card"
       onSubmit={(e) => {
         e.preventDefault();
+        if (!category) return setError("Pick what it's about: your room, or something else.");
         if (body.trim().length < 3) return setError("Tell us what the problem is.");
         setError("");
         start(async () => {
           const form = new FormData();
           form.set("body", body);
+          form.set("category", category);
           if (photo) form.set("photo", new File([photo.blob], "photo.jpg", { type: "image/jpeg" }));
           const r = await submitComplaintAction(slug, form);
           if (!r.ok) return setError(r.error);
           setBody("");
+          setCategory(null);
           if (photo) URL.revokeObjectURL(photo.url);
           setPhoto(null);
           setSent(true);
@@ -53,6 +58,30 @@ export function ReportForm({ slug }: { slug: string }) {
         });
       }}
     >
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 text-sm font-medium">What is it about?</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {(
+            [
+              ["room", "My room", "Light, water, fan, AC, bed, key", BedDouble],
+              ["other", "Something else", "Food, transport, anything", MessageCircle],
+            ] as const
+          ).map(([value, label, hint, Icon]) => (
+            <label
+              key={value}
+              className={cn(
+                "cm-press flex min-h-[88px] cursor-pointer flex-col gap-1 rounded-2xl border bg-white p-3.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-cyan-signal",
+                category === value ? "border-2 border-soot" : "border-stone-border",
+              )}
+            >
+              <input type="radio" name="category" value={value} checked={category === value} onChange={() => { setCategory(value); setSent(false); }} className="sr-only" />
+              <Icon className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
+              <span className="text-[15px] font-medium">{label}</span>
+              <span className="text-[13px] leading-snug text-warm-gray">{hint}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <label className="flex flex-col gap-1.5 text-sm font-medium">
         What happened?
         <textarea
