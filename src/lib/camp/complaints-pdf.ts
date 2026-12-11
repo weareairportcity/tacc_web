@@ -1,5 +1,4 @@
 import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
 import { formatAccraLong } from "@/components/camp/ui";
 import { actorName } from "./history-words";
 import type { Complaint } from "./complaints";
@@ -29,6 +28,8 @@ const M = 40;
 const INNER = PAGE_W - M * 2;
 const ROOM_COL = 96;
 const THUMB = 58;
+const RES_COL = 46;
+const GREEN: RGB = [22, 128, 61];
 const NO_ROOM = "No room yet";
 
 type Photo = { data: string; w: number; h: number };
@@ -145,20 +146,22 @@ export function complaintsPdf(
   doc.text(rest, x, y);
   y += 14;
 
-  // Open ones by block, as a line of tallies: where to go first.
+  // Every complaint by block; the tallies count the open ones: where to go first.
   const byBlock = new Map<string, Complaint[]>();
-  for (const c of open) {
+  for (const c of rows) {
     const key = c.room_label ? (c.block_name ?? "Rooms with no block") : NO_ROOM;
     byBlock.set(key, [...(byBlock.get(key) ?? []), c]);
   }
-  const blocks = [...byBlock.entries()].sort((a, b) => (a[0] === NO_ROOM ? 1 : b[0] === NO_ROOM ? -1 : b[1].length - a[1].length || a[0].localeCompare(b[0])));
-  if (blocks.length) {
+  const openIn = (list: Complaint[]) => list.filter((c) => c.status === "open").length;
+  const blocks = [...byBlock.entries()].sort((a, b) => (a[0] === NO_ROOM ? 1 : b[0] === NO_ROOM ? -1 : openIn(b[1]) - openIn(a[1]) || b[1].length - a[1].length || a[0].localeCompare(b[0])));
+  const tallies = blocks.filter(([, list]) => openIn(list) > 0);
+  if (tallies.length) {
     y += 6;
     x = M;
-    for (const [name, list] of blocks) {
+    for (const [name, list] of tallies) {
       set(8.5, INK);
       const label = clean(name);
-      const count = String(list.length);
+      const count = String(openIn(list));
       const w = doc.getTextWidth(label) + 8 + doc.getTextWidth(count) + 20;
       if (x + w > PAGE_W - M) {
         x = M;
@@ -194,10 +197,10 @@ export function complaintsPdf(
     }
   };
 
-  // ── Open: grouped by block, room large on the left ────────────────────────
-  if (open.length === 0) {
+  // ── Every complaint, grouped by block; a Resolved column on the right ─────
+  if (rows.length === 0) {
     set(11, BODY);
-    doc.text("Nothing open. Every complaint has been resolved.", M, y);
+    doc.text("No complaints.", M, y);
     y += 26;
   }
   for (const [name, list] of blocks) {
@@ -205,20 +208,44 @@ export function complaintsPdf(
     set(11, INK, "bold");
     doc.text(clean(name), M, y);
     set(9, MUTED);
-    doc.text(`${list.length} open`, PAGE_W - M, y, { align: "right" });
+    const left = openIn(list);
+    doc.text(left ? `${left} open of ${list.length}` : `All ${list.length} resolved`, PAGE_W - M - RES_COL - 8, y, { align: "right" });
+    set(7, MUTED);
+    doc.text("Resolved", PAGE_W - M - RES_COL / 2, y, { align: "center" });
     y += 8;
     rule(y);
     y += 16;
 
-    for (const c of [...list].sort((a, b) => String(a.room_label ?? "").localeCompare(String(b.room_label ?? ""), undefined, { numeric: true }))) {
+    // Open first, then by room.
+    const order = [...list].sort((a, b) => (a.status === b.status ? String(a.room_label ?? "").localeCompare(String(b.room_label ?? ""), undefined, { numeric: true }) : a.status === "open" ? -1 : 1));
+    for (const c of order) {
+      const done = c.status === "resolved";
       const photo = photos.get(c.id);
       const textX = M + ROOM_COL;
-      const textW = INNER - ROOM_COL - (c.photo_url ? THUMB + 14 : 0);
+      const textW = INNER - ROOM_COL - RES_COL - 8 - (c.photo_url ? THUMB + 14 : 0);
       set(9.5, BODY);
       const body = doc.splitTextToSize(clean(c.body), textW) as string[];
       set(7.5, MUTED);
-      const type = doc.splitTextToSize(clean(c.room_type_name ?? ""), ROOM_COL - 12) as string[];
-      const textH = 13 + body.length * 12.5 + 12;
+      // In-house, what it's about sits under the room type, leaving the name line for the phone.
+      const type = [...(doc.splitTextToSize(clean(c.room_type_name ?? ""), ROOM_COL - 12) as string[]), ...(facility ? [] : [`${CATEGORY_WORDS[c.category]} complaint`])];
+      // A resolved one says how it ended, in one small line under what was wrong.
+      set(7.5, MUTED);
+      const ending = done
+        ? (doc.splitTextToSize(
+            clean(
+              [
+                c.resolved_at ? `Resolved ${stamp(c.resolved_at)}, after ${span(c.created_at, new Date(c.resolved_at).getTime())}` : "Resolved",
+                // A leader's name would say whose fellowship it was: in-house only.
+                c.resolved_by && !facility ? `by ${actorName(c.resolved_by, null)}` : "",
+                c.resolution_note ? `"${c.resolution_note}"` : "",
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            ),
+            textW,
+          ) as string[])
+        : [];
+      const textH = 13 + body.length * 12.5 + ending.length * 10 + 8;
       const leftH = 16 + type.length * 9.5;
       const h = Math.max(textH, leftH, c.photo_url ? THUMB : 0);
       room(h + 14);
@@ -237,18 +264,48 @@ export function complaintsPdf(
       doc.text(who, textX, top + 4);
       const nameW = doc.getTextWidth(who);
       set(8, MUTED);
-      const meta = facility ? "" : clean([CATEGORY_WORDS[c.category], c.fellowship, localPhone(c.phone)].filter(Boolean).join(" · "));
+      const meta = facility ? "" : clean([c.fellowship, localPhone(c.phone)].filter(Boolean).join(" · "));
       const ago = `${stamp(c.created_at)} · ${span(c.created_at, nowMs)} ago`;
       const agoW = doc.getTextWidth(ago);
       const metaRoom = textW - nameW - agoW - 18;
-      if (metaRoom > 30) doc.text(doc.splitTextToSize(meta, metaRoom)[0] as string, textX + nameW + 8, top + 4);
+      // The phone matters more than the fellowship when both don't fit.
+      const phoneOnly = facility ? "" : localPhone(c.phone);
+      const fits = (t: string) => t && doc.getTextWidth(t) <= metaRoom;
+      const shown = fits(meta) ? meta : fits(phoneOnly) ? phoneOnly : "";
+      if (shown) doc.text(shown, textX + nameW + 8, top + 4);
       doc.text(ago, textX + textW, top + 4, { align: "right" });
-      set(9.5, BODY);
+      set(9.5, done ? MUTED : BODY);
       doc.text(body, textX, top + 18, { lineHeightFactor: 1.32 });
+      if (ending.length) {
+        set(7.5, MUTED);
+        doc.text(ending, textX, top + 18 + body.length * 12.5 + 2);
+      }
+
+      // Far right: a green check once resolved, an empty dashed circle while open.
+      const cx = PAGE_W - M - RES_COL / 2;
+      const cy = top + 1;
+      if (done) {
+        doc.setDrawColor(...GREEN);
+        doc.setLineWidth(1.3);
+        doc.circle(cx, cy, 7, "S");
+        doc.line(cx - 3.2, cy + 0.2, cx - 0.9, cy + 2.6);
+        doc.line(cx - 0.9, cy + 2.6, cx + 3.4, cy - 2.4);
+        if (c.resolved_at) {
+          set(6.5, MUTED);
+          doc.text(new Date(c.resolved_at).toLocaleString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }), cx, cy + 17, { align: "center" });
+        }
+      } else {
+        doc.setDrawColor(...RULE);
+        doc.setLineWidth(1);
+        doc.setLineDashPattern([2, 2], 0);
+        doc.circle(cx, cy, 7, "S");
+        doc.setLineDashPattern([], 0);
+      }
+      doc.setLineWidth(0.6);
 
       // Right: the photo, small, linking to the full one.
       if (c.photo_url) {
-        const px = PAGE_W - M - THUMB;
+        const px = PAGE_W - M - RES_COL - 8 - THUMB;
         if (photo) {
           const s = fit(photo, THUMB);
           doc.setFillColor(...WASH);
@@ -263,72 +320,11 @@ export function complaintsPdf(
         doc.link(px, top - 6, THUMB, THUMB, { url: c.photo_url });
       }
 
-      y = top + h + 4;
-      rule(y, textX);
-      y += 16;
+      y = top + h + 2;
+      rule(y, textX, PAGE_W - M);
+      y += 14;
     }
     y += 6;
-  }
-
-  // ── Resolved: one compact table ───────────────────────────────────────────
-  if (resolved.length) {
-    room(90);
-    y += 4;
-    set(11, INK, "bold");
-    doc.text("Resolved", M, y);
-    set(9, MUTED);
-    doc.text(`${resolved.length}`, PAGE_W - M, y, { align: "right" });
-    y += 8;
-    const PHOTO_COL = 40;
-    autoTable(doc, {
-      startY: y,
-      margin: { left: M, right: M, bottom: 48 },
-      theme: "plain",
-      styles: { font: "helvetica", fontSize: 7.5, textColor: BODY, cellPadding: { top: 5, bottom: 5, left: 3, right: 3 }, lineColor: RULE, lineWidth: { bottom: 0.6 }, valign: "top" },
-      headStyles: { fontStyle: "normal", textColor: MUTED, fontSize: 7, lineWidth: { bottom: 0.6 } },
-      columnStyles: {
-        0: { cellWidth: 70, fontStyle: "bold", textColor: INK },
-        1: { cellWidth: 92 },
-        2: { cellWidth: "auto" },
-        3: { cellWidth: 120 },
-        4: { cellWidth: PHOTO_COL, minCellHeight: 0 },
-      },
-      head: [["Room", facility ? "About" : "Person", "Complaint", "Resolved", ""]],
-      body: resolved.map((c) => [
-        `${clean(c.room_label ?? "No room")}\n${clean(c.block_name ?? "")}`.trim(),
-        facility ? `${CATEGORY_WORDS[c.category]}\n${clean(c.room_type_name ?? "")}` : `${clean(c.full_name)}\n${clean(c.room_type_name ?? "")}`,
-        `${clean(c.body)}\n${stamp(c.created_at)}`,
-        [
-          c.resolved_at ? `${stamp(c.resolved_at)}, after ${span(c.created_at, new Date(c.resolved_at).getTime())}` : "",
-          // A leader's name would say whose fellowship it was: in-house only.
-          c.resolved_by && !facility ? `by ${clean(actorName(c.resolved_by, null))}` : "",
-          c.resolution_note ? `"${clean(c.resolution_note)}"` : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
-        "",
-      ]),
-      didParseCell: (d) => {
-        if (d.section === "body" && d.column.index === 4 && resolved[d.row.index]?.photo_url) d.cell.styles.minCellHeight = 34;
-      },
-      didDrawCell: (d) => {
-        if (d.section !== "body" || d.column.index !== 4) return;
-        const c = resolved[d.row.index];
-        if (!c?.photo_url) return;
-        const photo = photos.get(c.id);
-        const box = 30;
-        const px = d.cell.x + d.cell.width - box - 2;
-        const py = d.cell.y + 4;
-        if (photo) {
-          const s = fit(photo, box);
-          doc.addImage(photo.data, "JPEG", px + (box - s.w) / 2, py + (box - s.h) / 2, s.w, s.h);
-        } else {
-          set(7, MUTED);
-          doc.text("Photo", px + box / 2, py + box / 2, { align: "center" });
-        }
-        doc.link(px, py, box, box, { url: c.photo_url });
-      },
-    });
   }
 
   footer();
