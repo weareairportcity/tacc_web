@@ -92,7 +92,7 @@ describe("profile", () => {
     const { camp, roomTypeId } = await openCamp();
     const { id } = await register(camp, attendee(roomTypeId));
     const me = (await getRegistration(id))!;
-    expect(await cancelMine(me, "", false)).toEqual({ refundRequested: false });
+    expect(await cancelMine(me, "", false)).toEqual({ refundRequested: false, refundsClosed: false });
     await deleteMyDetails((await getRegistration(id))!);
     const after = (await getRegistration(id))!;
     expect(after).toMatchObject({ full_name: "Deleted", email: "", status: "cancelled" });

@@ -591,7 +591,7 @@ describe("requests", () => {
     const a = await newPerson(camp, roomTypeId);
     await payFor(a.id, 30000);
     const me = (await getRegistration(a.id))!;
-    expect(await cancelMine(me, "Exams moved", false)).toEqual({ refundRequested: true });
+    expect(await cancelMine(me, "Exams moved", false)).toEqual({ refundRequested: true, refundsClosed: false });
     const [request] = await listRequests(camp.id, "pending");
     expect(request).toMatchObject({ kind: "refund", amount_pesewas: 30000, reason: "Exams moved", registration_status: "cancelled" });
     await expect(approveRefund(ACTOR, request.id, 30000, "", "")).rejects.toThrow("reference");
@@ -603,6 +603,16 @@ describe("requests", () => {
     expect(await listRequests(camp.id, "pending")).toEqual([]);
     await expect(approveRefund(ACTOR, request.id, 30000, "", "X-123")).rejects.toThrow("already decided");
   });
+  it("once camp has started, cancelling asks for no refund and asking for one is refused", async () => {
+    const { camp, roomTypeId } = await openCamp();
+    const a = await newPerson(camp, roomTypeId);
+    await payFor(a.id, 30000);
+    const me = (await getRegistration(a.id))!;
+    await expect(askForRefund(me, 100, "Paid twice", true)).rejects.toThrow(/time to withdraw/);
+    expect(await cancelMine(me, "Can't stay", false, true)).toEqual({ refundRequested: false, refundsClosed: true });
+    expect(await query("app", "SELECT id FROM camp_requests WHERE registration_id = ? AND kind = 'refund'", [me.id])).toHaveLength(0);
+  });
+
 
   it("puts a refund request back if it can't be recorded", async () => {
     const { camp, roomTypeId } = await openCamp();

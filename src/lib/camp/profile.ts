@@ -203,20 +203,22 @@ export function refundRequestStatement(registration: Registration, amount: numbe
  * for all of it goes to the coordinators (refunds are case by case).
  * `deleteDetails` also wipes their personal details (see deleteDetails).
  */
-export async function cancelMine(me: Registration, reason: string, deleteDetails: boolean) {
+export async function cancelMine(me: Registration, reason: string, deleteDetails: boolean, refundsClosed = false) {
   if (me.status === "cancelled") throw new CampError("Your registration is already cancelled.");
-  const extra: { sql: string; params: unknown[] }[] = me.paid_pesewas > 0 ? [refundRequestStatement(me, me.paid_pesewas, String(reason ?? "").trim(), actorOf(me))] : [];
+  // Once camp has started (refund-window.ts) cancelling no longer asks for money back.
+  const asks = me.paid_pesewas > 0 && !refundsClosed;
+  const extra: { sql: string; params: unknown[] }[] = asks ? [refundRequestStatement(me, me.paid_pesewas, String(reason ?? "").trim(), actorOf(me))] : [];
   if (deleteDetails) extra.push(...wipeStatements(me, reason));
   await cancelRegistration(actorOf(me), me.id, extra);
   await cancelled(me, String(reason ?? ""), deleteDetails);
-  return { refundRequested: me.paid_pesewas > 0 };
+  return { refundRequested: asks, refundsClosed: me.paid_pesewas > 0 && refundsClosed };
 }
 
 /** Deleting details after an earlier cancel. */
-export async function deleteMyDetails(me: Registration, reason = "") {
-  if (me.status !== "cancelled") return cancelMine(me, reason, true);
+export async function deleteMyDetails(me: Registration, reason = "", refundsClosed = false) {
+  if (me.status !== "cancelled") return cancelMine(me, reason, true, refundsClosed);
   await batch("app", wipeStatements(me, reason));
-  return { refundRequested: false };
+  return { refundRequested: false, refundsClosed: false };
 }
 
 /**

@@ -12,6 +12,7 @@ import type { PayMethod } from "@/lib/camp/money";
 import { allow, allowVisitor } from "@/lib/camp/rate-limit";
 import { createGroup, joinByCode, leaveGroup, removeMember } from "@/lib/camp/groups";
 import { AlreadyRegistered, findByCode, getRegistration, listPayments, register, resetCode, todayInGhana } from "@/lib/camp/registrations";
+import { refundsClosed } from "@/lib/camp/refund-window";
 import { assertReadyDetails, cancelMine, deleteMyDetails, setAnyRoom, setFullName, updateArrival, updateProfile } from "@/lib/camp/profile";
 import type { ArrivalInput } from "@/lib/camp/arrival";
 import { createComplaint, MAX_COMPLAINT, reportingOpen } from "@/lib/camp/complaints";
@@ -352,7 +353,7 @@ export async function setAnyRoomAction(slug: string, anyRoom: boolean) {
 export async function cancelMineAction(slug: string, reason: string, deleteDetails: boolean) {
   return run(async () => {
     const { camp, me } = await signedIn(slug);
-    const result = await cancelMine(me, String(reason ?? ""), deleteDetails === true);
+    const result = await cancelMine(me, String(reason ?? ""), deleteDetails === true, refundsClosed(camp));
     if (deleteDetails === true) await endAttendeeSession();
     revalidatePath(`/camps/${camp.slug}`, "layout");
     return result;
@@ -365,7 +366,7 @@ export async function deleteMyDetailsAction(slug: string, reason: string) {
     const { camp, me } = await signedIn(slug);
     const why = String(reason ?? "").trim().slice(0, 300);
     if (why.length < 3) throw new CampError("Tell us why you're leaving.");
-    await deleteMyDetails(me, why);
+    await deleteMyDetails(me, why, refundsClosed(camp));
     await endAttendeeSession();
     revalidatePath(`/camps/${camp.slug}`, "layout");
     return null;
@@ -373,7 +374,7 @@ export async function deleteMyDetailsAction(slug: string, reason: string) {
 }
 
 export async function askRefundAction(slug: string, amountCedis: string, reason: string) {
-  return mine(slug, (me) => askForRefund(me, cedisToPesewas(String(amountCedis)), String(reason ?? "")).then(() => null));
+  return mine(slug, (me, camp) => askForRefund(me, cedisToPesewas(String(amountCedis)), String(reason ?? ""), refundsClosed(camp)).then(() => null));
 }
 
 export async function askRoomChangeAction(slug: string, roomTypeId: string, reason: string) {

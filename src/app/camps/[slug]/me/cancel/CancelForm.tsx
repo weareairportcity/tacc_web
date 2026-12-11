@@ -13,7 +13,9 @@ import { DeleteMe } from "../DeleteMe";
 
 type Choice = "cancel" | "part" | "delete";
 
-export function CancelForm({ slug, paid, cancelled, waiting }: { slug: string; paid: number; cancelled: boolean; waiting: { id: string; amount: number } | null }) {
+export function CancelForm({ slug, paid, cancelled, waiting, refundsClosed = false }: { slug: string; paid: number; cancelled: boolean; waiting: { id: string; amount: number } | null; refundsClosed?: boolean }) {
+  // After camp starts nobody can ask for money back here (refund-window.ts).
+  const asks = paid > 0 && !refundsClosed;
   const [choice, setChoice] = useState<Choice>(cancelled ? "part" : "cancel");
   const [amount, setAmount] = useState(pesewasToCedisInput(paid));
   const [reason, setReason] = useState("");
@@ -35,6 +37,7 @@ export function CancelForm({ slug, paid, cancelled, waiting }: { slug: string; p
       </section>
     );
   }
+  if (cancelled && refundsClosed) return null;
   if (done) {
     return (
       <p role="status" className="cm-rise flex items-center gap-2.5 rounded-[10px] border border-stone-border bg-white px-4 py-3.5 text-[15px]">
@@ -44,8 +47,8 @@ export function CancelForm({ slug, paid, cancelled, waiting }: { slug: string; p
   }
 
   const options: [Choice, string, string][] = [
-    ...(!cancelled ? ([["cancel", "I can't come", paid > 0 ? `Cancel my place and ask for my ${formatCedis(paid)} back.` : "Cancel my place."]] as [Choice, string, string][]) : []),
-    ...(paid > 0
+    ...(!cancelled ? ([["cancel", "I can't come", asks ? `Cancel my place and ask for my ${formatCedis(paid)} back.` : "Cancel my place."]] as [Choice, string, string][]) : []),
+    ...(asks
       ? ([[ "part", cancelled ? "Ask for money back" : "I'm still coming", cancelled ? `You paid ${formatCedis(paid)}. Say how much you'd like back.` : "Ask for part of my money back."]] as [Choice, string, string][])
       : []),
     ...(!cancelled ? ([["delete", "Remove me completely", "Cancel my place and delete my details."]] as [Choice, string, string][]) : []),
@@ -65,7 +68,13 @@ export function CancelForm({ slug, paid, cancelled, waiting }: { slug: string; p
         setConfirm(false);
         return setError(r.error);
       }
-      setDone(r.data.refundRequested ? "Cancelled. Your refund request is with the coordinators." : "Cancelled.");
+      setDone(
+        r.data.refundRequested
+          ? "Cancelled. Your refund request is with the coordinators."
+          : r.data.refundsClosed
+            ? "Cancelled. The time to withdraw and ask for a refund has passed, so please speak to a coordinator."
+            : "Cancelled.",
+      );
     });
 
   return (
@@ -107,7 +116,7 @@ export function CancelForm({ slug, paid, cancelled, waiting }: { slug: string; p
       {choice === "delete" ? null : choice !== "part" && confirm ? (
         <div role="alertdialog" aria-label="Confirm" className="cm-pop flex flex-col gap-3 rounded-[12px] border-2 border-soot p-4">
           <p className="text-[17px] font-semibold">Cancel your place at camp?</p>
-          <p className="text-sm leading-relaxed">{`You'll lose your place and your roommate group.${paid > 0 ? " Your refund request goes to a coordinator." : ""}`}</p>
+          <p className="text-sm leading-relaxed">{`You'll lose your place and your roommate group.${asks ? " Your refund request goes to a coordinator." : paid > 0 ? " The time for refunds has passed, so you won't get money back here." : ""}`}</p>
           <div className="flex flex-col gap-2">
             <button type="button" disabled={pending} onClick={submit} className="cm-press h-12 w-full rounded-full bg-soot px-4 text-[15px] font-medium text-white">
               <Busy pending={pending} text="Cancelling…">Yes, cancel my place</Busy>

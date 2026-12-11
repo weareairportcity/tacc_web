@@ -5,6 +5,7 @@ import { auditStatement } from "./audit";
 import { checkId, getCamp } from "./camps";
 import { formatCedis } from "./money";
 import { refundRequestStatement } from "./profile";
+import { REFUNDS_CLOSED_WORDS } from "./refund-window";
 import { getRegistration } from "./registrations";
 import { getRoomType, placesFor } from "./rooms";
 import { CampError, type CampRequest, type Gender, type Registration, type RequestStatus } from "./types";
@@ -56,7 +57,8 @@ export function listMyRequests(me: Registration): Promise<CampRequest[]> {
 // ─── Asking ──────────────────────────────────────────────────────────────────
 
 /** A refund while still coming (paid twice, say). Cancelling asks for one by itself. */
-export async function askForRefund(me: Registration, amountPesewas: number, reason: string) {
+export async function askForRefund(me: Registration, amountPesewas: number, reason: string, refundsClosed = false) {
+  if (refundsClosed) throw new CampError(REFUNDS_CLOSED_WORDS);
   if (!Number.isInteger(amountPesewas) || amountPesewas <= 0) throw new CampError("Enter how much you'd like back.");
   if (amountPesewas > me.paid_pesewas) throw new CampError(`You've paid ${formatCedis(me.paid_pesewas)}, so the refund can't be more.`);
   const text = String(reason ?? "").trim();

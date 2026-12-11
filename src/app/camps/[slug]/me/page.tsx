@@ -1,3 +1,4 @@
+import { refundsClosed } from "@/lib/camp/refund-window";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeftRight, CalendarDays, Megaphone, Check, ChevronDown, ChevronRight, CircleSlash, Clock, Download, Lock, MessageSquareHeart, QrCode, RotateCcw, UserRound, Users, type LucideIcon } from "lucide-react";
@@ -387,7 +388,11 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
               <Tile icon={Megaphone} label="Report a problem" sub={camp.reporting === null ? `Opens ${formatDay(camp.starts_on)}` : "Closed for now"} state="locked" />
             ))}
           {(!cancelled || me.paid_pesewas > 0) && (
-            <Tile href={`/camps/${camp.slug}/me/cancel`} icon={RotateCcw} label={cancelled ? "Ask for a refund" : "Cancel or refund"} sub="Ask for money back" />
+            refundsClosed(camp) ? (
+              <Tile href={`/camps/${camp.slug}/me/cancel`} icon={RotateCcw} label={cancelled ? "Refunds" : "Can't stay?"} sub="Refunds have closed. Speak to a coordinator" />
+            ) : (
+              <Tile href={`/camps/${camp.slug}/me/cancel`} icon={RotateCcw} label={cancelled ? "Ask for a refund" : "Cancel or refund"} sub="Ask for money back" />
+            )
           )}
         </nav>
       </section>
