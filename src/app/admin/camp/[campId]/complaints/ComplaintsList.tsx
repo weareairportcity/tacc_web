@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, Check, Clock } from "lucide-react";
+import { Camera, Check, Clock, FileDown } from "lucide-react";
 import { Busy } from "@/components/camp/brand";
 import { Sheet } from "@/components/camp/sheet";
 import { useToast } from "@/components/camp/toast";
@@ -19,6 +19,10 @@ const short = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "num
 const localPhone = (p: string) => (/^233\d{9}$/.test(p) ? `0${p.slice(3, 5)} ${p.slice(5, 8)} ${p.slice(8)}` : p);
 
 type Filter = "open" | "resolved" | "all";
+
+/** Where they sleep, most useful first: room, block, then what they booked. */
+const place = (c: Pick<Complaint, "room_label" | "block_name" | "room_type_name">) =>
+  [c.room_label ? `Room ${c.room_label}` : "No room yet", c.block_name, c.room_type_name].filter(Boolean).join(" · ");
 
 export function ComplaintsList({ campId, rows, start, leader }: { campId: string; rows: Complaint[]; start: string | null; leader: boolean }) {
   const router = useRouter();
@@ -61,6 +65,7 @@ export function ComplaintsList({ campId, rows, start, leader }: { campId: string
 
   return (
     <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
       <nav aria-label="Complaints" className="grid w-full max-w-[420px] grid-cols-3 gap-1 rounded-full border border-stone-border bg-white p-[3px]">
         {(["open", "resolved", "all"] as const).map((f) => (
           <button
@@ -75,6 +80,16 @@ export function ComplaintsList({ campId, rows, start, leader }: { campId: string
           </button>
         ))}
       </nav>
+        {rows.length > 0 && (
+          <a
+            href={`/admin/camp/${campId}/complaints/export`}
+            download
+            className="cm-press inline-flex h-10 items-center gap-2 rounded-full border border-stone-border bg-white px-4 text-[13px] font-medium text-ink-black transition-colors hover:border-stone-muted"
+          >
+            <FileDown className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" /> Export all as PDF
+          </a>
+        )}
+      </div>
 
       {shown.length === 0 ? (
         <p className="rounded-[10px] border border-stone-border bg-white px-4 py-3.5 text-[15px] text-warm-gray">{filter === "open" ? "Nothing waiting. No open complaints." : "Nothing here."}</p>
@@ -93,8 +108,9 @@ export function ComplaintsList({ campId, rows, start, leader }: { campId: string
                     <span className="flex-none text-[13px] tabular-nums text-warm-gray">{short(c.created_at)}</span>
                   </span>
                   <span className="line-clamp-2 leading-snug text-[#57534e]">{c.body}</span>
+                  <span className="truncate text-[13px] text-ink-black/80">{place(c)}</span>
                   <span className="flex items-center gap-2 text-[13px] text-warm-gray">
-                    {c.room_label ? `Room ${c.room_label} · ${c.fellowship}` : c.fellowship}
+                    {c.fellowship}
                     {c.photo_url && (
                       <span className="inline-flex items-center gap-1">
                         <Camera className="h-3 w-3" strokeWidth={1.8} aria-hidden="true" /> Photo
@@ -113,7 +129,7 @@ export function ComplaintsList({ campId, rows, start, leader }: { campId: string
         open={!!current}
         onClose={close}
         title={current?.full_name ?? ""}
-        subtitle={current ? `${current.room_label ? `Room ${current.room_label} · ` : ""}${current.fellowship} · ${current.status === "open" ? "Open" : "Resolved"}` : null}
+        subtitle={current ? `${current.room_label ? `Room ${current.room_label} · ` : ""}${current.status === "open" ? "Open" : "Resolved"}` : null}
         footer={
           current && current.status === "open" ? (
             <button type="button" disabled={pending} aria-busy={pending} onClick={() => resolve(current)} className={`${primaryButtonClass} h-12 flex-1`}>
@@ -156,6 +172,14 @@ export function ComplaintsList({ campId, rows, start, leader }: { campId: string
               <div className="flex items-start justify-between gap-3">
                 <dt className="text-warm-gray">Room</dt>
                 <dd className="text-right">{current.room_label ?? "No room yet"}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <dt className="text-warm-gray">Block</dt>
+                <dd className="text-right">{current.block_name ?? (current.room_label ? "No block" : "No room yet")}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <dt className="text-warm-gray">Room type</dt>
+                <dd className="text-right">{current.room_type_name ?? ""}</dd>
               </div>
               <div className="flex items-start justify-between gap-3">
                 <dt className="text-warm-gray">Fellowship</dt>

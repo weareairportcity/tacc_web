@@ -37,6 +37,10 @@ export type Complaint = {
   pfcc: string;
   /** The room they're in now, if they have one. */
   room_label: string | null;
+  /** The block that room is in, if the room has one. */
+  block_name: string | null;
+  /** What they booked, e.g. "8 in a room with fan". */
+  room_type_name: string | null;
   phone: string;
   body: string;
   photo_url: string;
@@ -51,7 +55,9 @@ import { MAX_COMPLAINT } from "./complaints-shared";
 const PER_HOUR = 5;
 
 const SELECT = `SELECT c.id, c.created_at, c.registration_id, r.full_name, r.fellowship, r.pfcc, ${CONTACT_PHONE_SQL} AS phone, c.body, c.photo_url, c.status, c.resolved_at, c.resolved_by, c.resolution_note,
-  (SELECT x.label FROM camp_room_assignments a JOIN camp_rooms x ON x.id = a.room_id WHERE a.registration_id = r.id) AS room_label
+  (SELECT x.label FROM camp_room_assignments a JOIN camp_rooms x ON x.id = a.room_id WHERE a.registration_id = r.id) AS room_label,
+  (SELECT bl.name FROM camp_room_assignments a JOIN camp_rooms x ON x.id = a.room_id JOIN camp_room_blocks bl ON bl.id = x.block_id WHERE a.registration_id = r.id) AS block_name,
+  (SELECT t.name FROM camp_room_types t WHERE t.id = r.room_type_id) AS room_type_name
   FROM camp_complaints c JOIN camp_registrations r ON r.id = c.registration_id`;
 
 export async function createComplaint(me: Registration, rawBody: string, photoUrl = "") {
