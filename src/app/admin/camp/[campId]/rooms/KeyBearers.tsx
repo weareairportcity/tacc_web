@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { KeyRound, LayoutGrid, List, MessageSquare, Phone, Search, Settings2 } from "lucide-react";
+import { ArrowLeftRight, KeyRound, LayoutGrid, List, MessageSquare, Pencil, Phone, Search, Settings2 } from "lucide-react";
 import { Busy } from "@/components/camp/brand";
 import { Sheet } from "@/components/camp/sheet";
 import { useToast } from "@/components/camp/toast";
@@ -11,7 +11,7 @@ import { formatAccraWhen, inputClass, primaryButtonClass, secondaryButtonClass }
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import type { KeyDistributor, KeyEvent, KeyRoom } from "@/lib/camp/room-keys";
 import { cn } from "@/lib/utils";
-import { giveKeyAction, keyHistoryAction, takeKeyAction } from "../../actions";
+import { giveKeyAction, keyHistoryAction, renameKeyRoomAction, swapKeyRoomsAction, takeKeyAction } from "../../actions";
 import { PersonPanel, type Mode } from "../people/PersonPanel";
 import { Building, blockRuns } from "./AllRooms";
 import { overlayKeys, useKeyQueue, usePendingRooms, type KeyConflict, type QueuedKey } from "./keys-offline";
@@ -293,6 +293,7 @@ export function KeyBearers({ campId, rows: serverRows, distributor = false, team
           key={room.id}
           campId={campId}
           room={room}
+          rooms={rows}
           distributor={distributor}
           waiting={waiting.has(room.id)}
           online={keys.online}
@@ -314,6 +315,7 @@ export function KeyBearers({ campId, rows: serverRows, distributor = false, team
 function RoomKey({
   campId,
   room,
+  rooms,
   distributor,
   waiting,
   online,
@@ -324,6 +326,7 @@ function RoomKey({
 }: {
   campId: string;
   room: KeyRoom;
+  rooms: KeyRoom[];
   distributor: boolean;
   waiting: boolean;
   online: boolean;
@@ -497,6 +500,8 @@ function RoomKey({
           })}
         </ul>
 
+        {!readOnly && <RoomChanges campId={campId} room={room} rooms={rooms} online={online} onDone={() => { onChanged(); onClose(); }} />}
+
         <section className="flex flex-col gap-2" aria-label="Key history">
           <h3 className="text-[13px] font-semibold">History</h3>
           {history === null ? (
@@ -516,5 +521,103 @@ function RoomKey({
         </section>
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * The room itself: change its number (the door says something else), or move
+ * everyone in it to another of your rooms. A room with people swaps: each lot
+ * takes the other's room, and keys stay with the rooms. Needs signal.
+ */
+function RoomChanges({ campId, room, rooms, online, onDone }: { campId: string; room: KeyRoom; rooms: KeyRoom[]; online: boolean; onDone: () => void }) {
+  const toast = useToast();
+  const [pending, start] = useOneAtATime();
+  const [open, setOpen] = useState<null | "rename" | "move">(null);
+  const [label, setLabel] = useState(room.label);
+  const [target, setTarget] = useState<string | null>(null);
+  // Rooms this lot can go to: yours, same type and side, with beds for them, and beds here for whoever's there.
+  const choices = rooms
+    .filter((r) => r.id !== room.id && r.mine && r.room_type_id === room.room_type_id && r.gender === room.gender)
+    .filter((r) => r.capacity >= room.occupied && r.occupied <= room.capacity)
+    .sort((a, b) => a.occupied - b.occupied || a.label.localeCompare(b.label, undefined, { numeric: true }));
+  const to = choices.find((r) => r.id === target) ?? null;
+  const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
+
+  const rename = () =>
+    start(async () => {
+      const r = await renameKeyRoomAction(campId, room.id, label);
+      if (!r.ok) return void toast(r.error, { tone: "error" });
+      toast(`${r.data.from} is now ${r.data.to}.${r.data.told ? ` ${people(r.data.told)} told.` : ""}`);
+      onDone();
+    });
+  const move = () =>
+    start(async () => {
+      if (!to) return;
+      const r = await swapKeyRoomsAction(campId, room.id, to.id);
+      if (!r.ok) return void toast(r.error, { tone: "error" });
+      toast(r.data.swapped ? `${r.data.from} and ${r.data.to} swapped. ${people(r.data.moved)} told.` : `Everyone moved from ${r.data.from} to ${r.data.to} and told.`);
+      onDone();
+    });
+
+  const rowClass = "cm-press flex min-h-12 w-full items-center gap-3 rounded-[10px] border border-stone-border bg-white px-4 text-left text-[15px] font-medium";
+  return (
+    <section className="flex flex-col gap-2" aria-label="Change this room">
+      <h3 className="text-[13px] font-semibold">This room</h3>
+      {!online && <p className="text-[13px] text-warm-gray">Changing a room needs signal.</p>}
+
+      <button type="button" disabled={!online} aria-expanded={open === "rename"} onClick={() => setOpen(open === "rename" ? null : "rename")} className={rowClass}>
+        <Pencil className="h-4 w-4 flex-none" strokeWidth={1.6} aria-hidden="true" /> Change the room number
+      </button>
+      {open === "rename" && (
+        <div className="flex flex-col gap-2 rounded-[10px] border border-stone-border bg-stone-canvas p-3">
+          <label className="text-[13px] text-warm-gray" htmlFor={`label-${room.id}`}>
+            What the door says
+          </label>
+          <input id={`label-${room.id}`} value={label} onChange={(e) => setLabel(e.target.value)} autoComplete="off" className={`${inputClass} h-12 text-base`} />
+          <p className="text-[13px] text-warm-gray">{room.occupied ? `The ${people(room.occupied)} in it are told the new number.` : "Nobody is in it yet."}</p>
+          <button type="button" disabled={pending || !label.trim() || label.trim() === room.label} onClick={rename} className={`${primaryButtonClass} h-12 w-full`}>
+            <Busy pending={pending} text="Saving…">{`Rename to ${label.trim() || "…"}`}</Busy>
+          </button>
+        </div>
+      )}
+
+      {room.occupied > 0 && (
+        <button type="button" disabled={!online} aria-expanded={open === "move"} onClick={() => setOpen(open === "move" ? null : "move")} className={rowClass}>
+          <ArrowLeftRight className="h-4 w-4 flex-none" strokeWidth={1.6} aria-hidden="true" /> Move everyone to another room
+        </button>
+      )}
+      {open === "move" && (
+        <div className="flex flex-col gap-2 rounded-[10px] border border-stone-border bg-stone-canvas p-3">
+          {choices.length === 0 ? (
+            <p className="text-[14px]">None of your other rooms has {room.occupied} beds for them.</p>
+          ) : (
+            <>
+              <p className="text-[13px] text-warm-gray">Pick a room. If it has people, the two rooms swap.</p>
+              <ul role="radiogroup" aria-label="Move to" className="flex max-h-64 flex-col gap-1.5 overflow-y-auto">
+                {choices.map((r) => (
+                  <li key={r.id}>
+                    <label className={cn("flex min-h-12 cursor-pointer items-center gap-3 rounded-[10px] border bg-white px-3", target === r.id ? "border-soot" : "border-stone-border")}>
+                      <input type="radio" name={`move-${room.id}`} checked={target === r.id} onChange={() => setTarget(r.id)} className="h-5 w-5 flex-none accent-[#1c1917]" />
+                      <span className="font-display text-lg">{r.label}</span>
+                      <span className="flex-1 text-right text-[13px] text-warm-gray">{r.occupied ? `${people(r.occupied)} · swap` : "Empty"}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              {to && (
+                <p className="text-[14px] leading-relaxed">
+                  {to.occupied
+                    ? `${room.label}'s ${people(room.occupied)} go to ${to.label}, and ${to.label}'s ${people(to.occupied)} come here. Keys stay with the rooms. Everyone is told.`
+                    : `${room.label}'s ${people(room.occupied)} go to ${to.label}. ${room.label} is left empty. Everyone is told.`}
+                </p>
+              )}
+              <button type="button" disabled={pending || !to} onClick={move} className={`${primaryButtonClass} h-12 w-full`}>
+                <Busy pending={pending} text="Moving…">{to ? (to.occupied ? `Swap ${room.label} and ${to.label}` : `Move everyone to ${to.label}`) : "Pick a room"}</Busy>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

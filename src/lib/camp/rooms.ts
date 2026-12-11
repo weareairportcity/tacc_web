@@ -426,7 +426,7 @@ export async function listRooms(campId: string): Promise<Room[]> {
   return query<Room>("app", `${ROOM_SELECT} WHERE r.camp_id = ? ORDER BY r.label`, [checkId(campId, "camp")]);
 }
 
-async function getRoom(id: string): Promise<Room | null> {
+export async function getRoom(id: string): Promise<Room | null> {
   const [row] = await query<Room>("app", `${ROOM_SELECT} WHERE r.id = ?`, [checkId(id, "room")]);
   return row ?? null;
 }

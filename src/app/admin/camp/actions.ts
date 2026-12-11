@@ -23,6 +23,7 @@ import { syncKeyOps, type KeyOp } from "@/lib/camp/room-keys";
 import { appDetails, sendBroadcast, sendLeaderToPerson, sendToPeople, type Audience, type Delivery } from "@/lib/camp/broadcast";
 import { notifyLeaders, pushMany } from "@/lib/camp/notify";
 import { leaderOwners, markTeamInstalled, teamOwner } from "@/lib/camp/team-app";
+import { renameRoom, swapRooms } from "@/lib/camp/room-swap";
 import { markAllRead } from "@/lib/camp/inbox";
 import { logMedicalCall, medicalCard, medicalFind, type CallWho } from "@/lib/camp/medical";
 import { MEDICAL_TEAM } from "@/lib/camp/leader-name";
@@ -1445,6 +1446,27 @@ export async function takeKeyAction(campId: string, roomId: string) {
   const r = await run(async () => {
     const staff = await requireCampRole("coordinator", "keys");
     return takeKey(staff.email, teamOwner(staff), String(campId), String(roomId), scopeFor(staff));
+  });
+  if (r.ok) revalidatePath("/admin/camp", "layout");
+  return r;
+}
+
+/** Keys › a room: rename it (the door says something else). Its people are told. */
+export async function renameKeyRoomAction(campId: string, roomId: string, label: string) {
+  const r = await run(async () => {
+    const staff = await requireCampRole("coordinator", "keys");
+    return renameRoom(staff.email, String(campId), String(roomId), String(label ?? ""), scopeFor(staff));
+  });
+  if (r.ok) revalidatePath("/admin/camp", "layout");
+  return r;
+}
+
+/** Keys › a room: move everyone in it to another room, or swap the two rooms' people. They're told. */
+export async function swapKeyRoomsAction(campId: string, fromRoomId: string, toRoomId: string) {
+  const r = await run(async () => {
+    const staff = await requireCampRole("coordinator", "keys");
+    await once(staff.email, "swapKeyRoomsAction", [campId, fromRoomId, toRoomId]);
+    return swapRooms(staff.email, String(campId), String(fromRoomId), String(toRoomId), scopeFor(staff));
   });
   if (r.ok) revalidatePath("/admin/camp", "layout");
   return r;
