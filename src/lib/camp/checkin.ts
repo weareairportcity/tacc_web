@@ -21,7 +21,7 @@ import { CampError, type RegistrationStatus } from "./types";
  * Food: the same pass, once per person per day (the date in Ghana, which is
  * UTC). Anyone scanning food can feed anyone in the camp. Someone not yet
  * checked in is checked in by a coordinator's scan, or a key distributor's for
- * their own room type; a leader's scan only says where to send them.
+ * their own room type; a leader's or the food team's scan only says where to send them.
  */
 
 export type ScanMode = "checkin" | "shirt" | "food";
@@ -323,7 +323,9 @@ async function markFood(actor: string, campId: string, registrationId: string, s
   let checked: Scanned | null = null;
   let warning: string | null = null;
   if (!person.checked_in_at) {
-    if (scope.kind === "all" || (scope.kind === "room_type" && inScope(person, scope))) checked = await markScan(actor, campId, person.id, "checkin", scope, at, owner);
+    // The food team (leader:food:…) sees everyone but checks nobody in: like a leader, they say where to go.
+    const foodTeam = actor.startsWith("leader:food:");
+    if (!foodTeam && (scope.kind === "all" || (scope.kind === "room_type" && inScope(person, scope)))) checked = await markScan(actor, campId, person.id, "checkin", scope, at, owner);
     else if (scope.kind === "room_type") warning = `Not checked in yet. ${await otherRoomType(person, scope.value)}`;
     else warning = await goCheckIn(person);
   }

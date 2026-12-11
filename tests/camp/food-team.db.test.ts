@@ -47,13 +47,15 @@ describe("the food team", () => {
     expect(scopeFor(me)).toEqual({ kind: "all" });
     expect(teamOwner(me)).toBe(`leader:${id}`);
 
-    // Their scan feeds anyone and checks in whoever hasn't; the history says who.
+    // Their scan feeds anyone, checks nobody in, and says who to send them to; the history says who scanned.
     const { camp, roomTypeId } = await openCamp();
     await createRooms(ACTOR, camp.id, [{ room_type_id: roomTypeId, label: "D2-470", gender: "female", capacity: 4 }]);
     await checkInOpens(camp.id);
     const ama = await paidUp(camp, roomTypeId, { full_name: "Ama Fed" });
     const r = await markScan(me.email, camp.id, ama.id, "food", scopeFor(me), null, teamOwner(me));
-    expect(r).toMatchObject({ already: false, checkedIn: true });
+    expect(r).toMatchObject({ already: false, checkedIn: false });
+    expect(r.warning).toBe("Ama hasn't checked in yet. Send them to the key distributors to check in.");
+    expect(r.person.checked_in_at).toBeNull();
     expect(r.person.fed_by).toBe("leader:food:Abena Owusu");
     const log = await query<{ action: string; actor: string }>("app", "SELECT action, actor FROM camp_audit_log WHERE entity_id = ? AND action = 'registration.meal'", [ama.id]);
     expect(log).toEqual([{ action: "registration.meal", actor: "leader:food:Abena Owusu" }]);

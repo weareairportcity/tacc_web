@@ -39,7 +39,7 @@ export type { Scope } from "./scope";
 /** Coordinators, admins and the Pastor see everyone; a leader sees their own fellowship, PFCC or group. */
 export function scopeFor(staff: Staff): Scope {
   if (staff.role === "admin" || staff.role === "coordinator" || staff.role === "pastor") return { kind: "all" };
-  // The food team feeds anyone, and checks in whoever hasn't (scans are food only: actions.ts).
+  // The food team feeds anyone (scans are food only: actions.ts), and checks nobody in (checkin.ts).
   if (staff.role === "food") return { kind: "all" };
   // A key distributor: their room type.
   if (staff.role === "keys" && staff.scope_kind === "keys" && staff.scope_value) return { kind: "room_type", value: staff.scope_value, gender: staff.scope_gender ?? null, holder: staff.email.replace(/^leader:keys:/, ""), ...(staff.owned_only ? { owned: true } : {}) };

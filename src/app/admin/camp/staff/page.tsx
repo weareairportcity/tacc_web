@@ -71,7 +71,7 @@ export default async function CampStaffPage() {
         <h2 className={titleClass}>Food team</h2>
         <p className="text-sm text-warm-gray">
           Eight codes, at the same address. Whoever types one gives their name, and it shows on every food scan they make. They scan passes for food (once a
-          person a day) and nothing else. Someone not checked in yet is checked in by their scan.
+          person a day) and nothing else. Someone not checked in yet still gets food, and they&apos;re told which key distributors to send them to.
         </p>
         <ToastProvider>
           <FoodCodes slots={FOOD_SLOTS} codes={codes} />

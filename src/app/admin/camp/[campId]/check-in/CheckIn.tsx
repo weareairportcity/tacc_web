@@ -205,7 +205,7 @@ export function CheckIn({
       }
       if (!k.already) bump(m, 1);
       // Food for someone not checked in: a coordinator's phone (or a distributor's, for their own) checks them in when it sends.
-      const checksIn = role === "coordinator" || role === "food" || (role === "keys" && p?.mine !== 0);
+      const checksIn = role === "coordinator" || (role === "keys" && p?.mine !== 0);
       const warning = m === "food" && p && !p.checked_in_at && !k.already ? (checksIn ? "Not checked in yet. They'll be checked in when this phone has signal." : "Not checked in yet. Send them to the key distributors to check in.") : null;
       show({ kept: true, person: p, already: k.already, key: k.key, mode: m, warning });
     },
