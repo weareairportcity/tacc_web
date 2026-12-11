@@ -195,6 +195,76 @@ async function explainGroup(room: RoomRow, groupId: string, toPlace: number): Pr
   return new CampError("The group or room changed. Please refresh and try again.");
 }
 
+/**
+ * Puts these people in one room: some of a group, or a whole group with the
+ * members already in other rooms moved across. Checked first so it all fits;
+ * if a bed is taken in the meantime, anyone moved goes back where they were.
+ * Returns where the moved people came from, for Undo.
+ */
+export async function moveIntoRoom(actor: string, roomId: string, registrationIds: string[]) {
+  const room = await getRoomRow(roomId);
+  const ids = [...new Set((Array.isArray(registrationIds) ? registrationIds : []).map((id) => checkId(String(id), "registration")))].slice(0, 20);
+  if (!ids.length) throw new CampError("Pick who to place.");
+  const people = await query<
+    Pick<Registration, "id" | "camp_id" | "full_name" | "gender" | "room_type_id" | "room_type_name" | "status"> & { room_id: string | null; room_label: string | null }
+  >(
+    "app",
+    `SELECT r.id, r.camp_id, r.full_name, r.gender, r.room_type_id, t.name AS room_type_name, r.status, a.room_id, x.label AS room_label
+     FROM camp_registrations r JOIN camp_room_types t ON t.id = r.room_type_id
+     LEFT JOIN camp_room_assignments a ON a.registration_id = r.id
+     LEFT JOIN camp_rooms x ON x.id = a.room_id
+     WHERE r.id IN (${ids.map(() => "?").join(", ")})`,
+    ids,
+  );
+  if (people.length !== ids.length) throw new CampError("Someone picked is no longer registered. Please refresh.");
+  for (const p of people) {
+    const wrong = mismatch(room, p);
+    if (wrong) throw new CampError(`${p.full_name}: ${wrong}`);
+    if (p.status !== "fully_paid") throw new CampError(`${p.full_name} isn't fully paid.`);
+  }
+  const toPlace = people.filter((p) => p.room_id !== room.id);
+  if (!toPlace.length) throw new CampError(`They're already in ${room.label}.`);
+  const free = room.capacity - room.occupied;
+  if (free < toPlace.length) throw new CampError(`${room.label} has ${beds(free)}; you picked ${toPlace.length}.`);
+
+  const moving = toPlace.filter((p) => p.room_id);
+  const results = await batch("app", [
+    ...moving.map((p) => ({ sql: "DELETE FROM camp_room_assignments WHERE registration_id = ? AND room_id = ?", params: [p.id, p.room_id] })),
+    ...toPlace.map((p) => ({
+      sql: `INSERT INTO camp_room_assignments (room_id, registration_id, assigned_by)
+            SELECT x.id, ?, ? FROM camp_rooms x WHERE x.id = ?
+              AND NOT EXISTS (SELECT 1 FROM camp_room_assignments a WHERE a.registration_id = ?)
+              AND (SELECT COUNT(*) FROM camp_room_assignments a WHERE a.room_id = x.id) < x.capacity
+            RETURNING registration_id`,
+      params: [p.id, actor, room.id, p.id],
+    })),
+    auditStatement({
+      actor,
+      campId: room.camp_id,
+      action: "room.assign_some",
+      entity: "room",
+      entityId: room.id,
+      after: { registration_ids: toPlace.map((p) => p.id), moved_from: moving.map((p) => p.room_label) },
+      ifChanged: true,
+    }),
+  ]);
+  const placed = results
+    .slice(moving.length, moving.length + toPlace.length)
+    .flatMap((r) => (r.results as { registration_id: string }[]).map((x) => x.registration_id));
+  if (placed.length < toPlace.length) {
+    // A bed went in the meantime: put back anyone moved who didn't make it, and take out the rest.
+    for (const p of toPlace) if (placed.includes(p.id)) await unassign(actor, p.id).catch(() => null);
+    for (const p of moving) await assignPerson(actor, p.room_id!, p.id).catch(() => null);
+    throw new CampError(`${room.label} filled up while you were placing. Nothing changed; please refresh.`);
+  }
+  return {
+    warning: await fillWarning(room.id),
+    placed,
+    room: room.label,
+    movedFrom: moving.map((p) => ({ registration_id: p.id, room_id: p.room_id!, room_label: p.room_label ?? "" })),
+  };
+}
+
 /** Undo for a placement: takes these people out of their rooms again. */
 export async function unassignMany(actor: string, registrationIds: string[]) {
   for (const id of registrationIds.slice(0, 50)) await unassign(actor, id).catch(() => null);

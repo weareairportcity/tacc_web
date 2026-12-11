@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { query } from "@/lib/cf";
-import { assignGroup, assignPerson, getMyRoom, getPoolBoard, listPools, unassign } from "@/lib/camp/assignments";
+import { assignGroup, assignPerson, getMyRoom, getPoolBoard, listPools, moveIntoRoom, unassign } from "@/lib/camp/assignments";
 import { extraRoomsNeeded, nextRoomLabels, planRandomFill } from "@/lib/camp/fill";
 import { createGroup, getGroupFor, joinByCode } from "@/lib/camp/groups";
 import { cancelRegistration, getRegistration, register } from "@/lib/camp/registrations";
@@ -146,6 +146,40 @@ describe("placing a group", () => {
     const results = await Promise.allSettled([assignGroup(ACTOR, room, first), assignGroup(ACTOR, room, second)]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await occupants(room)).toHaveLength(3);
+  });
+});
+
+describe("placing some of a group, or moving a whole group", () => {
+  it("places only the members picked", async () => {
+    const { roomIds: [room], people: [owner, a, b] } = await setup(3);
+    const group = await groupOf(owner, [a, b]);
+    await unplaced([owner, a, b]);
+    expect(group).toBeTruthy();
+    const r = await moveIntoRoom(ACTOR, room, [a.id]);
+    expect(r).toMatchObject({ placed: [a.id], room: "A1", movedFrom: [] });
+    expect(await occupants(room)).toEqual([a.id]);
+  });
+
+  it("moves a whole group, bringing members from another room", async () => {
+    const { roomIds: [a1, a2], people: [owner, a] } = await setup(2, [{ label: "A1" }, { label: "A2" }]);
+    await groupOf(owner, [a]);
+    await unplaced([owner, a]);
+    await assignPerson(ACTOR, a1, owner.id);
+    const r = await moveIntoRoom(ACTOR, a2, [owner.id, a.id]);
+    expect(r.movedFrom).toEqual([{ registration_id: owner.id, room_id: a1, room_label: "A1" }]);
+    expect(await occupants(a1)).toEqual([]);
+    expect((await occupants(a2)).sort()).toEqual([owner.id, a.id].sort());
+  });
+
+  it("refuses when there aren't enough beds, and changes nothing", async () => {
+    const { roomIds: [a1, a2], people: [owner, a, s1, s2, s3] } = await setup(5, [{ label: "A1" }, { label: "A2" }]);
+    await groupOf(owner, [a]);
+    await unplaced([owner, a, s1, s2, s3]);
+    await assignPerson(ACTOR, a1, owner.id);
+    for (const p of [s1, s2, s3]) await assignPerson(ACTOR, a2, p.id);
+    await expect(moveIntoRoom(ACTOR, a2, [owner.id, a.id])).rejects.toThrow("A2 has 1 free bed; you picked 2");
+    expect(await occupants(a1)).toEqual([owner.id]);
+    expect(await occupants(a2)).toHaveLength(3);
   });
 });
 

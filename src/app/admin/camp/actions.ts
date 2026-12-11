@@ -57,7 +57,7 @@ import { changeRoomType, moveMoney, recordRefund } from "@/lib/camp/adjustments"
 import { cancelScheduled, scheduleMessage } from "@/lib/camp/scheduled";
 import { markComplaintRead, resolveComplaint } from "@/lib/camp/complaints";
 import { changeGender, roomsFor } from "@/lib/camp/gender";
-import { assignGroup, assignPerson, getMyRoom, getPoolBoard, listPools, unassign, unassignMany } from "@/lib/camp/assignments";
+import { assignGroup, assignPerson, getMyRoom, moveIntoRoom, getPoolBoard, listPools, unassign, unassignMany } from "@/lib/camp/assignments";
 import { cancelRegistration, getRegistration, listPayments } from "@/lib/camp/registrations";
 import { heldAfterRefund, listPartMoves, listRefunds, placement } from "@/lib/camp/adjustments";
 import { checkPayout, refundName, refundOptions, releasePayout, sendPayout } from "@/lib/camp/payouts";
@@ -472,6 +472,14 @@ export async function assignGroupAction(roomId: string, groupId: string) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
     return assignGroup(staff.email, String(roomId), String(groupId));
+  });
+}
+
+/** Place some of a group, or move a whole group (members in other rooms come across). */
+export async function moveIntoRoomAction(roomId: string, registrationIds: string[]) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    return moveIntoRoom(staff.email, String(roomId), Array.isArray(registrationIds) ? registrationIds.map(String) : []);
   });
 }
 

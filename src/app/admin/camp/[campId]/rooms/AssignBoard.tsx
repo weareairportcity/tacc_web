@@ -20,6 +20,7 @@ import {
   saveRoomAction,
   sendRoomSmsAction,
   unassignAction,
+  moveIntoRoomAction,
   unassignManyAction,
 } from "../../actions";
 import { ImportRooms } from "./AllRooms";
@@ -37,6 +38,8 @@ type Card = {
   need: number;
   anyRoom?: boolean;
   open?: boolean;
+  /** A group's members; `room` is set for anyone already placed. */
+  members?: { id: string; name: string; room: string | null }[];
 };
 type Placed = RoomWithOccupants & { lane: string };
 
@@ -84,7 +87,13 @@ export function AssignBoard({
   const [whoFilter, setWhoFilter] = useState<"" | Gender>(startLane?.gender ?? startWho);
   const [typeFilter, setTypeFilter] = useState(startLane?.room_type_id ?? startType);
   const [q, setQ] = useState("");
-  const [picked, setPicked] = useState<Card | null>(null);
+  const [picked, setPickedCard] = useState<Card | null>(null);
+  // For a group: who to place. Starts as everyone still waiting; tick others to move them too.
+  const [chosen, setChosen] = useState<string[]>([]);
+  const setPicked = (c: Card | null) => {
+    setPickedCard(c);
+    setChosen(c?.members ? c.members.filter((m) => !m.room).map((m) => m.id) : []);
+  };
   const [dragging, setDragging] = useState<Card | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [pending, start] = useOneAtATime();
@@ -133,6 +142,7 @@ export function AssignBoard({
         detail: unplaced.map((m) => first(m.full_name)).join(", "),
         need: unplaced.length,
         open: g.state === "open",
+        members: g.members.map((m) => ({ id: m.registration_id, name: m.full_name, room: m.room_label })),
       };
     }),
     ...l.board.people.map((p) => ({
@@ -163,7 +173,9 @@ export function AssignBoard({
   const laneNeed = (l: RoomLane) => l.board.groups.reduce((n, g) => n + g.members.filter((m) => !m.room_label).length, 0) + l.board.people.length;
   const laneFree = (l: RoomLane) => l.board.rooms.reduce((n, r) => n + freeOf(r), 0);
   const short = shownLanes.filter((l) => laneNeed(l) > laneFree(l));
-  const active = dragging ?? picked;
+  // The picked group needs as many beds as people ticked.
+  const withChoice = (c: Card | null) => (c && c.kind === "group" && picked && c.id === picked.id ? { ...c, need: chosen.length } : c);
+  const active = withChoice(dragging ?? picked);
   const fitting = active ? rooms.filter((r) => fits(active, r)).length : 0;
 
   const pick = (c: Card | null) => {
@@ -173,16 +185,28 @@ export function AssignBoard({
 
   const place = (card: Card, roomId: string) =>
     start(async () => {
-      const r = card.kind === "group" ? await assignGroupAction(roomId, card.id) : await assignPersonAction(roomId, card.id);
+      const waitingIds = (card.members ?? []).filter((m) => !m.room).map((m) => m.id);
+      const ids = card.kind === "group" && picked?.id === card.id ? chosen : waitingIds;
+      // Everyone still waiting and no one else: the usual group placement. Otherwise just the people ticked.
+      const usual = card.kind !== "group" || (ids.length === waitingIds.length && ids.every((id) => waitingIds.includes(id)));
+      if (!ids.length && card.kind === "group") return toast("Tick at least one person.", { tone: "error" });
+      const r = !usual
+        ? await moveIntoRoomAction(roomId, ids)
+        : card.kind === "group"
+          ? await assignGroupAction(roomId, card.id)
+          : await assignPersonAction(roomId, card.id);
       setPicked(null);
       if (!r.ok) return toast(r.error, { tone: "error" });
       const placed = r.data.placed;
-      toast(`${card.kind === "group" ? card.title : first(card.title)} in ${r.data.room}${r.data.warning ? `. ${r.data.warning}` : ""}`, {
+      const movedFrom: { registration_id: string; room_id: string }[] = "movedFrom" in r.data ? (r.data.movedFrom as { registration_id: string; room_id: string }[]) : [];
+      const names = card.kind === "group" && !usual ? (card.members ?? []).filter((m) => ids.includes(m.id)).map((m) => first(m.name)).join(", ") : null;
+      toast(`${names ?? (card.kind === "group" ? card.title : first(card.title))} in ${r.data.room}${r.data.warning ? `. ${r.data.warning}` : ""}`, {
         action: {
           label: "Undo",
           run: () =>
             start(async () => {
               const u = await unassignManyAction(placed);
+              for (const m of movedFrom) if (u.ok) await assignPersonAction(m.room_id, m.registration_id);
               toast(u.ok ? "Undone" : u.error, { tone: u.ok ? "ok" : "error" });
             }),
         },
@@ -442,7 +466,7 @@ export function AssignBoard({
                       setOver(null);
                     }}
                     className={cn(
-                      "group/card relative flex items-stretch rounded-[12px] border bg-white transition-[border-color,background-color,box-shadow] duration-150 ease-out md:cursor-grab",
+                      "group/card relative flex flex-wrap items-stretch rounded-[12px] border bg-white transition-[border-color,background-color,box-shadow] duration-150 ease-out md:cursor-grab",
                       on ? "border-cyan-edge bg-cyan-tint shadow-[0_0_0_1px_#2f90da]" : "border-stone-border hover:border-stone-muted",
                       dragging?.id === c.id && "cm-dragging",
                     )}
@@ -483,6 +507,11 @@ export function AssignBoard({
                         <span className="mt-1 text-[11px] text-warm-gray">{c.need === 1 ? "bed" : "beds"}</span>
                       </span>
                     </button>
+                    {on && c.members && !phone && (
+                      <div className="basis-full border-t border-cyan-edge/30 px-4 py-3">
+                        <GroupChooser card={c} chosen={chosen} setChosen={setChosen} />
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -662,7 +691,7 @@ export function AssignBoard({
             <span className="font-medium">{picked.kind === "group" ? picked.title : first(picked.title)}</span>
             <span className="text-stone-muted">
               {" "}
-              · {beds(picked.need)} ·{" "}
+              · {beds(active?.need ?? picked.need)} ·{" "}
               {fitting ? `${fitting} ${fitting === 1 ? "room fits" : "rooms fit"}` : "no room has space"}
             </span>
           </span>
@@ -675,7 +704,7 @@ export function AssignBoard({
       <Sheet
         open={phone && !!picked && !dragging}
         onClose={() => setPicked(null)}
-        title={picked ? `Place ${picked.kind === "group" ? `${picked.title} (${picked.need})` : first(picked.title)}` : ""}
+        title={picked ? `Place ${picked.kind === "group" ? `${picked.title} (${chosen.length})` : first(picked.title)}` : ""}
         subtitle={
           picked?.open ? (
             <span className="inline-flex items-center gap-1">
@@ -685,11 +714,16 @@ export function AssignBoard({
           ) : undefined
         }
       >
-        {picked && rooms.filter((r) => fits(picked, r)).length === 0 && <p className="text-sm text-warm-gray">No room has {beds(picked.need)} free.</p>}
+        {picked?.members && (
+          <div className="mb-4">
+            <GroupChooser card={picked} chosen={chosen} setChosen={setChosen} />
+          </div>
+        )}
+        {active && rooms.filter((r) => fits(active, r)).length === 0 && <p className="text-sm text-warm-gray">No room has {beds(active.need)} free.</p>}
         <div className="flex flex-col gap-2">
-          {picked &&
+          {active && picked &&
             rooms
-              .filter((r) => fits(picked, r))
+              .filter((r) => fits(active, r))
               .map((r) => (
                 <button
                   key={r.id}
@@ -864,5 +898,36 @@ function FillSheet({ open, onClose, campId, board }: { open: boolean; onClose: (
         </div>
       )}
     </Sheet>
+  );
+}
+
+/**
+ * Who in a group to place: tick some, or tick everyone to move the whole
+ * group (members already in another room come across with them).
+ */
+function GroupChooser({ card, chosen, setChosen }: { card: Card; chosen: string[]; setChosen: (ids: string[]) => void }) {
+  const members = card.members ?? [];
+  const all = members.length > 0 && members.every((m) => chosen.includes(m.id));
+  const toggle = (id: string) => setChosen(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="mb-1.5 text-[12px] font-medium text-warm-gray">Who goes to the room you pick</legend>
+      <label className="flex min-h-10 cursor-pointer items-center gap-3 text-[14px] font-medium">
+        <input
+          type="checkbox"
+          checked={all}
+          onChange={() => setChosen(all ? [] : members.map((m) => m.id))}
+          className="h-[18px] w-[18px] flex-none accent-soot"
+        />
+        Whole group ({members.length})
+      </label>
+      {members.map((m) => (
+        <label key={m.id} className="flex min-h-10 cursor-pointer items-center gap-3 pl-[30px] text-[14px]">
+          <input type="checkbox" checked={chosen.includes(m.id)} onChange={() => toggle(m.id)} className="h-[18px] w-[18px] flex-none accent-soot" />
+          <span className="min-w-0 flex-1 truncate">{m.name}</span>
+          {m.room && <span className="flex-none text-[12px] text-warm-gray">{chosen.includes(m.id) ? `moves from ${m.room}` : `in ${m.room}`}</span>}
+        </label>
+      ))}
+    </fieldset>
   );
 }
