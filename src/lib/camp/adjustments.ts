@@ -334,6 +334,25 @@ async function batchOrFull(type: RoomType, gender: Gender, statements: Parameter
   }
 }
 
+/** Undoes someone's check-in, as Undo on the scanner does, for a reason. */
+function checkOutStatements(actor: string, person: Registration, reason: string) {
+  return [
+    { sql: "UPDATE camp_registrations SET checked_in_at = NULL, checked_in_by = NULL WHERE id = ? AND checked_in_at IS NOT NULL", params: [person.id] },
+    auditStatement({
+      actor,
+      campId: person.camp_id,
+      action: "registration.check_in_undo",
+      entity: "registration",
+      entityId: person.id,
+      before: { checked_in_at: person.checked_in_at },
+      after: { reason },
+      ifChanged: true,
+    }),
+    // The History line above is written only if the check-in was cleared, so this follows it.
+    { sql: "UPDATE camp_scan_counts SET here = MAX(0, here - 1) WHERE camp_id = ? AND changes() > 0", params: [person.camp_id] },
+  ];
+}
+
 export async function changeRoomType(actor: string, registrationId: string, roomTypeId: string) {
   const before = await getRegistration(registrationId);
   if (!before) throw new CampError("Unknown registration.");
@@ -376,6 +395,8 @@ export async function changeRoomType(actor: string, registrationId: string, room
     // After the update: the group trigger lets them go because their room type no longer matches.
     ...groupRemoval.statements,
     ...roomStatementsForRemoval(actor, before, reason),
+    // Checked in already: their bed was in the old room type, so they check in again for the new one.
+    ...(before.checked_in_at ? checkOutStatements(actor, before, reason) : []),
   ]);
   if (!results[0].results.length) throw new CampError("This registration changed. Please refresh and try again.");
 
@@ -383,9 +404,11 @@ export async function changeRoomType(actor: string, registrationId: string, room
   const notes = [
     group && `left their roommate group`,
     room_label && `left room ${room_label}`,
+    before.checked_in_at && `is no longer checked in, so they need to check in again`,
     after.status !== before.status && `is now ${after.status.replace("_", " ")}`,
   ].filter(Boolean);
   return {
+    checkedOut: Boolean(before.checked_in_at),
     warning: notes.length ? `${before.full_name} ${notes.join(", ")}.${groupRemoval.warning ? ` ${groupRemoval.warning}` : ""}` : null,
   };
 }

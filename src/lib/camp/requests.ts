@@ -238,7 +238,11 @@ export async function approveRoomChange(actor: string, id: string, note: string,
       await recordRefund(actor, request.registration_id, { amount_pesewas: overpaid, reference: ref, note: `Moved to ${request.to_room_type_name}` }, request.id);
     }
     const moved = await changeRoomType(actor, request.registration_id, request.to_room_type_id);
-    await tellAttendee(request, `You've been moved to ${request.to_room_type_name}.${overpaid > 0 ? ` We sent ${formatCedis(overpaid)} back to you.` : ""}`);
+    await tellAttendee(
+      request,
+      `You've been moved to ${request.to_room_type_name}.${overpaid > 0 ? ` We sent ${formatCedis(overpaid)} back to you.` : ""}` +
+        (moved.checkedOut ? " Please go back to the check-in desk to check in again and get your new room." : ""),
+    );
     return { request, refunded: Math.max(0, overpaid), warning: moved.warning };
   } catch (err) {
     const now = await getRegistration(request.registration_id);

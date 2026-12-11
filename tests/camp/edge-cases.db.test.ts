@@ -138,6 +138,34 @@ describe("changing someone's room type", () => {
     expect((await getMyRoom(owner.id))?.label).toBe("A1");
   });
 
+  it("checks them out when they were checked in, so they check in again for the new room", async () => {
+    const { camp, hostel, suite } = await campWithTypes();
+    const room = await createRoom(ACTOR, camp.id, { label: "B1", room_type_id: hostel, gender: "female", capacity: 4 });
+    const ama = await paidWithPayment(camp, hostel);
+    await assignPerson(ACTOR, room, ama.id);
+    await query("app", "UPDATE camp_registrations SET checked_in_at = '2026-12-10T10:00:00.000Z', checked_in_by = ? WHERE id = ?", [ACTOR, ama.id]);
+    await query("app", "INSERT INTO camp_scan_counts (camp_id, here) VALUES (?, 1) ON CONFLICT (camp_id) DO UPDATE SET here = 1", [camp.id]);
+
+    const { warning, checkedOut } = await changeRoomType(ACTOR, ama.id, suite);
+    expect(checkedOut).toBe(true);
+    expect(warning).toMatch(/left room B1, .*is no longer checked in, so they need to check in again/);
+    expect(await getRegistration(ama.id)).toMatchObject({ checked_in_at: null });
+    expect(await getMyRoom(ama.id)).toBeNull();
+    const [{ here }] = await query<{ here: number }>("app", "SELECT here FROM camp_scan_counts WHERE camp_id = ?", [camp.id]);
+    expect(here).toBe(0);
+    const [undo] = await query<{ n: number }>("app", "SELECT COUNT(*) AS n FROM camp_audit_log WHERE entity_id = ? AND action = 'registration.check_in_undo'", [ama.id]);
+    expect(undo.n).toBe(1);
+  });
+
+  it("leaves someone not yet checked in alone", async () => {
+    const { camp, hostel, suite } = await campWithTypes();
+    const ama = await paidWithPayment(camp, hostel);
+    const { checkedOut } = await changeRoomType(ACTOR, ama.id, suite);
+    expect(checkedOut).toBe(false);
+    const [undo] = await query<{ n: number }>("app", "SELECT COUNT(*) AS n FROM camp_audit_log WHERE entity_id = ? AND action = 'registration.check_in_undo'", [ama.id]);
+    expect(undo.n).toBe(0);
+  });
+
   it("isn't possible for a cancelled registration or to the same type", async () => {
     const { camp, hostel, suite } = await campWithTypes();
     const ama = await paidWithPayment(camp, hostel);
