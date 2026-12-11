@@ -1,3 +1,4 @@
+import { FoodNameGate } from "../FoodNameGate";
 import { NotifyPrompt } from "@/components/camp/notifications/NotifyPrompt";
 import { staffNotifyPrefsAction, staffPushRemoveAction, staffPushSubscribeAction } from "../actions";
 import Link from "next/link";
@@ -40,6 +41,14 @@ export default async function CampShell({ children, params }: { children: React.
   const leaderSide = leader || medical || keys || food;
   // Their own few tabs: no search, no complaints.
   const narrow = pastor || medical || keys || food;
+  // A food team code with no name yet: the name first (their scans carry it).
+  const unnamed = food && staff.email.match(/^leader:food:(Food team \d)$/);
+  if (unnamed)
+    return (
+      <ToastProvider>
+        <FoodNameGate slot={unnamed[1]} />
+      </ToastProvider>
+    );
   // On a phone, Commune Team with notifications on comes first (not for the food team: nothing is sent to them).
   const { tracker, gate } = food ? { tracker: null, gate: null } : await teamGate(staff, camp.name);
   if (gate)
