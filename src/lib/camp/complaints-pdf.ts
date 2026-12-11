@@ -245,7 +245,16 @@ export function complaintsPdf(
             textW,
           ) as string[])
         : [];
-      const textH = 13 + body.length * 12.5 + ending.length * 10 + 8;
+      // Who, then fellowship and phone beside the name; when they don't fit there, on their own line under it.
+      set(9.5, INK, "bold");
+      const who = facility ? CATEGORY_WORDS[c.category] : clean(c.full_name);
+      const nameW = doc.getTextWidth(who);
+      set(8, MUTED);
+      const meta = facility ? "" : clean([c.fellowship, localPhone(c.phone)].filter(Boolean).join(" · "));
+      const ago = `${stamp(c.created_at)} · ${span(c.created_at, nowMs)} ago`;
+      const metaBeside = !meta || doc.getTextWidth(meta) <= textW - nameW - doc.getTextWidth(ago) - 18;
+      const drop = metaBeside ? 0 : 11;
+      const textH = 13 + drop + body.length * 12.5 + ending.length * 10 + 8;
       const leftH = 16 + type.length * 9.5;
       const h = Math.max(textH, leftH, c.photo_url ? THUMB : 0);
       room(h + 14);
@@ -260,25 +269,16 @@ export function complaintsPdf(
       // Middle: who and when, then what's wrong.
       // Facility managers see what it's about in place of who reported it.
       set(9.5, INK, "bold");
-      const who = facility ? CATEGORY_WORDS[c.category] : clean(c.full_name);
       doc.text(who, textX, top + 4);
-      const nameW = doc.getTextWidth(who);
       set(8, MUTED);
-      const meta = facility ? "" : clean([c.fellowship, localPhone(c.phone)].filter(Boolean).join(" · "));
-      const ago = `${stamp(c.created_at)} · ${span(c.created_at, nowMs)} ago`;
-      const agoW = doc.getTextWidth(ago);
-      const metaRoom = textW - nameW - agoW - 18;
-      // The phone matters more than the fellowship when both don't fit.
-      const phoneOnly = facility ? "" : localPhone(c.phone);
-      const fits = (t: string) => t && doc.getTextWidth(t) <= metaRoom;
-      const shown = fits(meta) ? meta : fits(phoneOnly) ? phoneOnly : "";
-      if (shown) doc.text(shown, textX + nameW + 8, top + 4);
+      if (meta && metaBeside) doc.text(meta, textX + nameW + 8, top + 4);
+      if (meta && !metaBeside) doc.text(doc.splitTextToSize(meta, textW)[0] as string, textX, top + 15);
       doc.text(ago, textX + textW, top + 4, { align: "right" });
       set(9.5, done ? MUTED : BODY);
-      doc.text(body, textX, top + 18, { lineHeightFactor: 1.32 });
+      doc.text(body, textX, top + 18 + drop, { lineHeightFactor: 1.32 });
       if (ending.length) {
         set(7.5, MUTED);
-        doc.text(ending, textX, top + 18 + body.length * 12.5 + 2);
+        doc.text(ending, textX, top + 18 + drop + body.length * 12.5 + 2);
       }
 
       // Far right: a green check once resolved, an empty dashed circle while open.
