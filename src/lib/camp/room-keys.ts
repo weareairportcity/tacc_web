@@ -297,6 +297,36 @@ export async function giveKey(actor: string, owner: string, campId: string, room
   return { already: false };
 }
 
+/**
+ * After people move: each of these rooms with someone checked in and no key holder gets one,
+ * the first of them checked in, as at check-in. A key taken back on purpose isn't in a room
+ * that just changed, so it stays with the distributors.
+ */
+export async function keepRoomReps(actor: string, owner: string, roomIds: string[]) {
+  const ids = [...new Set(roomIds.filter((id): id is string => typeof id === "string" && id.length > 0))].slice(0, 50);
+  if (!ids.length) return 0;
+  const rooms = await query<{ room_id: string; camp_id: string; person_id: string | null }>(
+    "app",
+    `SELECT x.id AS room_id, x.camp_id,
+       (SELECT r.id FROM camp_room_assignments a JOIN camp_registrations r ON r.id = a.registration_id
+        WHERE a.room_id = x.id AND r.checked_in_at IS NOT NULL AND r.status = 'fully_paid' ORDER BY r.checked_in_at, r.id LIMIT 1) AS person_id
+     FROM camp_rooms x
+     WHERE x.id IN (${ids.map(() => "?").join(", ")})
+       AND NOT EXISTS (SELECT 1 FROM camp_room_keys k WHERE k.room_id = x.id AND k.bearer_id IS NOT NULL)`,
+    ids,
+  );
+  let given = 0;
+  for (const r of rooms) {
+    if (!r.person_id) continue;
+    try {
+      if (!(await giveKey(actor, owner, r.camp_id, r.room_id, r.person_id, { kind: "all" }, { auto: true })).already) given++;
+    } catch (err) {
+      if (!(err instanceof CampError)) console.error("room rep", r.room_id, err);
+    }
+  }
+  return given;
+}
+
 /** Takes the key back: it's with the key distributors again. */
 export async function takeKey(actor: string, owner: string, campId: string, roomId: string, scope: Scope, expectedBearer: string | null = null) {
   const room = await roomFor(campId, roomId, scope);

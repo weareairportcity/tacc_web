@@ -15,9 +15,10 @@ import type { Scope } from "./scope";
  * - rename the room, when the door says something else;
  * - move everyone in it to another of their rooms: into an empty room, or a
  *   swap with a room that has people (each lot takes the other's room).
- * Only their own rooms (type, half, and rooms given to them). Room keys stay
- * with the rooms: whoever held a room's key holds the key of the room they
- * moved to, so each room's rep is still someone in it. Everyone moved, or
+ * Only their own rooms (type, half, and rooms given to them). Both rooms' keys
+ * go back to the distributors as people leave (a database trigger, 0057); the
+ * action then gives each room's key to the first one checked in to it now
+ * (keepRoomReps). Everyone moved, or
  * whose room was renamed, is told in the app (a text if they don't have it).
  */
 
@@ -42,7 +43,6 @@ const peopleIn = (roomId: string) =>
     [roomId],
   );
 
-type Key = { room_id: string; bearer_id: string | null; given_by: string | null; given_owner: string | null; given_at: string | null };
 
 const first = (name: string) => name.split(" ")[0];
 
@@ -98,13 +98,6 @@ export async function swapRooms(actor: string, campId: string, fromId: string, t
   if (inA.length > b.capacity) throw new CampError(`${b.label} has ${b.capacity} beds; ${a.label} has ${inA.length} people.`);
   if (inB.length > a.capacity) throw new CampError(`${a.label} has ${a.capacity} beds; ${b.label} has ${inB.length} people.`);
 
-  const keys = await query<Key>("app", "SELECT room_id, bearer_id, given_by, given_owner, given_at FROM camp_room_keys WHERE room_id IN (?, ?)", [a.id, b.id]);
-  const keyA = keys.find((k) => k.room_id === a.id) ?? null;
-  const keyB = keys.find((k) => k.room_id === b.id) ?? null;
-  const keyInto = (room: string, k: Key | null) => ({
-    sql: `UPDATE camp_room_keys SET bearer_id = ?, given_by = ?, given_owner = ?, given_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE room_id = ?`,
-    params: [k?.bearer_id ?? null, k?.given_by ?? null, k?.given_owner ?? null, k?.given_at ?? null, room],
-  });
   const back = (p: Person, room: string) => ({
     sql: "INSERT INTO camp_room_assignments (room_id, registration_id, assigned_by, assigned_at) VALUES (?, ?, ?, ?)",
     params: [room, p.registration_id, p.assigned_by, p.assigned_at],
@@ -115,10 +108,6 @@ export async function swapRooms(actor: string, campId: string, fromId: string, t
       // Keep when each was placed, so the room's order (and who it suggests for the key) stays.
       ...inA.map((p) => back(p, b.id)),
       ...inB.map((p) => back(p, a.id)),
-      // Keys stay with the rooms; each room's rep moves with them to the room they're now in.
-      { sql: "INSERT INTO camp_room_keys (room_id, camp_id) VALUES (?, ?), (?, ?) ON CONFLICT (room_id) DO NOTHING", params: [a.id, a.camp_id, b.id, b.camp_id] },
-      keyInto(b.id, keyA),
-      keyInto(a.id, keyB),
       auditStatement({
         actor,
         campId: a.camp_id,

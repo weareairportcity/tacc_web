@@ -10,7 +10,7 @@ import { allow } from "@/lib/camp/rate-limit";
 import { extraRoomsNeeded, nextRoomLabels, planRandomFill, type FillStep } from "@/lib/camp/fill";
 import { findPeople, getBulkReceipt, idsInScope, scopeFor } from "@/lib/camp/reports";
 import { leaderAccounts, newLeaderCode, turnOffLeaderCode } from "@/lib/camp/leaders";
-import { batch } from "@/lib/cf";
+import { batch, query } from "@/lib/cf";
 import { auditStatement } from "@/lib/camp/audit";
 import { requireCampRole } from "@/lib/camp/auth";
 import { createCamp, getCamp, setAppSwitch, setCampPhoto, setRegistrationOpen, setShirtPaidOnly, setShirtsOn, updateCamp, setHelpPhone, type AppSwitch } from "@/lib/camp/camps";
@@ -63,7 +63,7 @@ import { cancelRegistration, getRegistration, listPayments } from "@/lib/camp/re
 import { heldAfterRefund, listPartMoves, listRefunds, placement } from "@/lib/camp/adjustments";
 import { checkPayout, refundName, refundOptions, releasePayout, sendPayout } from "@/lib/camp/payouts";
 import type { Channel } from "@/lib/camp/momo";
-import { giveKey, keyHistory, takeKey } from "@/lib/camp/room-keys";
+import { giveKey, keepRoomReps, keyHistory, takeKey } from "@/lib/camp/room-keys";
 import { arrivalCounts, arrivalPage, findArrivals, getArrival, markScan, personCard, refusedPerson, scanRoster, syncScans, undoScan, type ArrivalTab, type ScanMode, type SyncedScan } from "@/lib/camp/checkin";
 import { getGroupFor } from "@/lib/camp/groups";
 import { cancelPayment, checkBulkPayment, listOpenPaymentsByReference, listOpenPaymentsFor, sendPaymentCode, startBulkPayment } from "@/lib/camp/payments";
@@ -398,10 +398,31 @@ export async function importRoomsAction(campId: string, csvText: string) {
 
 // ─── Registrations ───────────────────────────────────────────────────────────
 
+/** The rooms these people are in, read before they move, for room reps afterwards. */
+async function roomsOf(registrationIds: string[]) {
+  const ids = registrationIds.map(String).filter(Boolean).slice(0, 50);
+  if (!ids.length) return [];
+  const rows = await query<{ room_id: string }>("app", `SELECT room_id FROM camp_room_assignments WHERE registration_id IN (${ids.map(() => "?").join(", ")})`, ids);
+  return rows.map((r) => r.room_id);
+}
+
+/**
+ * Once people have moved, every room touched that has someone checked in keeps a key holder:
+ * a key goes back as its holder leaves (trigger 0057), then passes to the first one checked in.
+ * After the answer, so the coordinator isn't kept waiting on the texts.
+ */
+function keepReps(staff: Staff, rooms: string[]) {
+  const owner = teamOwner(staff);
+  after(() => keepRoomReps(staff.email, owner, rooms).catch((err) => console.error("room reps", err)));
+}
+
 export async function cancelRegistrationAction(id: string) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
-    return (await cancelRegistration(staff.email, id)).warning;
+    const rooms = await roomsOf([String(id)]);
+    const warning = (await cancelRegistration(staff.email, id)).warning;
+    keepReps(staff, rooms);
+    return warning;
   });
 }
 
@@ -435,7 +456,10 @@ export async function recordRefundAction(registrationId: string, amountCedis: st
 export async function changeRoomTypeAction(registrationId: string, roomTypeId: string) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
-    return (await changeRoomType(staff.email, String(registrationId), String(roomTypeId))).warning;
+    const rooms = await roomsOf([String(registrationId)]);
+    const warning = (await changeRoomType(staff.email, String(registrationId), String(roomTypeId))).warning;
+    keepReps(staff, rooms);
+    return warning;
   });
 }
 
@@ -453,7 +477,10 @@ export async function changeGenderAction(campId: string, registrationId: string,
   return run(async () => {
     const staff = await requireCampRole("coordinator");
     const person = await personIn(campId, registrationId);
-    return (await changeGender(staff.email, person.id, gender, { roomId: roomId ? String(roomId) : null })).warning;
+    const rooms = await roomsOf([person.id]);
+    const warning = (await changeGender(staff.email, person.id, gender, { roomId: roomId ? String(roomId) : null })).warning;
+    keepReps(staff, [...rooms, ...(roomId ? [String(roomId)] : [])]);
+    return warning;
   });
 }
 
@@ -465,14 +492,19 @@ export async function changeGenderAction(campId: string, registrationId: string,
 export async function assignPersonAction(roomId: string, registrationId: string) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
-    return assignPerson(staff.email, String(roomId), String(registrationId));
+    const rooms = await roomsOf([String(registrationId)]);
+    const placed = await assignPerson(staff.email, String(roomId), String(registrationId));
+    keepReps(staff, [...rooms, String(roomId)]);
+    return placed;
   });
 }
 
 export async function assignGroupAction(roomId: string, groupId: string) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
-    return assignGroup(staff.email, String(roomId), String(groupId));
+    const placed = await assignGroup(staff.email, String(roomId), String(groupId));
+    keepReps(staff, [String(roomId)]);
+    return placed;
   });
 }
 
@@ -480,7 +512,11 @@ export async function assignGroupAction(roomId: string, groupId: string) {
 export async function moveIntoRoomAction(roomId: string, registrationIds: string[]) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
-    return moveIntoRoom(staff.email, String(roomId), Array.isArray(registrationIds) ? registrationIds.map(String) : []);
+    const ids = Array.isArray(registrationIds) ? registrationIds.map(String) : [];
+    const rooms = await roomsOf(ids);
+    const moved = await moveIntoRoom(staff.email, String(roomId), ids);
+    keepReps(staff, [...rooms, String(roomId)]);
+    return moved;
   });
 }
 
@@ -563,7 +599,10 @@ export async function fillAllRoomsAction(campId: string) {
 export async function unassignManyAction(registrationIds: string[]) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
-    await unassignMany(staff.email, Array.isArray(registrationIds) ? registrationIds.map(String) : []);
+    const ids = Array.isArray(registrationIds) ? registrationIds.map(String) : [];
+    const rooms = await roomsOf(ids);
+    await unassignMany(staff.email, ids);
+    keepReps(staff, rooms);
     return null;
   });
 }
@@ -593,7 +632,9 @@ export async function sendThanksAction(campId: string) {
 export async function unassignAction(registrationId: string) {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
+    const rooms = await roomsOf([String(registrationId)]);
     await unassign(staff.email, String(registrationId));
+    keepReps(staff, rooms);
     return null;
   });
 }
@@ -1096,7 +1137,11 @@ export async function approveRefundAction(requestId: string, amountCedis: string
 export async function approveRoomChangeAction(requestId: string, note: string, reference = "") {
   return run(async () => {
     const staff = await requireCampRole("coordinator");
-    return approveRoomChange(staff.email, String(requestId), String(note ?? ""), String(reference ?? ""));
+    const [request] = await query<{ registration_id: string }>("app", "SELECT registration_id FROM camp_requests WHERE id = ?", [String(requestId)]);
+    const rooms = request ? await roomsOf([request.registration_id]) : [];
+    const approved = await approveRoomChange(staff.email, String(requestId), String(note ?? ""), String(reference ?? ""));
+    keepReps(staff, rooms);
+    return approved;
   });
 }
 
@@ -1477,7 +1522,9 @@ export async function swapKeyRoomsAction(campId: string, fromRoomId: string, toR
   const r = await run(async () => {
     const staff = await requireCampRole("coordinator", "keys");
     await once(staff.email, "swapKeyRoomsAction", [campId, fromRoomId, toRoomId]);
-    return swapRooms(staff.email, String(campId), String(fromRoomId), String(toRoomId), scopeFor(staff));
+    const swapped = await swapRooms(staff.email, String(campId), String(fromRoomId), String(toRoomId), scopeFor(staff));
+    keepReps(staff, [String(fromRoomId), String(toRoomId)]);
+    return swapped;
   });
   if (r.ok) revalidatePath("/admin/camp", "layout");
   return r;
