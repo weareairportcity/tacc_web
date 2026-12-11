@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { Bell, BedDouble, Bus, Megaphone, BookOpen, HeartPulse, ChartColumn, HandCoins, Clock, CreditCard, Ellipsis, Inbox, KeyRound, LayoutGrid, MessageSquare, MessageSquareHeart, ScanLine, Search, Settings, Smartphone, Users, X } from "lucide-react";
+import { Bell, BedDouble, Bus, Megaphone, BookOpen, HeartPulse, ChartColumn, HandCoins, Clock, CreditCard, Ellipsis, Inbox, KeyRound, LayoutGrid, MessageSquare, MessageSquareHeart, ScanLine, Search, Settings, Smartphone, Users, UtensilsCrossed, X } from "lucide-react";
 import type { FoundPerson } from "@/lib/camp/reports";
 import { cn } from "@/lib/utils";
 import { STATUS_COLOR, STATUS_WORD } from "../ui";
@@ -37,9 +37,10 @@ export const NAV: Item[] = [
 ];
 // Wide screens: these five always show; the rest sit under More.
 const MAIN = ["", "/people", "/rooms", "/check-in", "/money"];
-// Leaders don't scan: check-in is for coordinators and key distributors.
+// Leaders scan only for food: check-in is for coordinators and key distributors.
 const LEADER_NAV: Item[] = [
   { path: "/people", label: "People", icon: Users },
+  { path: "/check-in", label: "Food", icon: UtensilsCrossed },
   { path: "/complaints", label: "Complaints", icon: Megaphone },
 ];
 // Key distributors: check people of their room type in, and hand out its keys.
@@ -48,6 +49,8 @@ const KEYS_NAV: Item[] = [
   { path: "/keys", label: "Keys", icon: KeyRound },
   { path: "/notifications", label: "Notifications", icon: Bell },
 ];
+// The food team: food scans, nothing else.
+const FOOD_NAV: Item[] = [{ path: "/check-in", label: "Food", icon: UtensilsCrossed }];
 // The Pastor oversees the camp: the report, and paying for people. Nothing else.
 const PASTOR_NAV: Item[] = [
   { path: "/report", label: "Report", icon: ChartColumn },
@@ -130,6 +133,7 @@ export function Rail({
   pastor = false,
   medical = false,
   keys = false,
+  food = false,
   requests,
   complaints = 0,
 }: {
@@ -138,6 +142,7 @@ export function Rail({
   pastor?: boolean;
   medical?: boolean;
   keys?: boolean;
+  food?: boolean;
   requests: number;
   complaints?: number;
 }) {
@@ -188,10 +193,10 @@ export function Rail({
     ) : (
       link(item)
     );
-  if (pastor || medical || keys)
+  if (pastor || medical || keys || food)
     return (
-      <nav aria-label={pastor ? "Pastor" : medical ? "Medical team" : "Key distributor"} className="flex flex-col gap-0.5 text-sm">
-        {(pastor ? PASTOR_NAV : medical ? MEDICAL_NAV : KEYS_NAV).map((n) => link(n))}
+      <nav aria-label={pastor ? "Pastor" : medical ? "Medical team" : food ? "Food team" : "Key distributor"} className="flex flex-col gap-0.5 text-sm">
+        {(pastor ? PASTOR_NAV : medical ? MEDICAL_NAV : food ? FOOD_NAV : KEYS_NAV).map((n) => link(n))}
       </nav>
     );
   if (leader)
@@ -235,6 +240,7 @@ export function BottomBar({
   pastor = false,
   medical = false,
   keys = false,
+  food = false,
   requests,
   complaints = 0,
 }: {
@@ -243,11 +249,14 @@ export function BottomBar({
   pastor?: boolean;
   medical?: boolean;
   keys?: boolean;
+  food?: boolean;
   requests: number;
   complaints?: number;
 }) {
   const active = useActive(base);
-  const items = keys
+  const items = food
+    ? FOOD_NAV
+    : keys
     ? KEYS_NAV
     : medical
       ? MEDICAL_NAV
@@ -256,7 +265,7 @@ export function BottomBar({
         : leader
           ? LEADER_NAV
           : [...NAV.filter((n) => BAR.includes(n.path)), { path: "/more", label: "More", icon: Ellipsis }];
-  const moreActive = !leader && !pastor && !medical && !keys && NAV.some((n) => !BAR.includes(n.path) && active(n.path));
+  const moreActive = !leader && !pastor && !medical && !keys && !food && NAV.some((n) => !BAR.includes(n.path) && active(n.path));
   return (
     <FloatingBar label="Coordinator" className="lg:hidden">
       {items.map(({ path, label, icon }) => (

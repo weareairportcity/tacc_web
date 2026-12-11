@@ -3,20 +3,21 @@
 import { scannedBy } from "@/lib/camp/scanned-by";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
-import { ChevronRight, CloudOff, ScanLine, Search, Shirt, X } from "lucide-react";
+import { ChevronRight, CloudOff, ScanLine, Search, X } from "lucide-react";
 import type { Arrival, ScanCounts, ScanMode } from "@/lib/camp/checkin";
 import { Busy } from "@/components/camp/brand";
 import { earlyRefusal } from "@/lib/camp/half-day";
-import { checkInRefusal, shirtRefusal } from "@/lib/camp/shirts";
+import { checkInRefusal, foodRefusal, shirtRefusal } from "@/lib/camp/shirts";
 import { useToast } from "@/components/camp/toast";
 import { PersonCardSheet } from "@/components/camp/PersonCard";
 import { StackedBar, formatAccraClock, formatAccraDay, headlineClass, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 import { arrivalsAction, findArrivalsAction, giveKeyAction, scannerScanAction, undoScanAction } from "../../actions";
 import { useScanner } from "./camera";
-import { idOf, useOfflineScans, type Problem } from "./offline";
+import { FIELD, idOf, useOfflineScans, type Problem } from "./offline";
 import { EDGES, ScanCard, toneOf, type Result } from "./ScanCard";
-import { FindList, Scanner, type Found, type Tools } from "./Scanner";
+import { FindList, MODES, Scanner, doneOf, type Found, type Tools } from "./Scanner";
+import { FoodLists, FoodSheet } from "./FoodLists";
 import { signal, unlockSound } from "./sound";
 import { useTellOnNext } from "./told";
 
@@ -31,25 +32,34 @@ const tokenOf = (text: string) => {
 
 // The mode stays as it was on this phone, so a pass opened by the camera app does the same job.
 const MODE_KEY = "commune.scanMode";
-const savedMode = (): ScanMode => {
+const savedMode = (modes: ScanMode[]): ScanMode => {
   try {
-    return localStorage.getItem(MODE_KEY) === "shirt" ? "shirt" : "checkin";
+    const m = localStorage.getItem(MODE_KEY) as ScanMode | null;
+    return m && modes.includes(m) ? m : modes[0];
   } catch {
-    return "checkin";
+    return modes[0];
   }
 };
 
 const WORDS = {
   checkin: { title: "Check-in", undo: "is no longer checked in" },
   shirt: { title: "T-shirts", undo: "T-shirt taken back" },
+  food: { title: "Food", undo: "food taken back" },
 } as const;
+
+/** Who's scanning: coordinators do everything; key distributors check in (and food); leaders only food. */
+export type ScanRole = "coordinator" | "keys" | "leader" | "food";
+// T-shirts are hidden for now: the scanner still knows how, if it's wanted back.
+const MODES_FOR: Record<ScanRole, ScanMode[]> = { coordinator: ["checkin", "food"], keys: ["checkin", "food"], leader: ["food"], food: ["food"] };
+const TALLY = { checkin: "here", shirt: "shirts", food: "fed" } as const;
+const today = () => new Date().toISOString().slice(0, 10);
 
 export function CheckIn({
   campId,
   counts: initial,
   lists: initialLists,
   initialMode,
-  leader,
+  role,
   shirtPaidOnly,
   tools,
 }: {
@@ -59,17 +69,21 @@ export function CheckIn({
   counts: ScanCounts;
   lists: Record<ScanMode, { here: Arrival[]; notYet: Arrival[] }>;
   initialMode: ScanMode | null;
-  /** A key distributor: check-in only, for their room type. */
-  leader: boolean;
+  role: ScanRole;
   /** For a key distributor on a phone, the camera is the whole screen. */
   tools?: Tools;
 }) {
   const toast = useToast();
-  const [stored, setStored] = useState<ScanMode>("checkin");
+  const modes = MODES_FOR[role];
+  // Not a coordinator: no roommates or health on the card.
+  const leader = role !== "coordinator";
+  const [stored, setStored] = useState<ScanMode>(modes[0]);
   const [chosen, setChosen] = useState<ScanMode | null>(initialMode);
-  // Key distributors only check people in; T-shirts are the coordinators'.
-  const mode: ScanMode = leader ? "checkin" : (chosen ?? stored);
+  const wanted = chosen ?? stored;
+  const mode: ScanMode = modes.includes(wanted) ? wanted : modes[0];
   const [counts, setCounts] = useState(initial);
+  // Bumped by each food scan or take-back on this phone, so the day lists load again.
+  const [foodVersion, setFoodVersion] = useState(0);
   // The lists load 50 at a time; this phone's own scans move people between them straight away.
   const [lists, setLists] = useState(initialLists);
   const [ended, setEnded] = useState<Record<string, boolean>>({});
@@ -89,14 +103,14 @@ export function CheckIn({
   const [ready, setReady] = useState(false);
   useEffect(() => {
     // The phone is only known after the first render.
-    setStored(savedMode());
+    setStored(savedMode(MODES_FOR[role]));
     const camera = !!navigator.mediaDevices?.getUserMedia;
     setCanScan(camera);
     if (camera && window.matchMedia("(pointer: coarse)").matches) setOpen(true);
     setReady(true);
     window.addEventListener("pointerdown", unlockSound);
     return () => window.removeEventListener("pointerdown", unlockSound);
-  }, []);
+  }, [role]);
   const { owe, moveOn, forget } = useTellOnNext(campId);
   const search = useRef<HTMLInputElement>(null);
   const [term, setTerm] = useState("");
@@ -106,16 +120,16 @@ export function CheckIn({
   // The pass just dealt with is often still in front of the camera: leave it a moment.
   const lastRead = useRef({ value: "", until: 0 });
   const w = WORDS[mode];
-  const pageTitle = leader && mode === "checkin" ? "Scan" : w.title;
-  const bump = (m: ScanMode, by: number) => setCounts((c) => (m === "checkin" ? { ...c, here: Math.max(0, c.here + by) } : { ...c, shirts: Math.max(0, c.shirts + by) }));
-  const atOf = (p: Arrival, m: ScanMode) => (m === "checkin" ? p.checked_in_at : p.shirt_given_at);
+  const pageTitle = role === "keys" && mode === "checkin" ? "Scan" : w.title;
+  const bump = (m: ScanMode, by: number) => setCounts((c) => ({ ...c, [TALLY[m]]: Math.max(0, c[TALLY[m]] + by) }));
   // Someone was just scanned (or un-scanned) on this phone: move them in the lists.
   const moved = (p: Arrival, m: ScanMode, arrived: boolean) =>
     setLists((all) => {
-      const { here, notYet } = all[m];
+      const { here, notYet } = all[m] ?? { here: [], notYet: [] };
       const rest = { here: here.filter((x) => x.id !== p.id), notYet: notYet.filter((x) => x.id !== p.id) };
-      if (arrived) return { ...all, [m]: { here: [{ ...p, ...(atOf(p, m) ? {} : m === "checkin" ? { checked_in_at: new Date().toISOString() } : { shirt_given_at: new Date().toISOString() }) }, ...rest.here], notYet: rest.notYet } };
-      const back = { ...p, ...(m === "checkin" ? { checked_in_at: null } : { shirt_given_at: null }) };
+      if (!all[m]) return all;
+      if (arrived) return { ...all, [m]: { here: [{ ...p, ...(doneOf(p, m) ? {} : { [FIELD[m]]: new Date().toISOString() }) }, ...rest.here], notYet: rest.notYet } };
+      const back = { ...p, [FIELD[m]]: null };
       const last = rest.notYet[rest.notYet.length - 1];
       // Back into Not here yet, in name order, if that part of the list has loaded.
       const notYetNow = !last || back.full_name <= last.full_name || ended[`${m}:notYet`] ? [...rest.notYet, back].sort((a, b) => (a.full_name < b.full_name ? -1 : a.full_name > b.full_name ? 1 : 0)) : rest.notYet;
@@ -144,8 +158,7 @@ export function CheckIn({
     // Not over a result card: the scanner shows what's still waiting by itself.
     if (sent && !open) toast(`Sent ${sent} ${sent === 1 ? "scan" : "scans"} kept on this phone`);
     if (failed) toast(`${failed} couldn't be saved. See the list above.`, { tone: "error" });
-    void reload("checkin");
-    void reload("shirt");
+    for (const m of modes) void reload(m);
   });
   const { keep } = offline;
 
@@ -165,6 +178,9 @@ export function CheckIn({
         signal(toneOf(r));
       };
       if (!idOf(value)) return show({ error: "That QR isn't a Commune pass.", mode: m });
+      // A distributor's check-in is for their own room type only.
+      const known = offline.roster.find((x) => x.id === idOf(value));
+      if (m === "checkin" && known && known.mine === 0) return show({ error: `${known.full_name} isn't in your room type. Direct them to their key distributor.`, mode: m });
       const k = keep(value, m);
       const p = k.person;
       if (p?.status === "cancelled") {
@@ -173,20 +189,28 @@ export function CheckIn({
       }
       // Took the half price and here early: refuse now, but let the scan go up, so the server
       // moves their day to today (the full price then applies) and they can pay the difference.
+      // Food goes by the same rule, but the scan isn't kept.
       const half = p?.half_price_day ?? "";
-      const early = p && m === "checkin" && !k.already && half ? (p.early_pesewas ?? 0) : 0;
-      if (early && new Date().toISOString().slice(0, 10) < half) return show({ error: earlyRefusal(p!.full_name, half, early), mode: m, person: p });
-      const unpaid = p && !k.already && p.status !== "fully_paid" && (m === "checkin" || shirtPaidOnly);
+      const early = p && (m === "checkin" || (m === "food" && !p.checked_in_at)) && !k.already && half ? (p.early_pesewas ?? 0) : 0;
+      if (early && today() < half) {
+        if (m === "food" && k.key) offline.drop(k.key);
+        return show({ error: earlyRefusal(p!.full_name, half, early), mode: m, person: p });
+      }
+      const unpaid = p && !k.already && p.status !== "fully_paid" && (m !== "shirt" || shirtPaidOnly);
       if (unpaid) {
         if (k.key) offline.drop(k.key);
         const owing = p.price_pesewas - p.paid_pesewas;
-        return show({ error: m === "checkin" ? checkInRefusal(p.full_name, owing) : shirtRefusal(p.full_name, owing), mode: m, person: { ...p, early_pesewas: 0 } });
+        const why = m === "checkin" ? checkInRefusal : m === "food" ? foodRefusal : shirtRefusal;
+        return show({ error: why(p.full_name, owing), mode: m, person: { ...p, early_pesewas: 0 } });
       }
       if (!k.already) bump(m, 1);
-      show({ kept: true, person: p, already: k.already, key: k.key, mode: m });
+      // Food for someone not checked in: a coordinator's phone (or a distributor's, for their own) checks them in when it sends.
+      const checksIn = role === "coordinator" || role === "food" || (role === "keys" && p?.mine !== 0);
+      const warning = m === "food" && p && !p.checked_in_at && !k.already ? (checksIn ? "Not checked in yet. They'll be checked in when this phone has signal." : "Not checked in yet. Send them to the key distributors to check in.") : null;
+      show({ kept: true, person: p, already: k.already, key: k.key, mode: m, warning });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [keep, shirtPaidOnly],
+    [keep, shirtPaidOnly, offline.roster, role],
   );
 
   const scan = useCallback(
@@ -208,13 +232,20 @@ export function CheckIn({
         moveOn();
         if (!r.ok) return show({ error: r.error, mode: m });
         if (r.data.refused !== undefined) return show({ error: r.data.refused, mode: m, person: r.data.person });
-        const { person, already, room, keyable, keyGiven } = r.data;
+        const { person, already, room, keyable, keyGiven, checkedIn, warning } = r.data;
+        if (m === "food") setFoodVersion((v) => v + 1);
         if (!already) {
           bump(m, 1);
           moved(person, m, true);
-          owe(person.id, m);
+          // Food isn't told; a check-in that came with it is.
+          if (m !== "food") owe(person.id, m);
         }
-        show({ person, already, mode: m, warning: room?.warning ?? null, keyable, keyGiven });
+        if (checkedIn) {
+          bump("checkin", 1);
+          moved(person, "checkin", true);
+          owe(person.id, "checkin");
+        }
+        show({ person, already, mode: m, warning: warning ?? room?.warning ?? null, keyable, keyGiven, checkedIn });
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [campId, keepScan, owe, moveOn],
@@ -228,9 +259,10 @@ export function CheckIn({
     const t = q.get("t");
     if (!t || opened.current) return;
     opened.current = true;
-    scan(t, leader ? "checkin" : q.get("mode") === "shirt" ? "shirt" : (initialMode ?? savedMode()));
+    const asked = q.get("mode") as ScanMode | null;
+    scan(t, asked && modes.includes(asked) ? asked : (initialMode ?? savedMode(modes)));
     window.history.replaceState(null, "", window.location.pathname);
-  }, [scan, initialMode, leader]);
+  }, [scan, initialMode, modes]);
 
   // The counts update when the page is refreshed, and after this phone's own scans.
 
@@ -264,13 +296,13 @@ export function CheckIn({
   useEffect(() => {
     if (term.trim().length < 2) return;
     const timer = setTimeout(async () => {
-      if (!navigator.onLine) return setFound(offline.find(term));
-      const r = await findArrivalsAction(campId, term).catch(() => null);
-      setFound(r?.ok ? r.data : offline.find(term));
+      if (!navigator.onLine) return setFound(offline.find(term, mode));
+      const r = await findArrivalsAction(campId, term, mode).catch(() => null);
+      setFound(r?.ok ? r.data : offline.find(term, mode));
     }, 200);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [term, campId, offline.find]);
+  }, [term, campId, offline.find, mode]);
 
   const undo = (person: Pick<Arrival, "id" | "full_name">, m: ScanMode, key?: string | null) =>
     start(async () => {
@@ -285,13 +317,14 @@ export function CheckIn({
       const r = await undoScanAction(campId, person.id, m);
       if (!r.ok) return toast(r.error, { tone: "error" });
       bump(m, -1);
-      const shown = lists[m].here.find((x) => x.id === person.id);
+      if (m === "food") setFoodVersion((v) => v + 1);
+      const shown = lists[m]?.here.find((x) => x.id === person.id);
       if (shown) moved(shown, m, false);
       next();
       toast(`${person.full_name.split(" ")[0]}: ${WORDS[m].undo}`);
     });
 
-  const done = mode === "checkin" ? counts.here : counts.shirts;
+  const done = counts[TALLY[mode]] ?? 0;
   const [tab, setTab] = useState<"here" | "notYet">("here");
   const matches = term.trim().length >= 2 ? found : [];
   const pickFound = (p: Found) => {
@@ -329,7 +362,9 @@ export function CheckIn({
     />
   );
 
-  const arrivals = (
+  const arrivals = mode === "food" ? (
+    <FoodLists campId={campId} version={foodVersion} onUndone={(d) => d === today() && bump("food", -1)} />
+  ) : (
     <Arrivals
       mode={mode}
       lists={lists[mode]}
@@ -355,21 +390,24 @@ export function CheckIn({
       {tools && !ready && <div aria-hidden="true" className="fixed inset-0 z-[55] bg-ink-black" />}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <h1 className={`${headlineClass} text-[34px]`}>{pageTitle}</h1>
-        {!leader && (
+        {modes.length > 1 && (
         <div role="tablist" aria-label="What you're doing" className="flex gap-1 rounded-full border border-stone-border bg-white p-[3px]">
-          {(["checkin", "shirt"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              role="tab"
-              aria-selected={mode === m}
-              onClick={() => pick(m)}
-              className={cn("cm-press flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium", mode === m ? "bg-soot text-white" : "")}
-            >
-              {m === "checkin" ? <ScanLine className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" /> : <Shirt className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" />}
-              {m === "checkin" ? "Check-in" : "T-shirts"}
-            </button>
-          ))}
+          {modes.map((m) => {
+            const Icon = MODES[m].icon;
+            return (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
+                onClick={() => pick(m)}
+                className={cn("cm-press flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium", mode === m ? "bg-soot text-white" : "")}
+              >
+                <Icon className="h-4 w-4" strokeWidth={1.7} aria-hidden="true" />
+                {MODES[m].label}
+              </button>
+            );
+          })}
         </div>
         )}
       </header>
@@ -383,10 +421,10 @@ export function CheckIn({
           torch={torch}
           onTurnOn={turnOn}
           mode={mode}
-          leader={leader}
+          modes={modes}
           done={done}
           expected={counts.expected}
-          last={lists[mode].here[0] ?? null}
+          last={lists[mode]?.here[0] ?? null}
           online={offline.online}
           waiting={offline.queue.length}
           problems={offline.problems.length}
@@ -447,12 +485,12 @@ export function CheckIn({
         <span className="flex items-baseline gap-2.5">
           <span className="font-display text-[44px] leading-none tracking-[-0.03em] tabular-nums">{done}</span>
           <span className="text-[15px] text-warm-gray">
-            of {counts.expected} {mode === "checkin" ? "here" : "given"}
+            of {counts.expected} {MODES[mode].done}
           </span>
         </span>
         <StackedBar
           parts={[
-            { key: "done", value: done, color: "bg-st-paid", label: mode === "checkin" ? "Here" : "Given" },
+            { key: "done", value: done, color: "bg-st-paid", label: mode === "checkin" ? "Here" : mode === "food" ? "Fed today" : "Given" },
             { key: "not", value: Math.max(0, counts.expected - done), color: "bg-stone-border", label: "Not yet" },
           ]}
         />
@@ -478,7 +516,7 @@ export function CheckIn({
         </button>
       ) : (
         <p className="rounded-[10px] border border-stone-border bg-white p-4 text-sm">
-          Scan the pass with your phone&apos;s camera. It opens here and {mode === "checkin" ? "checks them in" : "marks their T-shirt given"}.
+          Scan the pass with your phone&apos;s camera. It opens here and {mode === "checkin" ? "checks them in" : mode === "food" ? "records their food" : "marks their T-shirt given"}.
         </p>
       )}
 
@@ -492,6 +530,17 @@ export function CheckIn({
 
       {!open && arrivals}
 
+      {mode === "food" ? (
+        <FoodSheet
+          campId={campId}
+          personId={personId}
+          onClose={() => setOpenedPerson(null)}
+          onUndone={(d) => {
+            if (d === today()) bump("food", -1);
+            setFoodVersion((v) => v + 1);
+          }}
+        />
+      ) : (
       <PersonCardSheet
         noHealth
         campId={campId}
@@ -499,7 +548,7 @@ export function CheckIn({
         onClose={() => setOpenedPerson(null)}
         leader={leader}
         actions={(p) =>
-          (mode === "checkin" ? p.checked_in_at : p.shirt_given_at) && (
+          doneOf(p, mode) && (
             <button
               type="button"
               disabled={pending}
@@ -514,6 +563,7 @@ export function CheckIn({
           )
         }
       />
+      )}
     </div>
   );
 }
@@ -544,7 +594,7 @@ function Arrivals({
   onTab: (t: "here" | "notYet") => void;
   onOpen: (id: string) => void;
 }) {
-  const atOf = (p: Arrival) => (mode === "checkin" ? p.checked_in_at : p.shirt_given_at);
+  const atOf = (p: Arrival) => doneOf(p, mode);
   const days: [string, Arrival[]][] = [];
   for (const p of lists.here) {
     const d = dayOf(atOf(p)!);
@@ -552,18 +602,24 @@ function Arrivals({
     if (last && last[0] === d) last[1].push(p);
     else days.push([d, [p]]);
   }
-  const words = mode === "checkin" ? { here: "Arrived", not: "Not here yet", n: "arrived" } : { here: "Collected", not: "Not yet", n: "collected" };
+  const words =
+    mode === "checkin"
+      ? { here: "Arrived", not: "Not here yet", n: "arrived" }
+      : mode === "food"
+        ? { here: "Had food", not: "Not yet today", n: "had food" }
+        : { here: "Collected", not: "Not yet", n: "collected" };
+  const by = (p: Arrival) => (mode === "checkin" ? p.checked_in_at && p.checked_in_by : mode === "food" ? p.fed_at && p.fed_by : p.shirt_given_at && p.shirt_given_by);
   const row = (p: Arrival, right: React.ReactNode) => (
     <li key={p.id} className="border-t border-stone-border first:border-t-0">
       <button type="button" onClick={() => onOpen(p.id)} className="cm-row flex min-h-14 w-full items-center gap-3 px-4 text-left">
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[15px] font-medium">{p.full_name}</span>
           <span className="truncate text-[13px] text-warm-gray">
-            {p.fellowship} · {mode === "checkin" ? (p.room_label ?? "No room") : p.shirt_size || "No size"}
+            {p.fellowship} · {mode === "shirt" ? p.shirt_size || "No size" : (p.room_label ?? "No room")}
           </span>
-          {(mode === "checkin" ? p.checked_in_at && p.checked_in_by : p.shirt_given_at && p.shirt_given_by) && (
+          {by(p) && (
             <span className="truncate text-[13px] text-warm-gray">
-              {mode === "checkin" ? "Checked in" : "Given"} by {scannedBy(mode === "checkin" ? p.checked_in_by : p.shirt_given_by)}
+              {mode === "checkin" ? "Checked in" : "Given"} by {scannedBy(by(p) || null)}
             </span>
           )}
         </span>
@@ -593,7 +649,7 @@ function Arrivals({
       </div>
       {tab === "here" ? (
         days.length === 0 ? (
-          <p className="rounded-[12px] border border-stone-border bg-white px-4 py-3.5 text-sm text-warm-gray">Nobody yet. Scan a pass to start.</p>
+          <p className="rounded-[12px] border border-stone-border bg-white px-4 py-3.5 text-sm text-warm-gray">{mode === "food" ? "Nobody yet today." : "Nobody yet."} Scan a pass to start.</p>
         ) : (
           days.map(([day, people]) => (
             <div key={day} className="flex flex-col gap-1.5">
@@ -610,7 +666,7 @@ function Arrivals({
           ))
         )
       ) : lists.notYet.length === 0 ? (
-        <p className="rounded-[12px] border border-stone-border bg-white px-4 py-3.5 text-sm text-warm-gray">Everyone&apos;s here.</p>
+        <p className="rounded-[12px] border border-stone-border bg-white px-4 py-3.5 text-sm text-warm-gray">{mode === "food" ? "Everyone has had food today." : "Everyone\u2019s here."}</p>
       ) : (
         <ul className="overflow-hidden rounded-[12px] border border-stone-border bg-white">{lists.notYet.map((p) => row(p, null))}</ul>
       )}
@@ -676,7 +732,7 @@ function OfflineStrip({ online, waiting, sending, problems, onClear }: { online:
             {problems.map((p) => (
               <li key={p.key} className="border-t border-stone-border py-2 first:border-t-0">
                 <span className="font-medium">{p.name ?? "A pass"}</span>
-                <span className="text-warm-gray"> · {p.mode === "shirt" ? "T-shirt" : "check-in"} · {p.error}</span>
+                <span className="text-warm-gray"> · {p.mode === "shirt" ? "T-shirt" : p.mode === "food" ? "food" : "check-in"} · {p.error}</span>
               </li>
             ))}
           </ul>

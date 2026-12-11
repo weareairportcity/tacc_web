@@ -1,8 +1,8 @@
 import { HttpError, json, nowIso, readJson, type AppEnv } from "./util";
 
 /**
- * Sign-in codes for fellowship, PFCC and group leaders, the medical team and
- * key distributors (a Group Leader's or key distributor's code is their own:
+ * Sign-in codes for fellowship, PFCC and group leaders, the medical team, the
+ * food team and key distributors (a Group Leader's or key distributor's code is their own:
  * holder_name; a key distributor's scope_value is their room type's id). The code is the only
  * credential, so it's long (10 characters from 32, about 10^15) and only an
  * HMAC keyed with LEADER_CODE_SECRET is stored: a copy of the database can't
@@ -16,7 +16,7 @@ import { HttpError, json, nowIso, readJson, type AppEnv } from "./util";
 // No 0/O or 1/I, as for attendee codes. 32 symbols, so byte % 32 is unbiased.
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const LENGTH = 10;
-const SCOPES = ["fellowship", "pfcc", "group", "medical", "keys"] as const;
+const SCOPES = ["fellowship", "pfcc", "group", "medical", "keys", "food"] as const;
 
 const normalize = (raw: unknown) =>
   String(raw ?? "")
@@ -39,7 +39,9 @@ const audit = (env: AppEnv, actor: string, action: string, entityId: string, aft
 
 export async function leaderCodeNew(request: Request, env: AppEnv) {
   const { scope_kind, scope_value, holder_name, scope_gender, actor } = await readJson<{ scope_kind?: unknown; scope_value?: unknown; holder_name?: unknown; scope_gender?: unknown; actor?: unknown }>(request);
-  if (!SCOPES.includes(scope_kind as (typeof SCOPES)[number])) throw new HttpError(400, "scope_kind must be fellowship, pfcc, group, medical or keys");
+  if (!SCOPES.includes(scope_kind as (typeof SCOPES)[number])) throw new HttpError(400, "scope_kind must be fellowship, pfcc, group, medical, keys or food");
+  // The food team: eight slots, "Food team 1" to "Food team 8". Whoever signs in gives their name then.
+  if (scope_kind === "food" && !/^Food team [1-8]$/.test(String(scope_value ?? ""))) throw new HttpError(400, "scope_value must be Food team 1 to 8");
   const value = typeof scope_value === "string" ? scope_value.trim().slice(0, 80) : "";
   const by = typeof actor === "string" ? actor.slice(0, 254) : "";
   if (!value || !by) throw new HttpError(400, "scope_value and actor required");

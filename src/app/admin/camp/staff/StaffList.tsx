@@ -10,7 +10,7 @@ import { removeStaffAction, saveStaffAction } from "../actions";
 import { ErrorText, Field, buttonClass, inputClass } from "@/components/camp/ui";
 
 // The medical team and key distributors sign in with codes (their own sections), so they aren't roles to give an email.
-const ROLE_LABELS: Record<Exclude<StaffRole, "medical" | "keys">, string> = {
+const ROLE_LABELS: Record<Exclude<StaffRole, "medical" | "keys" | "food">, string> = {
   admin: "Admin",
   coordinator: "Coordinator",
   leader: "Leader (read-only)",

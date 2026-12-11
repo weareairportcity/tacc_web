@@ -11,7 +11,7 @@ import { logCampSms } from "./sms-log";
 const CHURCH = "- The Airport City Church";
 
 /** What they're told after a scan: the app notification, and the text for anyone the app doesn't reach. No link. */
-export function scanWords(mode: ScanMode, first: string, p: { room_label: string | null; shirt_size: string }) {
+export function scanWords(mode: Exclude<ScanMode, "food">, first: string, p: { room_label: string | null; shirt_size: string }) {
   if (mode === "shirt") {
     const size = p.shirt_size ? ` (size ${p.shirt_size})` : "";
     return {
@@ -33,6 +33,8 @@ export function scanWords(mode: ScanMode, first: string, p: { room_label: string
  * often it's asked. Nothing is sent if the scan was undone.
  */
 export async function tellScan(campId: string, registrationId: string, mode: ScanMode, scope: Scope = { kind: "all" }): Promise<"app" | "text" | null> {
+  // Food isn't told: they're standing at the table.
+  if (mode === "food") return null;
   const arrival = await getArrival(registrationId);
   if (!arrival || arrival.camp_id !== campId || arrival.status === "cancelled") return null;
   if (scope.kind !== "all" && !inScope(arrival, scope)) return null;

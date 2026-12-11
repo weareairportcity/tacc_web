@@ -24,9 +24,9 @@ function campState(camp: Camp) {
 }
 
 export default async function CampAdminHome() {
-  const staff = await pageStaff("coordinator", "leader", "pastor", "medical", "keys");
+  const staff = await pageStaff("coordinator", "leader", "pastor", "medical", "keys", "food");
   if (!staff) return <NoAccess />;
-  const leader = staff.role === "leader" || staff.role === "medical" || staff.role === "keys";
+  const leader = staff.role === "leader" || staff.role === "medical" || staff.role === "keys" || staff.role === "food";
   const pastor = staff.role === "pastor";
   // Leaders and the Pastor see published camps only.
   const camps = (await listCamps()).filter((c) => (!leader && !pastor) || c.status !== "draft");
@@ -34,6 +34,8 @@ export default async function CampAdminHome() {
   const running = camps.filter((c) => c.status === "open" || c.status === "closed");
   // The medical team goes straight to its search.
   if (staff.role === "medical" && running.length >= 1) redirect(`/leaders/${running[0].id}/medical`);
+  // The food team goes straight to Food.
+  if (staff.role === "food" && running.length >= 1) redirect(`/leaders/${running[0].id}/check-in`);
   // Key distributors go straight to Scan, in the camp their room type belongs to (a draft practice camp included).
   if (staff.role === "keys") {
     const type = staff.scope_value ? await getRoomType(staff.scope_value) : null;
@@ -43,7 +45,7 @@ export default async function CampAdminHome() {
   // The Pastor goes straight to the running camp's report.
   if (pastor && running.length >= 1) redirect(`/admin/camp/${running[0].id}/report`);
   // On a phone, Commune Team with notifications on comes first.
-  const { tracker, gate } = await teamGate(staff, running[0]?.name ?? "Commune");
+  const { tracker, gate } = staff.role === "food" ? { tracker: null, gate: null } : await teamGate(staff, running[0]?.name ?? "Commune");
   if (gate)
     return (
       <>
@@ -87,7 +89,7 @@ export default async function CampAdminHome() {
                     href={
                       staff.role === "medical"
                         ? `/leaders/${camp.id}/medical`
-                        : staff.role === "keys"
+                        : staff.role === "keys" || staff.role === "food"
                           ? `/leaders/${camp.id}/check-in`
                           : leader
                             ? `/leaders/${camp.id}/people`

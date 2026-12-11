@@ -2,7 +2,7 @@ import { parseAdminEmails } from "@/lib/camp/roles";
 import { listStaff } from "@/lib/camp/staff";
 import { listCamps } from "@/lib/camp/camps";
 import { query } from "@/lib/cf";
-import { leaderGroups, leaderScopes, listLeaderCodes } from "@/lib/camp/leaders";
+import { FOOD_SLOTS, leaderGroups, leaderScopes, listLeaderCodes } from "@/lib/camp/leaders";
 import { AdminPage } from "@/components/camp/AdminPage";
 import { ToastProvider } from "@/components/camp/toast";
 import { titleClass } from "@/components/camp/ui";
@@ -10,6 +10,7 @@ import { NoAccess, pageStaff } from "../access";
 import { GroupLeaderCodes } from "./GroupLeaderCodes";
 import { KeyDistributorCodes } from "./KeyDistributorCodes";
 import { MedicalCode } from "./MedicalCode";
+import { FoodCodes } from "./FoodCodes";
 import { LeaderCodes } from "./LeaderCodes";
 import { StaffList } from "./StaffList";
 
@@ -64,6 +65,16 @@ export default async function CampStaffPage() {
         </p>
         <ToastProvider>
           <MedicalCode codes={codes} />
+        </ToastProvider>
+      </section>
+      <section id="food-team" className="flex scroll-mt-20 flex-col gap-3 pt-4">
+        <h2 className={titleClass}>Food team</h2>
+        <p className="text-sm text-warm-gray">
+          Eight codes, at the same address. Whoever types one gives their name, and it shows on every food scan they make. They scan passes for food (once a
+          person a day) and nothing else. Someone not checked in yet is checked in by their scan.
+        </p>
+        <ToastProvider>
+          <FoodCodes slots={FOOD_SLOTS} codes={codes} />
         </ToastProvider>
       </section>
       <section id="key-distributors" className="flex scroll-mt-20 flex-col gap-3 pt-4">

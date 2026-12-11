@@ -3,15 +3,15 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { currentStaff } from "@/lib/camp/auth";
-import { signInLeader, signOutLeader, switchLeader } from "@/lib/camp/leaders";
+import { setFoodName, signInLeader, signOutLeader, switchLeader } from "@/lib/camp/leaders";
 import { removePushSub } from "@/lib/camp/push";
 import { noteAccess, notePresence, type AccessRole } from "@/lib/camp/logs";
 import { allowVisitor } from "@/lib/camp/rate-limit";
-import type { Staff } from "@/lib/camp/types";
+import { CampError, type Staff } from "@/lib/camp/types";
 
 // The access log keeps its four staff roles: a Pastor is logged as a coordinator (their email says who).
 // The medical team is logged as a leader (its actor says "Medical team").
-const roleOf = (staff: Staff): AccessRole => (staff.role === "pastor" ? "coordinator" : staff.role === "medical" || staff.role === "keys" ? "leader" : staff.role);
+const roleOf = (staff: Staff): AccessRole => (staff.role === "pastor" ? "coordinator" : staff.role === "medical" || staff.role === "keys" || staff.role === "food" ? "leader" : staff.role);
 
 /** Signs a coordinator out. A leader code on the same device stays signed in on the leaders' side. */
 export async function signOutAction() {
@@ -42,14 +42,16 @@ export async function leaderSwitchAction(codeId: string) {
 }
 
 /** A leader's sign-in code. Rate-limited per phone, with a ceiling per address: the code is the only credential. */
-export async function leaderSignInAction(code: string): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function leaderSignInAction(code: string): Promise<{ ok: true; askName?: string } | { ok: false; error: string }> {
   if (!(await allowVisitor("leader-signin", 10, 100, 15 * 60 * 1000))) {
     return { ok: false, error: "Too many tries. Wait a few minutes and try again." };
   }
   try {
     const leader = await signInLeader(String(code ?? ""));
     if (!leader) await noteAccess({ actor: "visitor", role: "visitor", event: "sign_in_failed", ok: false });
-    return leader ? { ok: true } : { ok: false, error: "That code doesn't match. Check it and try again." };
+    if (!leader) return { ok: false, error: "That code doesn't match. Check it and try again." };
+    // A food team code: whose hands it's in now. The name given last time is offered.
+    return leader.kind === "food" ? { ok: true, askName: leader.holder ?? "" } : { ok: true };
   } catch (err) {
     console.error("leader sign-in failed", err);
     return { ok: false, error: "Something went wrong. Please try again." };
@@ -78,4 +80,16 @@ export async function staffSeenAction(campId: string | null) {
   if (!staff) return;
   const camp = typeof campId === "string" && /^[0-9a-f-]{36}$/i.test(campId) ? campId : null;
   await notePresence(staff.email, roleOf(staff), camp);
+}
+
+/** A food team member's name, after their code: their food scans carry it in the history. */
+export async function foodNameAction(name: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await setFoodName(String(name ?? ""));
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof CampError) return { ok: false, error: err.message };
+    console.error("food name failed", err);
+    return { ok: false, error: "Something went wrong. Please try again." };
+  }
 }

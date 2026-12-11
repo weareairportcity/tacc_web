@@ -7,10 +7,11 @@ export const GENDERS = ["male", "female"] as const;
 export type Gender = (typeof GENDERS)[number];
 
 /** pastor: oversees the whole camp (a report, paying for people), nothing else. */
-export const STAFF_ROLES = ["admin", "coordinator", "leader", "pastor", "medical", "keys"] as const;
+/** food: the food team, by code; they scan passes for food and nothing else. */
+export const STAFF_ROLES = ["admin", "coordinator", "leader", "pastor", "medical", "keys", "food"] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
-export type ScopeKind = "fellowship" | "pfcc" | "group" | "medical" | "keys";
+export type ScopeKind = "fellowship" | "pfcc" | "group" | "medical" | "keys" | "food";
 
 export type Camp = {
   id: string;

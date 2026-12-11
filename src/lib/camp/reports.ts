@@ -39,9 +39,11 @@ export type { Scope } from "./scope";
 /** Coordinators, admins and the Pastor see everyone; a leader sees their own fellowship, PFCC or group. */
 export function scopeFor(staff: Staff): Scope {
   if (staff.role === "admin" || staff.role === "coordinator" || staff.role === "pastor") return { kind: "all" };
+  // The food team feeds anyone, and checks in whoever hasn't (scans are food only: actions.ts).
+  if (staff.role === "food") return { kind: "all" };
   // A key distributor: their room type.
   if (staff.role === "keys" && staff.scope_kind === "keys" && staff.scope_value) return { kind: "room_type", value: staff.scope_value, gender: staff.scope_gender ?? null, holder: staff.email.replace(/^leader:keys:/, ""), ...(staff.owned_only ? { owned: true } : {}) };
-  if (staff.role === "leader" && staff.scope_kind && staff.scope_kind !== "medical" && staff.scope_kind !== "keys" && staff.scope_value) {
+  if (staff.role === "leader" && staff.scope_kind && staff.scope_kind !== "medical" && staff.scope_kind !== "keys" && staff.scope_kind !== "food" && staff.scope_value) {
     return { kind: staff.scope_kind, value: staff.scope_value };
   }
   throw new CampError("Your leader account isn't linked to a fellowship, PFCC or group yet. Ask a camp admin.");

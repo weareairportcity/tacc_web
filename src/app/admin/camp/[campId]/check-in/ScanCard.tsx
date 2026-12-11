@@ -11,14 +11,15 @@ import type { Tone } from "./sound";
 
 export type Refused = { id: string; full_name: string; price_pesewas: number; paid_pesewas: number; status: string; early_pesewas?: number };
 export type Result =
-  | { person: Arrival; already: boolean; mode: ScanMode; warning?: string | null; keyable?: boolean; keyGiven?: boolean }
+  | { person: Arrival; already: boolean; mode: ScanMode; warning?: string | null; keyable?: boolean; keyGiven?: boolean; checkedIn?: boolean }
   // Kept on the phone with no signal. `person` is from the phone's copy of the list, if it knows them.
-  | { kept: true; person: RosterPerson | null; already: boolean; key: string | null; mode: ScanMode }
+  | { kept: true; person: RosterPerson | null; already: boolean; key: string | null; mode: ScanMode; warning?: string | null }
   | { error: string; mode: ScanMode; person?: Refused | null };
 
 export const toneOf = (r: Result): Tone => {
   if ("error" in r) return moneyOwed(r) ? "pay" : "stop";
-  if (r.already) return "seen";
+  // Food twice in a day is a no.
+  if (r.already) return r.mode === "food" ? "stop" : "seen";
   return "kept" in r ? "kept" : "go";
 };
 
@@ -162,6 +163,8 @@ export function ScanCard({
   const tone = toneOf(result);
   const Icon = ICONS[tone];
   const shirt = result.mode === "shirt";
+  const food = result.mode === "food";
+  const warn = (text: string | null | undefined) => text && <p className="rounded-[12px] bg-st-part/20 p-3 text-sm leading-snug">{text}</p>;
 
   // Leaves the way it came, then the camera reads again.
   const leave = (after: () => void) => {
@@ -220,7 +223,7 @@ export function ScanCard({
     if (owed && p) {
       verdict = "Not paid in full";
       name = p.full_name;
-      sub = shirt ? "No T-shirt yet. Send to the payment desk." : "Not checked in. Send to the payment desk.";
+      sub = shirt ? "No T-shirt yet. Send to the payment desk." : food ? "No food yet. Send to the payment desk." : "Not checked in. Send to the payment desk.";
       body = (
         <>
           <Big label="Still to pay" value={owed.replace(/\.00$/, "")} />
@@ -230,18 +233,25 @@ export function ScanCard({
       second = detailsButton(p.id);
     } else {
       const noPass = result.error === "That QR isn't a Commune pass.";
-      verdict = shirt ? "Don't give a T-shirt" : "Do not check in";
+      verdict = shirt ? "Don't give a T-shirt" : food ? "Don't give food" : "Do not check in";
       name = noPass ? "Not a Commune pass" : (p?.full_name ?? "Not saved");
       body = <p className="text-base leading-normal">{noPass ? "Ask for their camp pass in the Commune app, or find them by name." : result.error}</p>;
       second = byName;
     }
   } else if ("kept" in result) {
     const p = result.person;
-    verdict = result.already ? (shirt ? "Already has a T-shirt" : "Already checked in") : !p ? "Saved on this phone" : shirt ? "Saved on this phone. Give it." : "Saved on this phone. Let them in.";
+    verdict = result.already
+      ? shirt ? "Already has a T-shirt" : food ? "Already had food today" : "Already checked in"
+      : !p ? "Saved on this phone" : shirt ? "Saved on this phone. Give it." : food ? "Saved on this phone. Give food." : "Saved on this phone. Let them in.";
     name = p?.full_name ?? "Pass kept";
     sub = result.already ? "From this phone's list." : "No signal. It sends by itself later.";
     body = !p ? (
       <p className="text-base leading-normal">Not on this phone&apos;s list yet. It&apos;s checked when there&apos;s signal.</p>
+    ) : food ? (
+      <>
+        <Line label="Fellowship">{p.fellowship}</Line>
+        {warn(result.warning)}
+      </>
     ) : shirt ? (
       <Big label="Size" value={p.shirt_size || "None"} />
     ) : (
@@ -251,6 +261,37 @@ export function ScanCard({
       </>
     );
     second = !result.already && result.key ? undoButton({ id: p?.id ?? "", full_name: p?.full_name ?? "Pass" }, result.key) : byName;
+  } else if (food) {
+    const p = result.person;
+    name = p.full_name;
+    const by = scannedBy(p.fed_by ?? null);
+    if (result.already) {
+      verdict = "Already had food today";
+      sub = p.fed_at ? `${when(p.fed_at)}${by ? ` · by ${by}` : ""}` : null;
+      body = <p className="text-base leading-normal">One serving a day. If someone else is holding this pass, ask for their name and search.</p>;
+      second = byName;
+    } else {
+      verdict = "Give food";
+      sub = p.fellowship;
+      body = (
+        <>
+          {result.checkedIn && (
+            <>
+              <p className="flex items-center gap-2.5 rounded-[12px] bg-[#086e08]/10 p-3 text-[15px] leading-snug">
+                <Check className="h-5 w-5 flex-none text-[#086e08]" strokeWidth={2.4} aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold">Checked in now.</strong> They hadn&apos;t checked in yet.
+                </span>
+              </p>
+              <Big label="Room" value={p.room_label ?? "None yet"} side={p.room_block} />
+              {p.room_label && <RoomKey person={p} firstIn={Boolean(result.keyGiven)} offer={Boolean(result.keyable && onGiveKey)} onGive={onGiveKey} />}
+            </>
+          )}
+          {warn(result.warning)}
+        </>
+      );
+      second = undoButton(p);
+    }
   } else {
     const p = result.person;
     const at = shirt ? p.shirt_given_at : p.checked_in_at;
@@ -264,7 +305,7 @@ export function ScanCard({
     ) : (
       <>
         <Big label="Room" value={p.room_label ?? "None yet"} side={p.room_block} />
-        {result.warning && <p className="rounded-[12px] bg-st-part/20 p-3 text-sm leading-snug">{result.warning}</p>}
+        {warn(result.warning)}
         {p.room_label && <RoomKey person={p} firstIn={Boolean(result.keyGiven)} offer={Boolean(result.keyable && onGiveKey)} onGive={onGiveKey} />}
         {!leader && p.roommates && <Line label="Sharing with">{p.roommates}</Line>}
         {result.already && <p className="border-t border-stone-border pt-2.5 text-[15px] leading-snug">If someone else is holding this pass, ask for their name and search.</p>}

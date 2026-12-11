@@ -105,14 +105,14 @@ async function MoolrePayments({ campId }: { campId: string }) {
  * then how they're moving. Each block links to the page that owns it.
  */
 export default async function Today({ params }: { params: Promise<{ campId: string }> }) {
-  const staff = await pageStaff("coordinator", "leader", "pastor", "medical", "keys");
+  const staff = await pageStaff("coordinator", "leader", "pastor", "medical", "keys", "food");
   if (!staff) return <NoAccess />;
   const { campId } = await params;
   if (!ID.test(campId)) notFound();
   if (staff.role === "leader") redirect(`/leaders/${campId}/people`);
   if (staff.role === "pastor") redirect(`/admin/camp/${campId}/report`);
   if (staff.role === "medical") redirect(`/leaders/${campId}/medical`);
-  if (staff.role === "keys") redirect(`/leaders/${campId}/check-in`);
+  if (staff.role === "keys" || staff.role === "food") redirect(`/leaders/${campId}/check-in`);
 
   const [camp, d, t, requests, apps, credits, provider] = await Promise.all([
     getCamp(campId),

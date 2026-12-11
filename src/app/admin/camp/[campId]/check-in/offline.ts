@@ -6,7 +6,8 @@ import { scanRosterAction, syncScansAction } from "../../actions";
 
 /**
  * Scanning with no signal. The phone keeps a copy of the list (names, rooms,
- * sizes, who's done; never phones or health notes) and the scans it couldn't
+ * sizes, who's done; never phones or health notes; the whole camp, since
+ * food is for anyone) and the scans it couldn't
  * send, both in this browser's storage. When signal comes back the scans go
  * up with the time they happened, oldest first. A scan the server turns down
  * (cancelled, not your people, not a pass) shows up as a problem to look at.
@@ -14,6 +15,15 @@ import { scanRosterAction, syncScansAction } from "../../actions";
 
 export type Queued = { key: string; target: string; id: string | null; mode: ScanMode; at: string; name: string | null };
 export type Problem = { key: string; name: string | null; mode: ScanMode; error: string };
+
+/** Where each job is marked done on the phone's copy of the list. */
+export const FIELD = { checkin: "checked_in_at", shirt: "shirt_given_at", food: "fed_at" } as const satisfies Record<ScanMode, keyof RosterPerson>;
+const today = () => new Date().toISOString().slice(0, 10);
+/** Done already: food only counts today's. */
+export const doneAt = (p: RosterPerson, mode: ScanMode) => {
+  const at = p[FIELD[mode]];
+  return at && (mode !== "food" || at.slice(0, 10) === today()) ? at : null;
+};
 
 const ROSTER_EVERY = 5 * 60 * 1000;
 const SEND_EVERY = 15 * 1000;
@@ -119,6 +129,7 @@ export function useOfflineScans(campId: string, onSynced: (counts: ScanCounts, r
             ...p,
             checked_in_at: p.checked_in_at ?? mine.find((q) => q.mode === "checkin")?.at ?? null,
             shirt_given_at: p.shirt_given_at ?? mine.find((q) => q.mode === "shirt")?.at ?? null,
+            fed_at: p.fed_at ?? mine.find((q) => q.mode === "food" && q.at.slice(0, 10) === today())?.at ?? null,
           };
         }),
       );
@@ -169,6 +180,7 @@ export function useOfflineScans(campId: string, onSynced: (counts: ScanCounts, r
                 ...p,
                 checked_in_at: mine.some((q) => q.mode === "checkin") ? null : p.checked_in_at,
                 shirt_given_at: mine.some((q) => q.mode === "shirt") ? null : p.shirt_given_at,
+                fed_at: mine.some((q) => q.mode === "food") ? null : p.fed_at,
               };
             }),
           );
@@ -199,13 +211,13 @@ export function useOfflineScans(campId: string, onSynced: (counts: ScanCounts, r
     (target: string, mode: ScanMode) => {
       const id = idOf(target);
       const person = id ? (roster.find((p) => p.id === id) ?? null) : null;
-      const doneAt = person && (mode === "checkin" ? person.checked_in_at : person.shirt_given_at);
-      const queued = id ? queueRef.current.some((q) => q.id === id && q.mode === mode) : false;
-      if (doneAt || queued) return { person, already: true as const, key: null };
+      const done = person && doneAt(person, mode);
+      const queued = id ? queueRef.current.some((q) => q.id === id && q.mode === mode && (mode !== "food" || q.at.slice(0, 10) === today())) : false;
+      if (done || queued) return { person, already: true as const, key: null };
       const key = crypto.randomUUID();
       const at = new Date().toISOString();
       saveQueue([...queueRef.current, { key, target, id, mode, at, name: person?.full_name ?? null }]);
-      if (person) saveRoster((list) => list.map((p) => (p.id === person.id ? { ...p, [mode === "checkin" ? "checked_in_at" : "shirt_given_at"]: at } : p)));
+      if (person) saveRoster((list) => list.map((p) => (p.id === person.id ? { ...p, [FIELD[mode]]: at } : p)));
       return { person, already: false as const, key };
     },
     [roster, saveQueue, saveRoster],
@@ -217,7 +229,7 @@ export function useOfflineScans(campId: string, onSynced: (counts: ScanCounts, r
       const item = queueRef.current.find((q) => q.key === key);
       if (!item) return false;
       saveQueue(queueRef.current.filter((q) => q.key !== key));
-      if (item.id) saveRoster((list) => list.map((p) => (p.id === item.id ? { ...p, [item.mode === "checkin" ? "checked_in_at" : "shirt_given_at"]: null } : p)));
+      if (item.id) saveRoster((list) => list.map((p) => (p.id === item.id ? { ...p, [FIELD[item.mode]]: null } : p)));
       return true;
     },
     [saveQueue, saveRoster],
@@ -228,12 +240,12 @@ export function useOfflineScans(campId: string, onSynced: (counts: ScanCounts, r
     write(keys.problems, []);
   }, [keys.problems]);
 
-  /** "No pass? Type their name", from the phone's copy. */
+  /** "No pass? Type their name", from the phone's copy: for food anyone, otherwise this phone's own people. */
   const find = useCallback(
-    (term: string) => {
+    (term: string, mode: ScanMode) => {
       const q = term.trim().toLowerCase();
       if (q.length < 2) return [];
-      return roster.filter((p) => p.status !== "cancelled" && p.full_name.toLowerCase().includes(q)).slice(0, 8);
+      return roster.filter((p) => p.status !== "cancelled" && (mode === "food" || p.mine !== 0) && p.full_name.toLowerCase().includes(q)).slice(0, 8);
     },
     [roster],
   );

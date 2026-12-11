@@ -12,7 +12,7 @@ import { unreadCount } from "@/lib/camp/inbox";
 import { teamOwner } from "@/lib/camp/team-app";
 import { isPracticeCamp, savePracticeStart } from "@/lib/camp/practice-reset";
 import { ResetPractice } from "../practice/ResetPractice";
-import { CheckIn } from "./CheckIn";
+import { CheckIn, type ScanRole } from "./CheckIn";
 
 export const metadata: Metadata = { title: "Check-in" };
 // The scanner runs to the screen's edges, and keeps clear of notches itself.
@@ -23,7 +23,8 @@ export const viewport: Viewport = { themeColor: "#fafaf9", viewportFit: "cover" 
  * attendee's pass links here with a signed token, so a phone's own camera
  * app works too; on Android the page can scan by itself. Coordinators do
  * both for everyone; a key distributor only checks in their own room type.
- * Leaders don't scan.
+ * Food (once a day) is scanned by coordinators, key distributors and leaders;
+ * a leader's phone scans only food.
  */
 export default async function CheckInPage({
   params,
@@ -32,24 +33,27 @@ export default async function CheckInPage({
   params: Promise<{ campId: string }>;
   searchParams: Promise<{ mode?: string }>;
 }) {
-  const staff = await pageStaff("coordinator", "keys");
+  const staff = await pageStaff("coordinator", "keys", "leader", "food");
   if (!staff) return <NoAccess />;
   const { campId } = await params;
   if (!ID.test(campId)) notFound();
   const scope = scopeFor(staff);
   // The pass token (?t=) is read in the browser, so the page also works from the phone's saved copy.
   const { mode } = await searchParams;
-  const [camp, counts, arrivals, shirts] = await Promise.all([
+  const role: ScanRole = staff.role === "keys" ? "keys" : staff.role === "leader" ? "leader" : staff.role === "food" ? "food" : "coordinator";
+  const none = { here: [], notYet: [] };
+  const [camp, counts, arrivals, shirts, meals] = await Promise.all([
     getCamp(campId),
     arrivalCounts(campId, scope),
-    arrivalLists(campId, "checkin", scope),
-    arrivalLists(campId, "shirt", scope),
+    role === "leader" || role === "food" ? none : arrivalLists(campId, "checkin", scope),
+    role === "coordinator" ? arrivalLists(campId, "shirt", scope) : none,
+    arrivalLists(campId, "food", scope),
   ]);
   if (!camp) notFound();
   // A practice camp can be started over. Its starting point is kept the first time it's seen.
-  const practice = staff.role !== "keys" && camp.status === "draft" && (await isPracticeCamp(camp.id)) && (await savePracticeStart(camp.id));
+  const practice = role === "coordinator" && camp.status === "draft" && (await isPracticeCamp(camp.id)) && (await savePracticeStart(camp.id));
   // The scanner never carries health notes.
-  for (const list of [arrivals.here, arrivals.notYet, shirts.here, shirts.notYet]) for (const p of list) p.health_notes = "";
+  for (const list of [arrivals.here, arrivals.notYet, shirts.here, shirts.notYet, meals.here, meals.notYet]) for (const p of list) p.health_notes = "";
   const closed = daysUntil(camp.starts_on) > 1;
   const opens = new Date(Date.parse(`${camp.starts_on}T00:00:00Z`) - 86_400_000)
     .toISOString()
@@ -72,9 +76,8 @@ export default async function CheckInPage({
           role="status"
           className="mb-4 rounded-[12px] border border-stone-border bg-white px-4 py-3 text-[14px] leading-relaxed"
         >
-          <strong className="font-medium">Check-in isn&apos;t open yet.</strong>{" "}
-          It opens the night before camp, {formatDay(opens)}. T-shirts can be
-          handed out any time.
+          <strong className="font-medium">{role === "leader" || role === "food" ? "Food scanning isn\u2019t open yet." : "Check-in isn\u2019t open yet."}</strong>{" "}
+          It opens the night before camp, {formatDay(opens)}.{role === "coordinator" && " T-shirts can be handed out any time."}
         </p>
       )}
       {practice && (
@@ -85,9 +88,9 @@ export default async function CheckInPage({
       <CheckIn
         campId={camp.id}
         counts={counts}
-        lists={{ checkin: arrivals, shirt: shirts }}
-        initialMode={mode === "shirt" ? "shirt" : null}
-        leader={staff.role === "keys"}
+        lists={{ checkin: arrivals, shirt: shirts, food: meals }}
+        initialMode={mode === "shirt" ? "shirt" : mode === "food" ? "food" : null}
+        role={role}
         shirtPaidOnly={!!camp.shirt_paid_only}
         tools={tools}
       />

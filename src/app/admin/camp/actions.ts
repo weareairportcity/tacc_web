@@ -9,7 +9,7 @@ import { cookies } from "next/headers";
 import { allow } from "@/lib/camp/rate-limit";
 import { extraRoomsNeeded, nextRoomLabels, planRandomFill, type FillStep } from "@/lib/camp/fill";
 import { findPeople, getBulkReceipt, idsInScope, scopeFor } from "@/lib/camp/reports";
-import { leaderAccounts, newLeaderCode, turnOffLeaderCode } from "@/lib/camp/leaders";
+import { FOOD_SLOTS, leaderAccounts, newLeaderCode, turnOffLeaderCode } from "@/lib/camp/leaders";
 import { batch, query } from "@/lib/cf";
 import { auditStatement } from "@/lib/camp/audit";
 import { requireCampRole } from "@/lib/camp/auth";
@@ -64,7 +64,7 @@ import { heldAfterRefund, listPartMoves, listRefunds, placement } from "@/lib/ca
 import { checkPayout, refundName, refundOptions, releasePayout, sendPayout } from "@/lib/camp/payouts";
 import type { Channel } from "@/lib/camp/momo";
 import { giveKey, keepRoomReps, keyHistory, takeKey } from "@/lib/camp/room-keys";
-import { arrivalCounts, arrivalPage, findArrivals, getArrival, markScan, personCard, refusedPerson, scanRoster, syncScans, undoScan, type ArrivalTab, type ScanMode, type SyncedScan } from "@/lib/camp/checkin";
+import { arrivalCounts, arrivalPage, findArrivals, foodDays, foodHistory, foodOn, getArrival, markScan, personCard, refusedPerson, scanRoster, syncScans, undoScan, type ArrivalTab, type ScanMode, type SyncedScan } from "@/lib/camp/checkin";
 import { getGroupFor } from "@/lib/camp/groups";
 import { cancelPayment, checkBulkPayment, listOpenPaymentsByReference, listOpenPaymentsFor, sendPaymentCode, startBulkPayment } from "@/lib/camp/payments";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
@@ -958,20 +958,23 @@ export async function leaderRemindAction(campId: string) {
 
 // Check-in and T-shirts: the QR on a pass is a signed link (tokens.ts); search
 // covers the rest. Coordinators do both; a key distributor only checks in
-// people of their room type. Leaders don't scan.
+// people of their room type. Food is scanned by coordinators, key
+// distributors and leaders, for anyone in the camp.
 
 const scanTarget = (tokenOrId: string) => {
   const id = readToken("checkin", String(tokenOrId)) ?? (/^[0-9a-f-]{36}$/i.test(String(tokenOrId)) ? String(tokenOrId) : null);
   if (!id) throw new CampError("That QR isn't a Commune pass.");
   return id;
 };
-const modeOf = (mode: unknown): ScanMode => (mode === "shirt" ? "shirt" : "checkin");
-/** Key distributors hand out keys, not T-shirts. */
+const modeOf = (mode: unknown): ScanMode => (mode === "shirt" ? "shirt" : mode === "food" ? "food" : "checkin");
+/** Key distributors hand out keys, not T-shirts. Leaders only scan for food. */
 const scanModeFor = (staff: { role: string }, mode: unknown): ScanMode => {
   const m = modeOf(mode);
+  if ((staff.role === "leader" || staff.role === "food") && m !== "food") throw new CampError("This code scans for food only. Key distributors check people in.");
   if (m === "shirt" && staff.role === "keys") throw new CampError("T-shirts are handed out by the coordinators.");
   return m;
 };
+const SCANNERS = ["coordinator", "keys", "leader", "food"] as const;
 
 export async function scanAction(campId: string, tokenOrId: string, mode: ScanMode) {
   return run(async () => {
@@ -1007,15 +1010,16 @@ export async function practiceLiveAction(campId: string, whoId: string, since: n
 /** The scanner's scan: a refusal also says who it was, so the card can show the name. */
 export async function scannerScanAction(campId: string, tokenOrId: string, mode: ScanMode) {
   return run(async () => {
-    const staff = await requireCampRole("coordinator", "keys");
+    const staff = await requireCampRole(...SCANNERS);
     const scope = scopeFor(staff);
     const id = scanTarget(tokenOrId);
+    const what = scanModeFor(staff, mode);
     try {
-      const scanned = await markScan(staff.email, String(campId), id, scanModeFor(staff, mode), scope, null, teamOwner(staff));
+      const scanned = await markScan(staff.email, String(campId), id, what, scope, null, teamOwner(staff));
       return { ...scanned, person: noHealth(scanned.person) };
     } catch (err) {
       if (!(err instanceof CampError)) throw err;
-      const who = await refusedPerson(String(campId), id, scope);
+      const who = await refusedPerson(String(campId), id, scope, what === "food");
       return { refused: err.message, person: who && noHealth(who) };
     }
   }, { quiet: true });
@@ -1024,7 +1028,7 @@ export async function scannerScanAction(campId: string, tokenOrId: string, mode:
 /** The scanning phone moved on from someone: tell them. Sent after the answer, so the next scan doesn't wait. */
 export async function tellScanAction(campId: string, registrationId: string, mode: ScanMode) {
   return run(async () => {
-    const staff = await requireCampRole("coordinator", "keys");
+    const staff = await requireCampRole(...SCANNERS);
     const scope = scopeFor(staff);
     const what = scanModeFor(staff, mode);
     after(() => tellScan(String(campId), String(registrationId), what, scope).catch((err) => console.error("scan told", err)));
@@ -1035,7 +1039,7 @@ export async function tellScanAction(campId: string, registrationId: string, mod
 /** The scanning phone's counts, every 20 s. */
 export async function scanCountsAction(campId: string) {
   return look(async () => {
-    const staff = await requireCampRole("coordinator", "keys");
+    const staff = await requireCampRole(...SCANNERS);
     return arrivalCounts(String(campId), scopeFor(staff));
   });
 }
@@ -1043,18 +1047,41 @@ export async function scanCountsAction(campId: string) {
 /** More of the Arrived / Not here yet lists, 50 at a time. */
 export async function arrivalsAction(campId: string, mode: ScanMode, tab: ArrivalTab, offset: number) {
   return look(async () => {
-    const staff = await requireCampRole("coordinator", "keys");
-    return (await arrivalPage(String(campId), modeOf(mode), tab === "notYet" ? "notYet" : "here", scopeFor(staff), Number(offset) || 0)).map(noHealth);
+    const staff = await requireCampRole(...SCANNERS);
+    return (await arrivalPage(String(campId), scanModeFor(staff, mode), tab === "notYet" ? "notYet" : "here", scopeFor(staff), Number(offset) || 0)).map(noHealth);
   });
 }
 
-export async function undoScanAction(campId: string, registrationId: string, mode: ScanMode) {
+export async function undoScanAction(campId: string, registrationId: string, mode: ScanMode, day: string | null = null) {
   return run(async () => {
-    const staff = await requireCampRole("coordinator", "keys");
+    const staff = await requireCampRole(...SCANNERS);
     const scope = scopeFor(staff);
-    await undoScan(staff.email, String(campId), String(registrationId), scanModeFor(staff, mode), scope);
+    // Coordinators can take back anyone's food scan; everyone else only their own.
+    const anyone = staff.role === "admin" || staff.role === "coordinator";
+    await undoScan(staff.email, String(campId), String(registrationId), scanModeFor(staff, mode), scope, day ? String(day) : null, anyone);
     return null;
   }, { quiet: true });
+}
+
+/** Food: the days to show as tabs, and who had food on one of them. */
+export async function foodDaysAction(campId: string) {
+  return look(async () => {
+    await requireCampRole(...SCANNERS);
+    return foodDays(String(campId));
+  });
+}
+export async function foodListAction(campId: string, day: string, offset: number) {
+  return look(async () => {
+    const staff = await requireCampRole(...SCANNERS);
+    return (await foodOn(String(campId), String(day), scopeFor(staff), Number(offset) || 0)).map(noHealth);
+  });
+}
+/** One person's food, day by day, with every scan and take-back. Food is for anyone, so anyone scanning sees it. */
+export async function foodHistoryAction(campId: string, registrationId: string) {
+  return look(async () => {
+    await requireCampRole(...SCANNERS);
+    return foodHistory(String(campId), String(registrationId));
+  });
 }
 
 // From a person's panel on People: the page shows it, so it's rebuilt as with any change.
@@ -1077,7 +1104,7 @@ export async function undoCheckInAction(campId: string, registrationId: string) 
 /** The scanning phone's copy of the list, for checking people in with no signal. */
 export async function scanRosterAction(campId: string) {
   return look(async () => {
-    const staff = await requireCampRole("coordinator", "keys");
+    const staff = await requireCampRole(...SCANNERS);
     return scanRoster(String(campId), scopeFor(staff));
   });
 }
@@ -1085,7 +1112,7 @@ export async function scanRosterAction(campId: string) {
 /** Scans a phone kept with no signal: the pass (or id) scanned, the job, and when it happened. */
 export async function syncScansAction(campId: string, scans: { key: string; target: string; mode: ScanMode; at: string }[]) {
   return run(async () => {
-    const staff = await requireCampRole("coordinator", "keys");
+    const staff = await requireCampRole(...SCANNERS);
     const scope = scopeFor(staff);
     const list = Array.isArray(scans) ? scans.slice(0, 100) : [];
     const bad: SyncedScan[] = [];
@@ -1116,10 +1143,13 @@ export async function personCardAction(campId: string, registrationId: string) {
   });
 }
 
-export async function findArrivalsAction(campId: string, term: string) {
+export async function findArrivalsAction(campId: string, term: string, mode: ScanMode = "checkin") {
   return look(async () => {
-    const staff = await requireCampRole("coordinator", "keys");
-    return (await findArrivals(String(campId), String(term), scopeFor(staff))).map(noHealth);
+    const staff = await requireCampRole(...SCANNERS);
+    const scope = scopeFor(staff);
+    // Food is for anyone in the camp; they're shown as this phone may see them.
+    const food = scanModeFor(staff, mode) === "food";
+    return (await findArrivals(String(campId), String(term), scope, food)).map(noHealth);
   });
 }
 
@@ -1242,6 +1272,16 @@ export async function newMedicalCodeAction() {
     const staff = await requireCampRole("admin");
     await once(staff.email, "newMedicalCodeAction", []);
     return newLeaderCode(staff.email, "medical", MEDICAL_TEAM);
+  });
+}
+
+/** One of the food team's eight codes (Food team 1 to 8), shown once. That slot's old code stops working. */
+export async function newFoodCodeAction(slot: string) {
+  return run(async () => {
+    const staff = await requireCampRole("admin");
+    if (!FOOD_SLOTS.includes(String(slot))) throw new CampError("Pick a food team code from the list.");
+    await once(staff.email, "newFoodCodeAction", [String(slot)]);
+    return newLeaderCode(staff.email, "food", String(slot));
   });
 }
 

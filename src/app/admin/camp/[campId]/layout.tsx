@@ -28,19 +28,20 @@ import { teamGate } from "../TeamGate";
  */
 export default async function CampShell({ children, params }: { children: React.ReactNode; params: Promise<{ campId: string }> }) {
   const { campId } = await params;
-  const staff = await pageStaff("coordinator", "leader", "pastor", "medical", "keys");
+  const staff = await pageStaff("coordinator", "leader", "pastor", "medical", "keys", "food");
   const camp = staff && ID.test(campId) ? await getCamp(campId) : null;
   if (!staff || !camp) return <div className="mx-auto max-w-5xl px-5 py-8">{children}</div>;
   const leader = staff.role === "leader";
   const pastor = staff.role === "pastor";
   const medical = staff.role === "medical";
   const keys = staff.role === "keys";
-  // The medical team and key distributors sign in with codes, so they live on the leaders' side too.
-  const leaderSide = leader || medical || keys;
+  const food = staff.role === "food";
+  // The medical team, key distributors and food team sign in with codes, so they live on the leaders' side too.
+  const leaderSide = leader || medical || keys || food;
   // Their own few tabs: no search, no complaints.
-  const narrow = pastor || medical || keys;
-  // On a phone, Commune Team with notifications on comes first.
-  const { tracker, gate } = await teamGate(staff, camp.name);
+  const narrow = pastor || medical || keys || food;
+  // On a phone, Commune Team with notifications on comes first (not for the food team: nothing is sent to them).
+  const { tracker, gate } = food ? { tracker: null, gate: null } : await teamGate(staff, camp.name);
   if (gate)
     return (
       <ToastProvider>
@@ -72,7 +73,7 @@ export default async function CampShell({ children, params }: { children: React.
         {switchable.map((c) => (
           <Link prefetch={false}
             key={c.id}
-            href={medical ? `${home}/${c.id}/medical` : keys ? `${home}/${c.id}/check-in` : leader ? `${home}/${c.id}/people` : `${home}/${c.id}`}
+            href={medical ? `${home}/${c.id}/medical` : keys || food ? `${home}/${c.id}/check-in` : leader ? `${home}/${c.id}/people` : `${home}/${c.id}`}
             className="cm-hover flex min-h-11 items-center gap-2.5 rounded-[8px] px-2.5 text-sm"
           >
             <CampLogo camp={c} size={26} />
@@ -95,7 +96,7 @@ export default async function CampShell({ children, params }: { children: React.
             <CommuneLogo size={26} label={null} />
             <span className="text-[15px] font-medium">commune</span>
           </Link>
-          <Rail base={base} leader={leader} pastor={pastor} medical={medical} keys={keys} requests={counts.requests} complaints={complaints} />
+          <Rail base={base} leader={leader} pastor={pastor} medical={medical} keys={keys} food={food} requests={counts.requests} complaints={complaints} />
           <span className="mt-auto flex flex-col gap-0.5 px-2 text-xs text-[#6f6863]">
             <span className="truncate">{leaderName(staff.email) ?? staff.email}</span>
             <SignOutButton leader={leaderSide} className="self-start text-[#6f6863]" />
@@ -110,7 +111,7 @@ export default async function CampShell({ children, params }: { children: React.
                 <PhoneSearch base={base} campId={camp.id} leader={leader} />
               </>
             )}
-            <InboxBell href={`${base}/notifications`} unread={unread} className={narrow ? "ml-auto" : "lg:ml-auto"} />
+            {food ? <span className="ml-auto" /> : <InboxBell href={`${base}/notifications`} unread={unread} className={narrow ? "ml-auto" : "lg:ml-auto"} />}
             <AccountMenu name={leaderName(staff.email) ?? staff.email} leader={leaderSide} />
           </header>
           <main className="w-full max-w-[1080px] flex-1 px-4 pb-32 pt-6 lg:px-7 lg:pb-16">{children}</main>
@@ -121,8 +122,8 @@ export default async function CampShell({ children, params }: { children: React.
       {keys && <OfflineReady id={`keys-${camp.id}`} pages={[`${base}/keys`, `${base}/check-in`]} />}
       {tracker}
       {/* On a computer nobody is made to, but they're asked to turn on notifications each visit. */}
-      <NotifyPrompt who="staff" actions={{ save: staffPushSubscribeAction, remove: staffPushRemoveAction, prefs: staffNotifyPrefsAction }} />
-      <BottomBar base={base} leader={leader} pastor={pastor} medical={medical} keys={keys} requests={counts.requests} complaints={complaints} />
+      {!food && <NotifyPrompt who="staff" actions={{ save: staffPushSubscribeAction, remove: staffPushRemoveAction, prefs: staffNotifyPrefsAction }} />}
+      <BottomBar base={base} leader={leader} pastor={pastor} medical={medical} keys={keys} food={food} requests={counts.requests} complaints={complaints} />
     </ToastProvider>
   );
 }

@@ -48,14 +48,17 @@ describe("scans kept on a phone with no signal", () => {
     expect(entry?.actor).toBe(leaderActor("fellowship", "Qadash"));
   });
 
-  it("the phone's list is the leader's own people, with no phones or health notes", async () => {
+  it("the phone's list is the whole camp (food is for anyone), marking the leader's own people, with no phones or health notes", async () => {
     const { camp, roomTypeId } = await openCamp();
     await checkInOpens(camp.id);
     await paidUp(camp, roomTypeId, { full_name: "Ama Qadash", fellowship: "Qadash" });
     await paidUp(camp, roomTypeId, { full_name: "Esi Chosen", fellowship: "Chosen" });
     const list = await scanRoster(camp.id, qadash);
-    expect(list.map((p) => p.full_name)).toEqual(["Ama Qadash"]);
-    expect(Object.keys(list[0]).sort()).toEqual(["checked_in_at", "early_pesewas", "fellowship", "full_name", "half_price_day", "id", "paid_pesewas", "price_pesewas", "room_label", "shirt_given_at", "shirt_size", "status"]);
+    expect(list.map((p) => [p.full_name, p.mine])).toEqual([
+      ["Ama Qadash", 1],
+      ["Esi Chosen", 0],
+    ]);
+    expect(Object.keys(list[0]).sort()).toEqual(["checked_in_at", "early_pesewas", "fed_at", "fellowship", "full_name", "half_price_day", "id", "mine", "paid_pesewas", "price_pesewas", "room_label", "shirt_given_at", "shirt_size", "status"]);
     expect((await scanRoster(camp.id)).length).toBe(2);
   });
 });

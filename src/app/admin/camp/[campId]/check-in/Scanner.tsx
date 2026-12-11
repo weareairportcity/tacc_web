@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Bell, Camera, Check, ChevronUp, CloudOff, Flashlight, KeyRound, ScanLine, Search, Shirt, X } from "lucide-react";
+import { Bell, Camera, Check, ChevronUp, CloudOff, Flashlight, KeyRound, ScanLine, Search, Shirt, UtensilsCrossed, X } from "lucide-react";
 import type { Arrival, ScanMode } from "@/lib/camp/checkin";
 import { Busy } from "@/components/camp/brand";
 import { formatCedis } from "@/lib/camp/money";
@@ -11,12 +11,22 @@ import { formatAccraClock, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
 import type { Torch } from "./camera";
 
-export type Found = Pick<Arrival, "id" | "full_name" | "fellowship" | "room_label" | "shirt_size" | "checked_in_at" | "shirt_given_at" | "price_pesewas" | "paid_pesewas">;
+export type Found = Pick<Arrival, "id" | "full_name" | "fellowship" | "room_label" | "shirt_size" | "checked_in_at" | "shirt_given_at" | "fed_at" | "price_pesewas" | "paid_pesewas">;
+
+/** Each job's tab: its name, icon, what's counted, and what the camera asks for. */
+export const MODES: Record<ScanMode, { label: string; icon: typeof ScanLine; done: string; point: string }> = {
+  checkin: { label: "Check-in", icon: ScanLine, done: "here", point: "Point at the QR on their pass" },
+  shirt: { label: "T-shirts", icon: Shirt, done: "given", point: "Point at their QR for a T-shirt" },
+  food: { label: "Food", icon: UtensilsCrossed, done: "fed today", point: "Point at their QR for food" },
+};
+/** When the job was done for them, on the lists: for food, today's. */
+export const doneOf = (p: Pick<Arrival, "checked_in_at" | "shirt_given_at" | "fed_at">, mode: ScanMode) =>
+  (mode === "checkin" ? p.checked_in_at : mode === "shirt" ? p.shirt_given_at : p.fed_at) ?? null;
 
 const round = "cm-press flex flex-none items-center justify-center rounded-full border border-white/15 bg-ink-black/65 text-white";
 
 /** A key distributor's way round the app: the camera is their whole Scan screen. */
-export type Tools = { account: React.ReactNode; keysHref: string; inboxHref: string; unread: number; notice: string | null };
+export type Tools = { account: React.ReactNode; keysHref: string | null; inboxHref: string; unread: number; notice: string | null };
 
 const tool = cn(round, "relative h-[56px] w-[56px] flex-col gap-0.5 !rounded-[20px] text-[11px] font-medium [text-shadow:none] [@media(max-height:700px)]:h-[48px] [@media(max-height:700px)]:w-[52px] [@media(max-height:700px)]:!rounded-2xl");
 
@@ -27,7 +37,7 @@ export function Scanner({
   torch,
   onTurnOn,
   mode,
-  leader,
+  modes,
   done,
   expected,
   last,
@@ -51,7 +61,8 @@ export function Scanner({
   torch: Torch | null;
   onTurnOn: () => void;
   mode: ScanMode;
-  leader: boolean;
+  /** The jobs this phone does: a tab for each when there's more than one. */
+  modes: ScanMode[];
   done: number;
   expected: number;
   last: Arrival | null;
@@ -101,7 +112,7 @@ export function Scanner({
             </span>
             <p className="absolute inset-x-0 top-[calc(47%+min(34vw,134px,17dvh)+16px)] flex items-center justify-center gap-2 px-6 text-center text-[15px] text-white [@media(max-height:700px)]:hidden">
               <Busy pending={pending} text="Checking…">
-                {mode === "checkin" ? "Point at the QR on their pass" : "Point at their QR for a T-shirt"}
+                {MODES[mode].point}
               </Busy>
             </p>
           </>
@@ -152,23 +163,30 @@ export function Scanner({
               <X className="h-[22px] w-[22px]" strokeWidth={1.8} aria-hidden="true" />
             </button>
           )}
-          {leader ? (
-            <p className="mx-auto rounded-full bg-ink-black/65 px-4 py-2.5 text-sm font-medium text-white">Check-in</p>
+          {modes.length < 2 ? (
+            <p className="mx-auto rounded-full bg-ink-black/65 px-4 py-2.5 text-sm font-medium text-white">{MODES[mode].label}</p>
           ) : (
             <div role="tablist" aria-label="What you're doing" className="mx-auto flex rounded-full border border-white/15 bg-ink-black/65 p-[3px]">
-              {(["checkin", "shirt"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === m}
-                  onClick={() => onMode(m)}
-                  className={cn("cm-press flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-medium min-[390px]:px-3.5 min-[390px]:text-sm", mode === m ? "bg-white text-ink-black" : "text-white")}
-                >
-                  {m === "checkin" ? <ScanLine className="hidden h-4 w-4 min-[390px]:block" strokeWidth={1.7} aria-hidden="true" /> : <Shirt className="hidden h-4 w-4 min-[390px]:block" strokeWidth={1.7} aria-hidden="true" />}
-                  {m === "checkin" ? "Check-in" : "T-shirts"}
-                </button>
-              ))}
+              {modes.map((m) => {
+                const Icon = MODES[m].icon;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === m}
+                    onClick={() => onMode(m)}
+                    className={cn(
+                      "cm-press flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full text-[13px] font-medium min-[390px]:text-sm",
+                      modes.length > 2 ? "px-2.5 min-[390px]:px-3" : "px-3 min-[390px]:px-3.5",
+                      mode === m ? "bg-white text-ink-black" : "text-white",
+                    )}
+                  >
+                    <Icon className={cn("hidden h-4 w-4", modes.length > 2 ? "min-[430px]:block" : "min-[390px]:block")} strokeWidth={1.7} aria-hidden="true" />
+                    {MODES[m].label}
+                  </button>
+                );
+              })}
             </div>
           )}
           <button type="button" aria-label="Find by name" onClick={onSearch} className={cn(round, "h-[46px] w-[46px]")}>
@@ -178,10 +196,12 @@ export function Scanner({
 
         {tools && !card && (
           <nav aria-label="Go to" className="absolute top-[calc(env(safe-area-inset-top)+66px)] right-2 flex flex-col gap-2">
-            <Link prefetch={false} href={tools.keysHref} className={tool}>
-              <KeyRound className="h-[22px] w-[22px]" strokeWidth={1.7} aria-hidden="true" />
-              Keys
-            </Link>
+            {tools.keysHref && (
+              <Link prefetch={false} href={tools.keysHref} className={tool}>
+                <KeyRound className="h-[22px] w-[22px]" strokeWidth={1.7} aria-hidden="true" />
+                Keys
+              </Link>
+            )}
             <Link prefetch={false} href={tools.inboxHref} aria-label={tools.unread ? `Alerts, ${tools.unread} new` : "Alerts"} className={tool}>
               <Bell className="h-[22px] w-[22px]" strokeWidth={1.7} aria-hidden="true" />
               Alerts
@@ -199,7 +219,7 @@ export function Scanner({
           aria-live="polite"
         >
           <p className="font-display text-[28px] leading-tight tracking-[-0.02em] [@media(max-height:700px)]:text-[22px]">
-            <span className="tabular-nums">{done}</span> of <span className="tabular-nums">{expected}</span> {mode === "checkin" ? "here" : "given"}
+            <span className="tabular-nums">{done}</span> of <span className="tabular-nums">{expected}</span> {MODES[mode].done}
           </p>
           <span aria-hidden="true" className={cn("h-1 w-40 overflow-hidden rounded-full", on ? "bg-white/30" : "bg-stone-border")}>
             <span className="block h-full rounded-full bg-st-paid transition-[width] duration-500" style={{ width: `${expected ? Math.min(100, (done / expected) * 100) : 0}%` }} />
@@ -222,7 +242,7 @@ export function Scanner({
               <span className="flex min-w-0 flex-1 flex-col text-sm leading-snug">
                 <span className="truncate">{last ? last.full_name : "Nobody yet"}</span>
                 <span className="truncate text-xs text-stone-muted">
-                  {last ? `${mode === "checkin" ? (last.room_label ?? "No room") : last.shirt_size || "No size"} · ${formatAccraClock((mode === "checkin" ? last.checked_in_at : last.shirt_given_at)!)}` : "See the lists"}
+                  {last ? `${mode === "shirt" ? last.shirt_size || "No size" : mode === "food" ? last.fellowship : (last.room_label ?? "No room")} · ${formatAccraClock(doneOf(last, mode)!)}` : "See the lists"}
                 </span>
               </span>
               <ChevronUp className="h-[18px] w-[18px] flex-none" strokeWidth={1.8} aria-hidden="true" />
@@ -255,9 +275,11 @@ export function FindList({ found, mode, pending, shirtPaidOnly, onPick, onDetail
   return (
     <ul className="flex flex-col">
       {found.map((p) => {
-        const at = mode === "checkin" ? p.checked_in_at : p.shirt_given_at;
+        const at = doneOf(p, mode);
+        const doneNow = mode === "food" && at && at.slice(0, 10) !== new Date().toISOString().slice(0, 10) ? null : at;
         const owing = p.price_pesewas - p.paid_pesewas;
-        const can = !at && (owing <= 0 || (mode === "shirt" && !shirtPaidOnly));
+        // Food: the scan itself says if they still owe (this phone may not see their details).
+        const can = !doneNow && (owing <= 0 || mode === "food" || (mode === "shirt" && !shirtPaidOnly));
         return (
           <li key={p.id} className="flex items-center gap-3 border-b border-stone-border py-3">
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -266,13 +288,13 @@ export function FindList({ found, mode, pending, shirtPaidOnly, onPick, onDetail
                 {p.fellowship} · {mode === "shirt" ? p.shirt_size || "No size" : (p.room_label ?? "No room")}
               </span>
               <span className="flex items-center gap-1.5 text-[13px]">
-                <span aria-hidden="true" className={cn("h-2 w-2 flex-none rounded-full", !at && owing > 0 ? "bg-st-part" : "bg-st-paid")} />
-                {at ? `${mode === "checkin" ? "Here since" : "Collected"} ${formatAccraClock(at)}` : owing > 0 ? `${formatCedis(owing)} to pay` : "Paid in full"}
+                <span aria-hidden="true" className={cn("h-2 w-2 flex-none rounded-full", !doneNow && owing > 0 ? "bg-st-part" : "bg-st-paid")} />
+                {doneNow ? `${mode === "checkin" ? "Here since" : mode === "food" ? "Had food at" : "Collected"} ${formatAccraClock(doneNow)}` : owing > 0 ? `${formatCedis(owing)} to pay` : "Paid in full"}
               </span>
             </span>
             {can ? (
               <button type="button" disabled={pending} onClick={() => onPick(p)} className="cm-press h-11 flex-none rounded-full bg-soot px-4 text-sm font-medium text-white">
-                {mode === "checkin" ? "Check in" : "Give T-shirt"}
+                {mode === "checkin" ? "Check in" : mode === "food" ? "Give food" : "Give T-shirt"}
               </button>
             ) : (
               <button type="button" onClick={() => onDetails(p.id)} className="cm-press h-11 flex-none rounded-full border border-stone-border bg-white px-4 text-sm font-medium">

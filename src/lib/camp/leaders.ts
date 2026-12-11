@@ -57,8 +57,13 @@ export function leaderScopes(): { kind: "fellowship" | "pfcc"; value: string }[]
 
 export const leaderGroups = () => [...GROUPS];
 
+/** The food team's eight codes. */
+export const FOOD_SLOTS = Array.from({ length: 8 }, (_, i) => `Food team ${i + 1}`);
+
 const validScope = (kind: string, value: string) =>
-  kind === "medical"
+  kind === "food"
+    ? FOOD_SLOTS.includes(value)
+    : kind === "medical"
     ? value === MEDICAL_TEAM
     : kind === "keys"
       ? /^[0-9a-f-]{36}$/i.test(value)
@@ -109,7 +114,24 @@ export async function signInLeader(code: string) {
     auditStatement({ actor, campId: null, action: "leader.sign_in", entity: "leader_code", entityId: row.id }),
     ...accessStatements({ actor, role: "leader", event: "sign_in" }, await whereFrom()),
   ]);
-  return { kind: row.scope_kind, value: row.scope_value };
+  // A food team code asks whose it is now: the name last given is offered.
+  return { kind: row.scope_kind, value: row.scope_value, ...(row.scope_kind === "food" ? { holder: row.holder_name } : {}) };
+}
+
+/**
+ * A food team code was just typed: whoever has it gives their name, kept on the code, so
+ * the food scans they make carry it. They're asked each time the code is typed.
+ */
+export async function setFoodName(name: string) {
+  const me = await currentLeader();
+  if (!me || me.role !== "food") throw new CampError("Sign in with a food team code first.");
+  const clean = cleanHolder(String(name ?? ""));
+  if (clean.length < 2) throw new CampError("Type your name.");
+  await batch("app", [
+    { sql: "UPDATE camp_leader_codes SET holder_name = ? WHERE id = ? AND scope_kind = 'food' AND revoked_at IS NULL", params: [clean, me.codeId] },
+    auditStatement({ actor: leaderActor("food", me.scope_value ?? "", clean), campId: null, action: "leader.name", entity: "leader_code", entityId: me.codeId, after: { name: clean } }),
+  ]);
+  return clean;
 }
 
 export async function signOutLeader() {
@@ -191,8 +213,8 @@ async function checkSession(value: string | undefined): Promise<(Staff & { codeI
     row.scope_kind === "keys" && !!row.holder_name
       ? ((await query<{ holder_name: string }>("app", "SELECT holder_name FROM camp_key_owned_only WHERE holder_name = ?", [row.holder_name]).catch(() => [])).length > 0)
       : false;
-  // The medical team's and key distributors' codes are their own roles: none of the leaders' pages or actions.
-  const role = row.scope_kind === "medical" ? "medical" : row.scope_kind === "keys" ? "keys" : "leader";
+  // The medical team's, key distributors' and food team's codes are their own roles: none of the leaders' pages or actions.
+  const role = row.scope_kind === "medical" ? "medical" : row.scope_kind === "keys" ? "keys" : row.scope_kind === "food" ? "food" : "leader";
   return {
     email: leaderActor(row.scope_kind, row.scope_value, row.holder_name),
     role,
