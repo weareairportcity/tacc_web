@@ -94,7 +94,7 @@ export function ComplaintsList({ campId, rows, start, leader }: { campId: string
                   </span>
                   <span className="line-clamp-2 leading-snug text-[#57534e]">{c.body}</span>
                   <span className="flex items-center gap-2 text-[13px] text-warm-gray">
-                    {c.fellowship}
+                    {c.room_label ? `Room ${c.room_label} · ${c.fellowship}` : c.fellowship}
                     {c.photo_url && (
                       <span className="inline-flex items-center gap-1">
                         <Camera className="h-3 w-3" strokeWidth={1.8} aria-hidden="true" /> Photo
@@ -113,7 +113,7 @@ export function ComplaintsList({ campId, rows, start, leader }: { campId: string
         open={!!current}
         onClose={close}
         title={current?.full_name ?? ""}
-        subtitle={current ? `${current.fellowship} · ${current.status === "open" ? "Open" : "Resolved"}` : null}
+        subtitle={current ? `${current.room_label ? `Room ${current.room_label} · ` : ""}${current.fellowship} · ${current.status === "open" ? "Open" : "Resolved"}` : null}
         footer={
           current && current.status === "open" ? (
             <button type="button" disabled={pending} aria-busy={pending} onClick={() => resolve(current)} className={`${primaryButtonClass} h-12 flex-1`}>
@@ -152,6 +152,10 @@ export function ComplaintsList({ campId, rows, start, leader }: { campId: string
                   {current.full_name}
                   {!leader && <span className="block tabular-nums text-warm-gray">{localPhone(current.phone)}</span>}
                 </dd>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <dt className="text-warm-gray">Room</dt>
+                <dd className="text-right">{current.room_label ?? "No room yet"}</dd>
               </div>
               <div className="flex items-start justify-between gap-3">
                 <dt className="text-warm-gray">Fellowship</dt>
