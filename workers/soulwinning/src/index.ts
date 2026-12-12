@@ -1,6 +1,6 @@
 import { handleAdmin } from "./admin";
 import { clearHealthAfterCamp } from "./camp-retention";
-import { expressPayNotice, moolreNotice, reconcile } from "./camp";
+import { askToPlace, expressPayNotice, moolreNotice, reconcile } from "./camp";
 import { runScheduledSends } from "./camp-arrival";
 import { sendDailySummaries } from "./camp-summary";
 import { sendReminders } from "./notify";
@@ -134,6 +134,12 @@ export default {
       return;
     }
     ctx.waitUntil(runSms(env as AppEnv, new Date(controller.scheduledTime)).then((r) => console.log("sms", r)));
+    // Every hour: anyone checked in who has since paid in full and still has no room gets one.
+    ctx.waitUntil(
+      askToPlace(env as AppEnv)
+        .then((status) => console.log("place paid", status))
+        .catch((e) => console.error("place paid failed", e)),
+    );
     // Once a day, at 03:00 Ghana time: health notes and emergency contacts go 30 days after a camp ends.
     if (new Date(controller.scheduledTime).getUTCHours() === 3) {
       ctx.waitUntil(

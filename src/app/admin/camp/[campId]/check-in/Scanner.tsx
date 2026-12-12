@@ -278,8 +278,8 @@ export function FindList({ found, mode, pending, shirtPaidOnly, onPick, onDetail
         const at = doneOf(p, mode);
         const doneNow = mode === "food" && at && at.slice(0, 10) !== new Date().toISOString().slice(0, 10) ? null : at;
         const owing = p.price_pesewas - p.paid_pesewas;
-        // Food: the scan itself says if they still owe (this phone may not see their details).
-        const can = !doneNow && (owing <= 0 || mode === "food" || (mode === "shirt" && !shirtPaidOnly));
+        // Check-in takes anyone (no room until paid); food: the scan itself says if they still owe.
+        const can = !doneNow && (owing <= 0 || mode !== "shirt" || !shirtPaidOnly);
         return (
           <li key={p.id} className="flex items-center gap-3 border-b border-stone-border py-3">
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -289,7 +289,7 @@ export function FindList({ found, mode, pending, shirtPaidOnly, onPick, onDetail
               </span>
               <span className="flex items-center gap-1.5 text-[13px]">
                 <span aria-hidden="true" className={cn("h-2 w-2 flex-none rounded-full", !doneNow && owing > 0 ? "bg-st-part" : "bg-st-paid")} />
-                {doneNow ? `${mode === "checkin" ? "Here since" : mode === "food" ? "Had food at" : "Collected"} ${formatAccraClock(doneNow)}` : owing > 0 ? `${formatCedis(owing)} to pay` : "Paid in full"}
+                {doneNow ? `${mode === "checkin" ? "Here since" : mode === "food" ? "Had food at" : "Collected"} ${formatAccraClock(doneNow)}` : owing > 0 ? `${formatCedis(owing)} to pay${mode === "checkin" ? " · no room until paid" : ""}` : "Paid in full"}
               </span>
             </span>
             {can ? (

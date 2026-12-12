@@ -6,8 +6,9 @@ import { useOneAtATime } from "@/components/camp/useOneAtATime";
 import { ChevronRight, CloudOff, ScanLine, Search, X } from "lucide-react";
 import type { Arrival, ScanCounts, ScanMode } from "@/lib/camp/checkin";
 import { Busy } from "@/components/camp/brand";
-import { earlyRefusal } from "@/lib/camp/half-day";
-import { checkInRefusal, foodRefusal, shirtRefusal } from "@/lib/camp/shirts";
+import { formatCedis } from "@/lib/camp/money";
+import { earlyNote } from "@/lib/camp/half-day";
+import { foodRefusal, shirtRefusal } from "@/lib/camp/shirts";
 import { useToast } from "@/components/camp/toast";
 import { PersonCardSheet } from "@/components/camp/PersonCard";
 import { StackedBar, formatAccraClock, formatAccraDay, headlineClass, inputClass, primaryButtonClass } from "@/components/camp/ui";
@@ -52,6 +53,8 @@ export type ScanRole = "coordinator" | "keys" | "leader" | "food";
 // T-shirts are hidden for now: the scanner still knows how, if it's wanted back.
 const MODES_FOR: Record<ScanRole, ScanMode[]> = { coordinator: ["checkin", "food"], keys: ["checkin", "food"], leader: ["food"], food: ["food"] };
 const TALLY = { checkin: "here", shirt: "shirts", food: "fed" } as const;
+/** What they still owe (nothing once paid in full). */
+const owes = (p: Pick<Arrival, "status" | "price_pesewas" | "paid_pesewas">) => (p.status === "fully_paid" || p.status === "cancelled" ? 0 : Math.max(0, p.price_pesewas - p.paid_pesewas));
 const today = () => new Date().toISOString().slice(0, 10);
 
 export function CheckIn({
@@ -187,27 +190,29 @@ export function CheckIn({
         if (k.key) offline.drop(k.key);
         return show({ error: `${p.full_name}'s registration is cancelled.`, mode: m, person: p });
       }
-      // Took the half price and here early: refuse now, but let the scan go up, so the server
-      // moves their day to today (the full price then applies) and they can pay the difference.
-      // Food goes by the same rule, but the scan isn't kept.
-      const half = p?.half_price_day ?? "";
-      const early = p && (m === "checkin" || (m === "food" && !p.checked_in_at)) && !k.already && half ? (p.early_pesewas ?? 0) : 0;
-      if (early && today() < half) {
-        if (m === "food" && k.key) offline.drop(k.key);
-        return show({ error: earlyRefusal(p!.full_name, half, early), mode: m, person: p });
-      }
-      const unpaid = p && !k.already && p.status !== "fully_paid" && (m !== "shirt" || shirtPaidOnly);
-      if (unpaid) {
-        if (k.key) offline.drop(k.key);
-        const owing = p.price_pesewas - p.paid_pesewas;
-        const why = m === "checkin" ? checkInRefusal : m === "food" ? foodRefusal : shirtRefusal;
-        return show({ error: why(p.full_name, owing), mode: m, person: { ...p, early_pesewas: 0 } });
-      }
-      if (!k.already) bump(m, 1);
       // Food for someone not checked in: a coordinator's phone (or a distributor's, for their own) checks them in when it sends.
       const checksIn = role === "coordinator" || (role === "keys" && p?.mine !== 0);
-      const warning = m === "food" && p && !p.checked_in_at && !k.already ? (checksIn ? "Not checked in yet. They'll be checked in when this phone has signal." : "Not checked in yet. Send them to the key distributors to check in.") : null;
-      show({ kept: true, person: p, already: k.already, key: k.key, mode: m, warning });
+      // Took the half price and here early: the full price applies (the server moves their day when the scan goes up).
+      const half = p?.half_price_day ?? "";
+      const early = p && !p.checked_in_at && !k.already && half && today() < half ? (p.early_pesewas ?? 0) : 0;
+      const shown = p && early ? { ...p, status: "partially_paid" as const, price_pesewas: p.paid_pesewas + early } : p;
+      const owing = shown && shown.status !== "fully_paid" ? shown.price_pesewas - shown.paid_pesewas : 0;
+      // Anyone checks in, paid or not (no room until paid). Food needs them checked in, or checked in by this scan.
+      const refuse = shown && !k.already && owing > 0 && (m === "shirt" ? shirtPaidOnly : m === "food" ? !shown.checked_in_at && !checksIn : false);
+      if (refuse) {
+        if (k.key) offline.drop(k.key);
+        return show({ error: (m === "food" ? foodRefusal : shirtRefusal)(shown.full_name, owing), mode: m, person: { ...shown, early_pesewas: 0 } });
+      }
+      if (!k.already) bump(m, 1);
+      const warning =
+        m === "food" && shown && !shown.checked_in_at && !k.already
+          ? checksIn
+            ? "Not checked in yet. They'll be checked in when this phone has signal."
+            : "Not checked in yet. Send them to the key distributors to check in."
+          : m === "checkin" && early && shown
+            ? earlyNote(shown.full_name, half)
+            : null;
+      show({ kept: true, person: shown, already: k.already, key: k.key, mode: m, warning });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [keep, shirtPaidOnly, offline.roster, role],
@@ -236,12 +241,14 @@ export function CheckIn({
         if (m === "food") setFoodVersion((v) => v + 1);
         if (!already) {
           bump(m, 1);
+          if (m === "checkin" && owes(person) > 0) setCounts((c) => ({ ...c, owing: c.owing + 1 }));
           moved(person, m, true);
           // Food isn't told; a check-in that came with it is.
           if (m !== "food") owe(person.id, m);
         }
         if (checkedIn) {
           bump("checkin", 1);
+          if (owes(person) > 0) setCounts((c) => ({ ...c, owing: c.owing + 1 }));
           moved(person, "checkin", true);
           owe(person.id, "checkin");
         }
@@ -490,10 +497,21 @@ export function CheckIn({
         </span>
         <StackedBar
           parts={[
-            { key: "done", value: done, color: "bg-st-paid", label: mode === "checkin" ? "Here" : mode === "food" ? "Fed today" : "Given" },
+            ...(mode === "checkin"
+              ? [
+                  { key: "done", value: Math.max(0, done - counts.owing), color: "bg-st-paid", label: "Here, paid" },
+                  { key: "owing", value: Math.min(done, counts.owing), color: "bg-st-part", label: "Here, still owing (no room)" },
+                ]
+              : [{ key: "done", value: done, color: "bg-st-paid", label: mode === "food" ? "Fed today" : "Given" }]),
             { key: "not", value: Math.max(0, counts.expected - done), color: "bg-stone-border", label: "Not yet" },
           ]}
         />
+        {mode === "checkin" && counts.owing > 0 && (
+          <p className="flex items-center gap-2 text-[13px]">
+            <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-st-part" />
+            {counts.owing} of them still {counts.owing === 1 ? "owes" : "owe"}: no room until paid
+          </p>
+        )}
         {mode === "shirt" && counts.sizes.length > 0 && (
           <ul className="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-stone-border pt-3 text-[13px] tabular-nums">
             {counts.sizes.map((s) => (
@@ -613,9 +631,14 @@ function Arrivals({
     <li key={p.id} className="border-t border-stone-border first:border-t-0">
       <button type="button" onClick={() => onOpen(p.id)} className="cm-row flex min-h-14 w-full items-center gap-3 px-4 text-left">
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[15px] font-medium">{p.full_name}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-[15px] font-medium">{p.full_name}</span>
+            {mode === "checkin" && p.checked_in_at && owes(p) > 0 && (
+              <span className="flex-none rounded-full bg-st-part/30 px-2 py-0.5 text-[12px] font-medium text-ink-black">Owes {formatCedis(owes(p))}</span>
+            )}
+          </span>
           <span className="truncate text-[13px] text-warm-gray">
-            {p.fellowship} · {mode === "shirt" ? p.shirt_size || "No size" : (p.room_label ?? "No room")}
+            {p.fellowship} · {mode === "shirt" ? p.shirt_size || "No size" : mode === "checkin" && p.checked_in_at && owes(p) > 0 ? "No room until paid" : (p.room_label ?? "No room")}
           </span>
           {by(p) && (
             <span className="truncate text-[13px] text-warm-gray">

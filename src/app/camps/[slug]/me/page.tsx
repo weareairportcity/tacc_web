@@ -41,7 +41,7 @@ const PAYMENT_LABELS = { pending: "Processing", success: "Paid", failed: "Not co
 
 /**
  * The attendee's home. Not fully paid: what's left to pay comes first, and the
- * pass is locked (no QR until it can actually be used). Fully paid: the pass
+ * pass is locked until check-in opens (the night before camp), then shows its QR with what's owed. Fully paid: the pass
  * with its QR, then a "Before camp" checklist whose next step carries its own
  * button, then the same four actions as tiles that look like buttons.
  */
@@ -53,6 +53,8 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
 
   const fullyPaid = me.status === "fully_paid";
   const cancelled = me.status === "cancelled";
+  // From the night before camp (when check-in opens) everyone gets the QR, paid or not: they check in, and get a room once paid.
+  const passOpen = !cancelled && (fullyPaid || daysUntil(camp.starts_on) <= 1);
   // After camp, people who arrived are asked how it went.
   const askFeedback = !cancelled && !!me.checked_in_at && feedbackOpen(camp);
   const [payments, moves, group, room, details, requests, qr, answered, roomTypes, unread, provider] = await Promise.all([
@@ -62,7 +64,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
     fullyPaid ? getMyRoom(me.id) : null,
     getPrivateDetails(me.id),
     listMyRequests(me),
-    fullyPaid ? passQrSvg(camp.id, me.id) : null,
+    passOpen ? passQrSvg(camp.id, me.id) : null,
     askFeedback ? hasAnswered(camp.id, me.id) : true,
     fullyPaid ? listRoomTypes(camp.id) : [],
     unreadCount(`attendee:${me.id}`),
@@ -247,7 +249,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
               </>
             )}
           </section>
-          <LockedPass balance={balance} />
+          {qr ? <UnpaidPass qr={qr} slug={camp.slug} name={me.full_name} balance={balance} /> : <LockedPass balance={balance} />}
         </>
       )}
 
@@ -479,6 +481,32 @@ function Steps({ current }: { current: number }) {
 }
 
 /** No QR until it can be used: a greyed pass that says what unlocks it. */
+/** Check-in is open and they still owe: the QR works, and says plainly the room waits for the balance. */
+function UnpaidPass({ qr, slug, name, balance }: { qr: string; slug: string; name: string; balance: number }) {
+  return (
+    <section aria-label="Your pass" className="cm-rise flex flex-col gap-3.5 rounded-2xl bg-white p-5 shadow-seline-hero" style={{ animationDelay: "120ms" }}>
+      <span className="flex items-center gap-3">
+        <QrCode className="h-6 w-6 flex-none" strokeWidth={1.6} aria-hidden="true" />
+        <span className="flex flex-col">
+          <span className="text-[16px] font-medium">Your check-in pass</span>
+          <span className="text-[13px] text-warm-gray">{name}</span>
+        </span>
+      </span>
+      <p className="rounded-[12px] bg-st-part/25 p-3 text-[14px] leading-snug">
+        <strong className="font-semibold">Not fully paid.</strong> You can check in with this, but you get a room only once the {formatCedis(balance)} is paid. We&apos;ll
+        tell you your room as soon as it is.
+      </p>
+      <div className="flex flex-col items-center gap-3 rounded-[12px] border border-stone-border px-3.5 pt-[18px] pb-4">
+        <span className="w-[196px] bg-white [&_svg]:h-auto [&_svg]:w-full" role="img" aria-label="Your check-in QR code" dangerouslySetInnerHTML={{ __html: qr }} />
+        <span className="text-[15px] font-medium">Show this at check-in</span>
+        <a href={`/camps/${slug}/me/pass`} download={`${slug}-pass.png`} className={`${secondaryButtonClass} h-11`}>
+          <Download className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" /> Save as image
+        </a>
+      </div>
+    </section>
+  );
+}
+
 function LockedPass({ balance }: { balance: number }) {
   return (
     <section aria-label="Your pass" className="cm-rise flex items-center gap-4 rounded-2xl border border-dashed border-stone-muted p-[18px]" style={{ animationDelay: "120ms" }}>
@@ -494,7 +522,7 @@ function LockedPass({ balance }: { balance: number }) {
       </span>
       <span className="flex flex-col gap-1">
         <span className="text-[15px] font-medium">Your check-in pass</span>
-        <span className="text-[13px] leading-normal text-warm-gray">Unlocks when you&apos;ve paid in full. {formatCedis(balance)} to go.</span>
+        <span className="text-[13px] leading-normal text-warm-gray">Opens the night before camp, paid or not. Your room comes once you&apos;ve paid in full: {formatCedis(balance)} to go.</span>
       </span>
     </section>
   );

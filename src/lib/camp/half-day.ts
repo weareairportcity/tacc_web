@@ -18,3 +18,7 @@ export function earlyBalance(halfDay: string, p: { arrival_day?: string; full_pr
 
 export const earlyRefusal = (fullName: string, halfDay: string, balance: number) =>
   `${fullName} took the half price for ${dayName(halfDay)} but is here early. The full price applies: ${formatCedis(balance)} still to pay before check-in.`;
+
+/** Checked in early on the half price: why they now owe (they're in, with no room until it's paid). */
+export const earlyNote = (fullName: string, halfDay: string) =>
+  `${fullName.split(" ")[0]} took the half price for ${dayName(halfDay)} but came early, so the full price applies.`;

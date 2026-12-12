@@ -19,9 +19,27 @@ export type Result =
 export const toneOf = (r: Result): Tone => {
   if ("error" in r) return moneyOwed(r) ? "pay" : "stop";
   // Food twice in a day is a no.
-  if (r.already) return r.mode === "food" ? "stop" : "seen";
+  if (r.already && r.mode === "food") return "stop";
+  // Checked in but not paid in full: in, with no room. Amber, so it's plain at a glance.
+  if (r.mode === "checkin" && r.person && owes(r.person) > 0) return "pay";
+  if (r.already) return "seen";
   return "kept" in r ? "kept" : "go";
 };
+
+/** What they still owe (nothing once paid in full, or cancelled). */
+const owes = (p: { status: string; price_pesewas: number; paid_pesewas: number }) => (p.status === "fully_paid" || p.status === "cancelled" ? 0 : Math.max(0, p.price_pesewas - p.paid_pesewas));
+
+/** Checked in but still owing: how much, and that the room waits for it. */
+function Owing({ amount }: { amount: number }) {
+  return (
+    <>
+      <Big label="Still to pay" value={formatCedis(amount).replace(/\.00$/, "")} />
+      <p className="rounded-[12px] bg-st-part/25 p-3 text-[15px] leading-snug">
+        <strong className="font-semibold">Not fully paid: no room yet.</strong> Send them to the payment desk. They get a room as soon as it&apos;s paid.
+      </p>
+    </>
+  );
+}
 
 /** A refusal over money: the amount the message names (the full price for someone early), else what they owe. */
 function moneyOwed(r: Extract<Result, { error: string }>) {
@@ -240,9 +258,10 @@ export function ScanCard({
     }
   } else if ("kept" in result) {
     const p = result.person;
+    const owing = p && !shirt && !food ? owes(p) : 0;
     verdict = result.already
-      ? shirt ? "Already has a T-shirt" : food ? "Already had food today" : "Already checked in"
-      : !p ? "Saved on this phone" : shirt ? "Saved on this phone. Give it." : food ? "Saved on this phone. Give food." : "Saved on this phone. Let them in.";
+      ? shirt ? "Already has a T-shirt" : food ? "Already had food today" : owing ? "Already checked in · not fully paid" : "Already checked in"
+      : !p ? "Saved on this phone" : shirt ? "Saved on this phone. Give it." : food ? "Saved on this phone. Give food." : owing ? "Saved on this phone. Not fully paid: no room." : "Saved on this phone. Let them in.";
     name = p?.full_name ?? "Pass kept";
     sub = result.already ? "From this phone's list." : "No signal. It sends by itself later.";
     body = !p ? (
@@ -254,6 +273,12 @@ export function ScanCard({
       </>
     ) : shirt ? (
       <Big label="Size" value={p.shirt_size || "None"} />
+    ) : owing ? (
+      <>
+        <Owing amount={owing} />
+        {warn(result.warning)}
+        <Line label="Fellowship">{p.fellowship}</Line>
+      </>
     ) : (
       <>
         <Big label="Room" value={p.room_label ?? "None yet"} />
@@ -275,7 +300,7 @@ export function ScanCard({
       sub = p.fellowship;
       body = (
         <>
-          {result.checkedIn && (
+          {result.checkedIn && owes(p) === 0 && (
             <>
               <p className="flex items-center gap-2.5 rounded-[12px] bg-[#086e08]/10 p-3 text-[15px] leading-snug">
                 <Check className="h-5 w-5 flex-none text-[#086e08]" strokeWidth={2.4} aria-hidden="true" />
@@ -288,6 +313,7 @@ export function ScanCard({
             </>
           )}
           {warn(result.warning)}
+          {owes(p) > 0 && <Line label="Not fully paid">{formatCedis(owes(p))} still to pay. No room until it&apos;s paid.</Line>}
         </>
       );
       second = undoButton(p);
@@ -295,13 +321,21 @@ export function ScanCard({
   } else {
     const p = result.person;
     const at = shirt ? p.shirt_given_at : p.checked_in_at;
-    verdict = result.already ? (shirt ? "Already has a T-shirt" : "Already checked in") : shirt ? "Give this T-shirt" : "Checked in";
+    const owing = shirt ? 0 : owes(p);
+    verdict = result.already
+      ? shirt ? "Already has a T-shirt" : owing ? "Already checked in · not fully paid" : "Already checked in"
+      : shirt ? "Give this T-shirt" : owing ? "Checked in · not fully paid" : "Checked in";
     name = p.full_name;
-    const owing = p.price_pesewas - p.paid_pesewas;
     const by = scannedBy(shirt ? p.shirt_given_by : p.checked_in_by);
-    sub = result.already && at ? `${when(at)}${by ? ` · by ${by}` : ""}` : `${p.fellowship} · ${owing > 0 ? `${formatCedis(owing)} outstanding` : "paid in full"}`;
+    sub = result.already && at ? `${when(at)}${by ? ` · by ${by}` : ""}` : `${p.fellowship} · ${owes(p) > 0 ? `${formatCedis(owes(p))} outstanding` : "paid in full"}`;
     body = shirt ? (
       <Big label="Size" value={p.shirt_size || "None"} />
+    ) : owing ? (
+      <>
+        <Owing amount={owing} />
+        {warn(result.warning)}
+        {result.already && <p className="border-t border-stone-border pt-2.5 text-[15px] leading-snug">If someone else is holding this pass, ask for their name and search.</p>}
+      </>
     ) : (
       <>
         <Big label="Room" value={p.room_label ?? "None yet"} side={p.room_block} />

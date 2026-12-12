@@ -7,11 +7,12 @@ import { pushMany } from "./notify";
 import { getRegistration } from "./registrations";
 import { inScope, type Scope } from "./scope";
 import { logCampSms } from "./sms-log";
+import { formatCedis } from "./money";
 
 const CHURCH = "- The Airport City Church";
 
 /** What they're told after a scan: the app notification, and the text for anyone the app doesn't reach. No link. */
-export function scanWords(mode: Exclude<ScanMode, "food">, first: string, p: { room_label: string | null; shirt_size: string }) {
+export function scanWords(mode: Exclude<ScanMode, "food">, first: string, p: { room_label: string | null; shirt_size: string; status?: string; price_pesewas?: number; paid_pesewas?: number }) {
   if (mode === "shirt") {
     const size = p.shirt_size ? ` (size ${p.shirt_size})` : "";
     return {
@@ -19,6 +20,12 @@ export function scanWords(mode: Exclude<ScanMode, "food">, first: string, p: { r
       body: `You've collected your T-shirt${size}.`,
       text: `Hi ${first}, you've collected your T-shirt${size}. ${CHURCH}`,
     };
+  }
+  // Checked in before paying in full: no room until it's paid.
+  const owing = p.status && p.status !== "fully_paid" ? Math.max(0, (p.price_pesewas ?? 0) - (p.paid_pesewas ?? 0)) : 0;
+  if (owing > 0) {
+    const pay = `Pay the ${formatCedis(owing)} still outstanding to get your room. You'll be told your room as soon as it's paid.`;
+    return { title: "You're checked in", body: pay, text: `Hi ${first}, you're checked in. ${pay} ${CHURCH}` };
   }
   const room = p.room_label
     ? { body: "Your room is ready. Open Commune on your home page to see your room and roommates.", text: "you're checked in and your room is ready. Open Commune on your home page to see your room and roommates." }

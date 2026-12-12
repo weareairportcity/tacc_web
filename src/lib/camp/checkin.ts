@@ -2,8 +2,8 @@ import { batch, query, querySoon } from "@/lib/cf";
 import { auditStatement } from "./audit";
 import { checkId } from "./camps";
 import { inScope as personInScope, scopeSql, type Scope } from "./scope";
-import { earlyBalance, earlyRefusal } from "./half-day";
-import { checkInRefusal, foodRefusal, shirtRefusal } from "./shirts";
+import { earlyBalance, earlyNote } from "./half-day";
+import { foodRefusal, shirtRefusal } from "./shirts";
 import { roomOnCheckIn } from "./checkin-room";
 import { giveKey } from "./room-keys";
 import { daysUntil } from "./registrations";
@@ -221,18 +221,18 @@ export async function refusedPerson(campId: string, registrationId: string, scop
 /** Checks someone in, or marks their T-shirt given. `already` when it was done before. `at`: when, for a scan sent late. */
 export async function markScan(actor: string, campId: string, registrationId: string, mode: ScanMode, scope: Scope = ALL, at: string | null = null, owner: string | null = null): Promise<Scanned> {
   if (mode === "food") return markFood(actor, campId, registrationId, scope, at, owner);
-  const person = await personFor(campId, registrationId, scope);
+  let person = await personFor(campId, registrationId, scope);
   if (person.status === "cancelled") throw new CampError(`${person.full_name}'s registration is cancelled.`);
   const done = mode === "checkin" ? person.checked_in_at : person.shirt_given_at;
   if (done) return { person: forViewer(person, scope), already: true, room: null, keyable: mode === "checkin" && keyable(person, scope), keyGiven: false };
   // Check-in opens the night before camp.
+  let early: string | null = null;
   if (mode === "checkin") {
     const [camp] = await query<{ starts_on: string; half_price_day: string }>("app", "SELECT starts_on, half_price_day FROM camps WHERE id = ?", [campId]);
     if (camp && daysUntil(camp.starts_on) > 1) throw new CampError("Check-in opens the night before camp.");
-    if (camp) await refuseEarly(actor, campId, person, camp, (at ?? new Date().toISOString()).slice(0, 10));
+    if (camp && (early = await chargeEarly(actor, campId, person, camp, (at ?? new Date().toISOString()).slice(0, 10)))) person = (await getArrival(person.id))!;
   }
-  // Only people who've paid in full check in (they're the ones who get a bed).
-  if (mode === "checkin" && person.status !== "fully_paid") throw new CampError(checkInRefusal(person.full_name, person.price_pesewas - person.paid_pesewas));
+  // Anyone can check in; only people who've paid in full get a bed (roomOnCheckIn), and they get one the moment they finish paying (paid-later.ts).
   if (mode === "shirt" && person.status !== "fully_paid") {
     const [camp] = await query<{ shirt_paid_only: number }>("app", "SELECT shirt_paid_only FROM camps WHERE id = ?", [campId]);
     if (camp?.shirt_paid_only) throw new CampError(shirtRefusal(person.full_name, person.price_pesewas - person.paid_pesewas));
@@ -276,6 +276,8 @@ export async function markScan(actor: string, campId: string, registrationId: st
   // A distributor checked in someone whose new bed is in another distributor's room: say who has that key.
   const elsewhere = room && scope.kind === "room_type" && scope.holder && after.key_owner && after.key_owner !== scope.holder;
   const told = elsewhere ? { ...room, warning: [room.warning, `Room ${after.room_label} is ${after.key_owner}'s. Direct them to ${after.key_owner} for the key.`].filter(Boolean).join(" ") } : room;
+  // Came before the half-price day: say why they now owe.
+  if (told && early) told.warning = [early, told.warning].filter(Boolean).join(" ");
   return {
     person: forViewer(after, scope),
     already: false,
@@ -316,16 +318,16 @@ async function markFood(actor: string, campId: string, registrationId: string, s
   if (before) return { person: fed(person, before), already: true, room: null, keyable: false, keyGiven: false };
   const [camp] = await query<{ starts_on: string; half_price_day: string }>("app", "SELECT starts_on, half_price_day FROM camps WHERE id = ?", [campId]);
   if (camp && daysUntil(camp.starts_on) > 1) throw new CampError("Food scanning opens the night before camp.");
-  if (!person.checked_in_at && camp) await refuseEarly(actor, campId, person, camp, day);
-  if (person.status !== "fully_paid") throw new CampError(foodRefusal(person.full_name, person.price_pesewas - person.paid_pesewas));
+  // The food team (leader:food:…) sees everyone but checks nobody in: like a leader, they say where to go.
+  const checksIn = !actor.startsWith("leader:food:") && (scope.kind === "all" || (scope.kind === "room_type" && inScope(person, scope)));
+  // Checked in is enough for food, paid or not. Someone not checked in who still owes can only have it once they are.
+  if (!person.checked_in_at && !checksIn && person.status !== "fully_paid") throw new CampError(foodRefusal(person.full_name, person.price_pesewas - person.paid_pesewas));
 
   // Here but not checked in: whoever can, checks them in now.
   let checked: Scanned | null = null;
   let warning: string | null = null;
   if (!person.checked_in_at) {
-    // The food team (leader:food:…) sees everyone but checks nobody in: like a leader, they say where to go.
-    const foodTeam = actor.startsWith("leader:food:");
-    if (!foodTeam && (scope.kind === "all" || (scope.kind === "room_type" && inScope(person, scope)))) checked = await markScan(actor, campId, person.id, "checkin", scope, at, owner);
+    if (checksIn) checked = await markScan(actor, campId, person.id, "checkin", scope, at, owner);
     else if (scope.kind === "room_type") warning = `Not checked in yet. ${await otherRoomType(person, scope.value)}`;
     else warning = await goCheckIn(person);
   }
@@ -388,12 +390,13 @@ function keyable(p: Arrival, scope: Scope) {
 
 /**
  * They took the half price for the late day and are here before it: their
- * arrival day moves to today, so the full price applies, and they can't check
- * in until it's paid. Ghana is on UTC, so the date of the scan is the day.
+ * arrival day moves to today, so the full price applies. They still check in,
+ * with no room until it's paid. Ghana is on UTC, so the date of the scan is the
+ * day. Returns why they now owe, or null.
  */
-async function refuseEarly(actor: string, campId: string, person: Arrival, camp: { starts_on: string; half_price_day: string }, today: string) {
+async function chargeEarly(actor: string, campId: string, person: Arrival, camp: { starts_on: string; half_price_day: string }, today: string) {
   const balance = earlyBalance(camp.half_price_day, person);
-  if (!balance || today >= camp.half_price_day) return;
+  if (!balance || today >= camp.half_price_day) return null;
   const day = today < camp.starts_on ? camp.starts_on : today;
   await batch("app", [
     { sql: "UPDATE camp_registrations SET arrival_day = ? WHERE id = ? AND arrival_day = ?", params: [day, person.id, person.arrival_day] },
@@ -408,7 +411,7 @@ async function refuseEarly(actor: string, campId: string, person: Arrival, camp:
       ifChanged: true,
     }),
   ]);
-  throw new CampError(earlyRefusal(person.full_name, camp.half_price_day, balance));
+  return earlyNote(person.full_name, camp.half_price_day);
 }
 
 export async function undoScan(actor: string, campId: string, registrationId: string, mode: ScanMode, scope: Scope = ALL, day: string | null = null, anyone = scope.kind === "all") {
@@ -506,6 +509,8 @@ export type ScanCounts = {
   shirts: number;
   /** Fed today. */
   fed: number;
+  /** Checked in but not paid in full: here, with no room yet. */
+  owing: number;
   /** Per T-shirt size: how many given, of how many asked for. "" is no size given. */
   sizes: { size: string; given: number; total: number }[];
 };
@@ -523,10 +528,11 @@ export async function arrivalCounts(campId: string, scope: Scope = ALL): Promise
   // A leader's or distributor's own people are few: today's food is counted along with the rest.
   const fedSql = all ? "0" : "COALESCE(SUM(EXISTS (SELECT 1 FROM camp_meals m WHERE m.registration_id = r.id AND m.day = strftime('%Y-%m-%d', 'now'))), 0)";
   const [[row], [tally], [meals], sizes] = await Promise.all([
-    querySoon<{ here: number; expected: number; shirts: number; fed: number }>(
+    querySoon<{ here: number; expected: number; shirts: number; fed: number; owing: number }>(
       "app",
       `SELECT COALESCE(SUM(r.checked_in_at IS NOT NULL), 0) AS here, COALESCE(SUM(r.status <> 'cancelled'), 0) AS expected,
-              COALESCE(SUM(r.shirt_given_at IS NOT NULL), 0) AS shirts, ${fedSql} AS fed
+              COALESCE(SUM(r.shirt_given_at IS NOT NULL), 0) AS shirts, ${fedSql} AS fed,
+              COALESCE(SUM(r.checked_in_at IS NOT NULL AND r.status <> 'fully_paid' AND r.status <> 'cancelled'), 0) AS owing
        FROM camp_registrations r WHERE r.camp_id = ?${s.sql}`,
       [id, ...s.params],
       all ? 300 : 5,
@@ -546,7 +552,7 @@ export async function arrivalCounts(campId: string, scope: Scope = ALL): Promise
     ),
   ]);
   const order = ["S", "M", "L", "XL", "2XL", "3XL", "4XL", ""];
-  const counts = { ...(row ?? { here: 0, expected: 0, shirts: 0, fed: 0 }), ...(tally ?? {}), ...(all ? { fed: meals?.fed ?? 0 } : {}) };
+  const counts = { ...(row ?? { here: 0, expected: 0, shirts: 0, fed: 0, owing: 0 }), ...(tally ?? {}), ...(all ? { fed: meals?.fed ?? 0 } : {}) };
   return { ...counts, sizes: sizes.sort((a, b) => order.indexOf(a.size) - order.indexOf(b.size)) };
 }
 

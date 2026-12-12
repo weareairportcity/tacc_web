@@ -56,8 +56,8 @@ describe("food", () => {
     expect(again.person.fed_by).toBe(ACTOR);
     expect(await meals(ama.id)).toHaveLength(1);
 
-    // Not paid in full: no food, and what they owe.
-    await expect(markScan(ACTOR, camp.id, owing, "food")).rejects.toThrow(/No food yet: Owes still has GHS 600(\.00)? outstanding/);
+    // Not paid in full and not checked in, on a phone that can't check them in: no food, and what they owe.
+    await expect(markScan(LEADER, camp.id, owing, "food", leaderScope)).rejects.toThrow(/No food yet: Owes still has GHS 600(\.00)? outstanding/);
 
     // Counts and lists.
     expect((await arrivalCounts(camp.id)).fed).toBe(1);
@@ -83,6 +83,12 @@ describe("food", () => {
     expect((await getArrival(ama.id))!.checked_in_at).not.toBeNull();
     // And they can be fed again today.
     expect(await markScan(ACTOR, camp.id, ama.id, "food")).toMatchObject({ already: false, checkedIn: false });
+
+    // A coordinator's scan checks in someone still owing (no room), and checked in is enough for food.
+    const owed = await markScan(ACTOR, camp.id, owing, "food");
+    expect(owed).toMatchObject({ already: false, checkedIn: true });
+    expect(owed.person.checked_in_at).not.toBeNull();
+    expect(owed.person.room_label).toBeNull();
   });
 
   it("a leader feeds anyone, checks nobody in, and is told where to send them", async () => {

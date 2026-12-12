@@ -69,7 +69,10 @@ describe("key distributors", () => {
 
     expect((await markScan("leader:keys:Ella Kabe", camp.id, mine.id, "checkin", scope)).already).toBe(false);
     await expect(markScan("leader:keys:Ella Kabe", camp.id, theirs.id, "checkin", scope)).rejects.toThrow("Esi Theirs is in Two in a room with AC. Direct them to Aba Johnson.");
-    await expect(markScan("leader:keys:Ella Kabe", camp.id, owing.id, "checkin", scope)).rejects.toThrow(/left to pay|paid/i);
+    // Still owing: checked in, with no room and no key.
+    const owes = await markScan("leader:keys:Ella Kabe", camp.id, owing.id, "checkin", scope, null, "leader:ella");
+    expect(owes).toMatchObject({ already: false, keyGiven: false, keyable: false });
+    expect(owes.person.room_label).toBeNull();
   });
 
   it("give the key to the first person checked in to a room, offer it after, and take it back on Undo", async () => {

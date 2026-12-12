@@ -69,8 +69,10 @@ describe("scanning a pass at check-in", () => {
     const again = await scan(camp.id, women[0].id);
     expect(again).toMatchObject({ already: true, room: null });
 
-    // 8. Someone who hasn't paid in full is turned away and gets no bed.
-    await expect(scan(camp.id, unpaid)).rejects.toThrow("is still outstanding");
+    // 8. Someone who hasn't paid in full is checked in, but gets no bed.
+    const owes = await scan(camp.id, unpaid);
+    expect(owes.person.checked_in_at).not.toBeNull();
+    expect(owes.person.room_label).toBeNull();
 
     // 9. When every room of their kind is full they are checked in, with a warning, and no room is made up.
     for (const w of women.slice(5, 8)) expect((await scan(camp.id, w.id)).room?.label).toBe("D1-470");

@@ -1,7 +1,7 @@
 import { finishMoves, payoutByReference, reconcilePayouts, settlePayout } from "./camp-payouts";
 import * as ep from "./expresspay";
 import * as mo from "./moolre";
-import { bulkPaymentReceived, paymentFailed, paymentProblem, paymentReceived } from "./notify";
+import { bulkPaymentReceived, communeOrigin, paymentFailed, paymentProblem, paymentReceived } from "./notify";
 import { logCampSms, sendSms, smsParts } from "./sms";
 import { HttpError, UUID, json, nowIso, readJson, timingSafeEqual, type AppEnv } from "./util";
 
@@ -178,6 +178,35 @@ async function flagPayment(env: AppEnv, p: Payment, flag: string, raw: string, d
   await paymentProblem(env, p.registration_id, flag, p);
 }
 
+/**
+ * Checked in before they'd paid in full, and now they have: the site gives them a room and
+ * tells them (src/lib/camp/paid-later.ts). Anyone missed is placed by the hourly run.
+ */
+async function placeIfHere(env: AppEnv, registrationId: string) {
+  try {
+    const here = await env.APP_DB.prepare(
+      `SELECT 1 AS yes FROM camp_registrations r WHERE r.id = ? AND r.checked_in_at IS NOT NULL AND r.status = 'fully_paid'
+         AND NOT EXISTS (SELECT 1 FROM camp_room_assignments a WHERE a.registration_id = r.id)`,
+    )
+      .bind(registrationId)
+      .first<{ yes: number }>();
+    if (here) await askToPlace(env, { registration_id: registrationId });
+  } catch (err) {
+    console.error("place after payment", registrationId, err);
+  }
+}
+
+/** Asks the site to place people who are here and paid in full: one, or (no id) everyone waiting. */
+export async function askToPlace(env: AppEnv, body: { registration_id?: string } = {}) {
+  // MOVES_URL: the app's address for the Worker's calls back (tests point it at a fake).
+  const res = await fetch(`${env.MOVES_URL || communeOrigin(env)}/api/camp/place-paid`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.ADMIN_SECRET}` },
+    body: JSON.stringify(body),
+  });
+  return res.status;
+}
+
 /** Marks a payment successful and updates the balance, all or nothing. */
 async function credit(env: AppEnv, p: Payment, paidAt: string | null, raw: string, bulk: { note: string | null } | null = null) {
   const now = nowIso();
@@ -198,6 +227,7 @@ async function credit(env: AppEnv, p: Payment, paidAt: string | null, raw: strin
   if (updated.meta.changes === 1) {
     // Receipt text and notifications, once per payment.
     await paymentReceived(env, { ...p, payer_name: p.payer_name ?? null }, ACTOR, bulk);
+    await placeIfHere(env, p.registration_id);
     return "success";
   }
 

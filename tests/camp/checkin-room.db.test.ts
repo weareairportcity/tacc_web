@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { query } from "@/lib/cf";
 import { getMyRoom } from "@/lib/camp/assignments";
 import { markScan } from "@/lib/camp/checkin";
+import { placePaid } from "@/lib/camp/paid-later";
+import { scanWords } from "@/lib/camp/scan-told";
 import { createGroup, getGroupFor, joinByCode } from "@/lib/camp/groups";
 import { listKeyBearers } from "@/lib/camp/key-bearers";
 import { register } from "@/lib/camp/registrations";
@@ -73,12 +75,33 @@ describe("checking in", () => {
     }
   });
 
-  it("refuses someone who hasn't paid in full", async () => {
+  it("checks in someone who hasn't paid in full, with no room, and gives them one the moment they have", async () => {
     const { camp, roomTypeId } = await openCamp();
     await checkInOpens(camp.id);
+    await venueRooms(camp.id, roomTypeId, "female", ["D2-470"]);
     const { id } = await register(camp, attendee(roomTypeId, { full_name: "Kojo Owing" }));
-    await expect(markScan(ACTOR, camp.id, id, "checkin")).rejects.toThrow("is still outstanding");
+    const r = await markScan(ACTOR, camp.id, id, "checkin");
+    expect(r).toMatchObject({ already: false, keyable: false, keyGiven: false });
+    expect(r.person.checked_in_at).not.toBeNull();
+    expect(r.person.room_label).toBeNull();
     expect(await getMyRoom(id)).toBeNull();
+    // Told they're in, and that the room waits for the balance.
+    expect(scanWords("checkin", "Kojo", r.person).body).toBe("Pay the GHS 600.00 still outstanding to get your room. You'll be told your room as soon as it's paid.");
+    // Scanned again: still in, still owing.
+    expect((await markScan(ACTOR, camp.id, id, "checkin")).already).toBe(true);
+
+    // Still owing: nothing to place.
+    expect(await placePaid(id)).toBeNull();
+    await query("app", "UPDATE camp_registrations SET paid_pesewas = price_pesewas, status = 'fully_paid' WHERE id = ?", [id]);
+    // Paid: a bed straight away, and their room's key (first in).
+    expect(await placePaid(id)).toBe("D2-470");
+    expect((await getMyRoom(id))?.label).toBe("D2-470");
+    const [key] = await query<{ bearer_id: string }>("app", "SELECT bearer_id FROM camp_room_keys k JOIN camp_rooms x ON x.id = k.room_id WHERE x.label = 'D2-470' AND x.camp_id = ?", [camp.id]);
+    expect(key?.bearer_id).toBe(id);
+    // Asked again: already placed.
+    expect(await placePaid(id)).toBeNull();
+    const told = await query<{ n: number }>("app", "SELECT COUNT(*) AS n FROM camp_room_sms WHERE registration_id = ?", [id]);
+    expect(told[0].n).toBe(1);
   });
 });
 

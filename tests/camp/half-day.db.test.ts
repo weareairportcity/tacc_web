@@ -77,16 +77,19 @@ describe("the half-price day", () => {
     expect((await getRegistration(id))!.price_pesewas).toBe(75000); // these test payments have no records, so paid restarts at 0
   });
 
-  it("refuses an early arrival at check-in and puts the full price back", async () => {
+  it("checks in an early arrival with the full price back on, and no room until it's paid", async () => {
     const { camp, roomTypeId, early, late } = await halfCamp();
     const { id } = await register(camp, attendee(roomTypeId, { arrival_day: late }));
     await pay(id, 30000);
-    await expect(markScan(ACTOR, camp.id, id, "checkin")).rejects.toThrow("here early");
+    const r1 = await markScan(ACTOR, camp.id, id, "checkin");
+    expect(r1.already).toBe(false);
+    expect(r1.person.room_label).toBeNull();
+    expect(r1.room?.warning).toMatch(/took the half price for .* but came early, so the full price applies/);
     const r = (await getRegistration(id))!;
     expect(r.arrival_day).toBe(early); // today is before camp starts, so the first day
     expect(await state(id)).toEqual([60000, 30000, "partially_paid"]);
     await pay(id, 60000);
-    expect((await markScan(ACTOR, camp.id, id, "checkin")).already).toBe(false);
+    expect((await markScan(ACTOR, camp.id, id, "checkin")).already).toBe(true);
     await expect(arrive(id, late)).rejects.toThrow("already checked in");
   });
 });
