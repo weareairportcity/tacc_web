@@ -649,12 +649,12 @@ function Arrivals({
             {mode === "checkin" && !p.checked_in_at && p.attended_at && (
               <span className="flex-none rounded-full bg-sky-wash px-2 py-0.5 text-[12px] font-medium text-ink-black">Marked present</span>
             )}
-            {mode === "checkin" && p.checked_in_at && owes(p) > 0 && (
+            {((mode === "checkin" && p.checked_in_at) || mode === "attendance") && owes(p) > 0 && (
               <span className="flex-none rounded-full bg-st-part/30 px-2 py-0.5 text-[12px] font-medium text-ink-black">Owes {formatCedis(owes(p))}</span>
             )}
           </span>
           <span className="truncate text-[13px] text-warm-gray">
-            {p.fellowship} · {mode === "shirt" ? p.shirt_size || "No size" : mode === "checkin" && p.checked_in_at && owes(p) > 0 ? "No room until paid" : (p.room_label ?? "No room")}
+            {p.fellowship} · {mode === "shirt" ? p.shirt_size || "No size" : ((mode === "checkin" && p.checked_in_at) || mode === "attendance") && owes(p) > 0 ? "No room until paid" : (p.room_label ?? "No room")}
           </span>
           {by(p) && (
             <span className="truncate text-[13px] text-warm-gray">
