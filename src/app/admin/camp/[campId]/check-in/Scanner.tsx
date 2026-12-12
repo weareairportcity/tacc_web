@@ -1,5 +1,6 @@
 "use client";
 
+import { useHideMoney } from "./hide-money";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -273,6 +274,7 @@ export function Scanner({
 
 /** "No pass? Find them by name": who they are, whether they've paid, and one button. */
 export function FindList({ found, mode, pending, shirtPaidOnly, onPick, onDetails }: { found: Found[]; mode: ScanMode; pending: boolean; shirtPaidOnly: boolean; onPick: (p: Found) => void; onDetails: (id: string) => void }) {
+  const hideMoney = useHideMoney();
   return (
     <ul className="flex flex-col">
       {found.map((p) => {
@@ -290,7 +292,7 @@ export function FindList({ found, mode, pending, shirtPaidOnly, onPick, onDetail
               </span>
               <span className="flex items-center gap-1.5 text-[13px]">
                 <span aria-hidden="true" className={cn("h-2 w-2 flex-none rounded-full", !doneNow && owing > 0 ? "bg-st-part" : "bg-st-paid")} />
-                {doneNow ? `${mode === "checkin" || mode === "attendance" ? "Arrived" : mode === "food" ? "Had food at" : "Collected"} ${formatAccraClock(doneNow)}` : owing > 0 ? `${formatCedis(owing)} to pay${mode === "checkin" ? " · no room until paid" : ""}` : "Paid in full"}
+                {doneNow ? `${mode === "checkin" || mode === "attendance" ? "Arrived" : mode === "food" ? "Had food at" : "Collected"} ${formatAccraClock(doneNow)}` : owing > 0 ? `${hideMoney ? "Not fully paid" : `${formatCedis(owing)} to pay`}${mode === "checkin" ? " · no room until paid" : ""}` : "Paid in full"}
               </span>
             </span>
             {can ? (

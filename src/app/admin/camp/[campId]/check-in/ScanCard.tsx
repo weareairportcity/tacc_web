@@ -1,5 +1,6 @@
 "use client";
 
+import { useHideMoney } from "./hide-money";
 import { scannedBy } from "@/lib/camp/scanned-by";
 import { useRef, useState } from "react";
 import { Check, CloudOff, History, KeyRound, ScanLine, Search, Wallet, X } from "lucide-react";
@@ -33,9 +34,10 @@ const owes = (p: { status: string; price_pesewas: number; paid_pesewas: number }
 
 /** Checked in but still owing: how much, and that the room waits for it. */
 function Owing({ amount }: { amount: number }) {
+  const hide = useHideMoney();
   return (
     <>
-      <Big label="Still to pay" value={formatCedis(amount).replace(/\.00$/, "")} />
+      {!hide && <Big label="Still to pay" value={formatCedis(amount).replace(/\.00$/, "")} />}
       <p className="rounded-[12px] bg-st-part/25 p-3 text-[15px] leading-snug">
         <strong className="font-semibold">Not fully paid: no room yet.</strong> Send them to the payment desk. They get a room as soon as it&apos;s paid.
       </p>
@@ -184,6 +186,7 @@ export function ScanCard({
   const Icon = ICONS[tone];
   const shirt = result.mode === "shirt";
   const food = result.mode === "food";
+  const hideMoney = useHideMoney();
   const present = result.mode === "attendance";
   const warn = (text: string | null | undefined) => text && <p className="rounded-[12px] bg-st-part/20 p-3 text-sm leading-snug">{text}</p>;
 
@@ -247,8 +250,7 @@ export function ScanCard({
       sub = shirt ? "No T-shirt yet. Send to the payment desk." : food ? "No food yet. Send to the payment desk." : "Not checked in. Send to the payment desk.";
       body = (
         <>
-          <Big label="Still to pay" value={owed.replace(/\.00$/, "")} />
-          <Line label="Why">{result.error}</Line>
+          {hideMoney ? <Line label="Why">Not fully paid.</Line> : <><Big label="Still to pay" value={owed.replace(/\.00$/, "")} /><Line label="Why">{result.error}</Line></>}
         </>
       );
       second = detailsButton(p.id);
@@ -328,7 +330,7 @@ export function ScanCard({
           </p>
         )}
         {inAt && p.room_label && <Line label="Room">{p.room_label}</Line>}
-        {owes(p) > 0 && <Line label="Not fully paid">{formatCedis(owes(p))} still to pay.</Line>}
+        {owes(p) > 0 && <Line label="Payment">{hideMoney ? "Not fully paid." : `Not fully paid: ${formatCedis(owes(p))} still to pay.`}</Line>}
       </>
     );
     second = result.already ? byName : undoButton(p);
@@ -359,7 +361,7 @@ export function ScanCard({
             </>
           )}
           {warn(result.warning)}
-          {owes(p) > 0 && <Line label="Not fully paid">{formatCedis(owes(p))} still to pay. No room until it&apos;s paid.</Line>}
+          {owes(p) > 0 && <Line label="Payment">{hideMoney ? "Not fully paid. No room until it's paid." : `Not fully paid: ${formatCedis(owes(p))} still to pay. No room until it's paid.`}</Line>}
         </>
       );
       second = undoButton(p);
@@ -373,7 +375,7 @@ export function ScanCard({
       : shirt ? "Give this T-shirt" : owing ? "Checked in · not fully paid" : "Checked in";
     name = p.full_name;
     const by = scannedBy(shirt ? p.shirt_given_by : p.checked_in_by);
-    sub = result.already && at ? `${when(at)}${by ? ` · by ${by}` : ""}` : `${p.fellowship} · ${owes(p) > 0 ? `${formatCedis(owes(p))} outstanding` : "paid in full"}`;
+    sub = result.already && at ? `${when(at)}${by ? ` · by ${by}` : ""}` : `${p.fellowship} · ${owes(p) > 0 ? (hideMoney ? "not fully paid" : `${formatCedis(owes(p))} outstanding`) : "paid in full"}`;
     body = shirt ? (
       <Big label="Size" value={p.shirt_size || "None"} />
     ) : owing ? (

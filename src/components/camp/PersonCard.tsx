@@ -17,10 +17,11 @@ const when = (at: string) => formatAccraStamp(at);
 
 const localPhone = (p: string) => (/^233\d{9}$/.test(p) ? `0${p.slice(3, 5)} ${p.slice(5, 8)} ${p.slice(8)}` : p);
 
-const money = (p: PersonCard) => {
+const money = (p: PersonCard, hide = false) => {
   if (p.status === "cancelled") return "Cancelled";
   const left = p.price_pesewas - p.paid_pesewas;
   if (left <= 0) return "Fully paid";
+  if (hide) return "Not fully paid";
   return p.paid_pesewas > 0 ? `Part paid · ${formatCedis(left)} to go` : `Nothing paid · ${formatCedis(left)} to go`;
 };
 
@@ -34,6 +35,7 @@ export function PersonCardSheet({
   personId,
   onClose,
   noHealth = false,
+  hideMoney = false,
   leader,
   canMessage,
   actions,
@@ -43,6 +45,8 @@ export function PersonCardSheet({
   onClose: () => void;
   /** On the scanner, health notes aren't shown. */
   noHealth?: boolean;
+  /** The food team: "Not fully paid", never how much. */
+  hideMoney?: boolean;
   leader: boolean;
   /** Fellowship, PFCC and group leaders: in-app message, never a text. */
   canMessage?: boolean;
@@ -78,7 +82,7 @@ export function PersonCardSheet({
         ["Roommates", leader ? (p.group_size ? `In a group of ${p.group_size}` : p.any_room ? "Any room" : "Not chosen yet") : (p.roommates ?? (p.group_size ? `In a group of ${p.group_size}` : p.any_room ? "Any room" : "Not chosen yet"))],
         ["Room", p.room_label ?? "Not placed"],
         ...(p.room_block ? ([["Block", p.room_block]] as [string, React.ReactNode][]) : []),
-        ["Paid", `${formatCedis(p.paid_pesewas)} of ${formatCedis(p.price_pesewas)}`],
+        ["Paid", hideMoney ? money(p, true) : `${formatCedis(p.paid_pesewas)} of ${formatCedis(p.price_pesewas)}`],
         ["Arrived", p.checked_in_at ? when(p.checked_in_at) : "Not yet"],
         ["T-shirt", `${p.shirt_size || "No size"} · ${p.shirt_given_at ? "given" : "not given yet"}`],
         ...(!leader
@@ -104,7 +108,7 @@ export function PersonCardSheet({
               Arrived {when(p.checked_in_at)}
             </span>
           ) : (
-            money(p)
+            money(p, hideMoney)
           )
         ) : undefined
       }

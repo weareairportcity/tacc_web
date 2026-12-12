@@ -1,5 +1,6 @@
 "use client";
 
+import { HideMoney, useHideMoney } from "./hide-money";
 import { scannedBy } from "@/lib/camp/scanned-by";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
@@ -407,6 +408,7 @@ export function CheckIn({
   };
 
   return (
+    <HideMoney.Provider value={role === "food"}>
     <div className="flex flex-col gap-5">
       {tools && !ready && <div aria-hidden="true" className="fixed inset-0 z-[55] bg-ink-black" />}
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -575,6 +577,7 @@ export function CheckIn({
       ) : (
       <PersonCardSheet
         noHealth
+        hideMoney={role === "food"}
         campId={campId}
         personId={personId}
         onClose={() => setOpenedPerson(null)}
@@ -597,6 +600,7 @@ export function CheckIn({
       />
       )}
     </div>
+    </HideMoney.Provider>
   );
 }
 
@@ -627,6 +631,7 @@ function Arrivals({
   onOpen: (id: string) => void;
 }) {
   const atOf = (p: Arrival) => doneOf(p, mode);
+  const hideMoney = useHideMoney();
   const days: [string, Arrival[]][] = [];
   for (const p of lists.here) {
     const d = dayOf(atOf(p)!);
@@ -661,7 +666,7 @@ function Arrivals({
               <span className="flex-none rounded-full bg-sky-wash px-2 py-0.5 text-[12px] font-medium text-ink-black">Marked present</span>
             )}
             {((mode === "checkin" && p.checked_in_at) || mode === "attendance") && owes(p) > 0 && (
-              <span className="flex-none rounded-full bg-st-part/30 px-2 py-0.5 text-[12px] font-medium text-ink-black">Owes {formatCedis(owes(p))}</span>
+              <span className="flex-none rounded-full bg-st-part/30 px-2 py-0.5 text-[12px] font-medium text-ink-black">{hideMoney ? "Not fully paid" : `Owes ${formatCedis(owes(p))}`}</span>
             )}
           </span>
           <span className="truncate text-[13px] text-warm-gray">
@@ -732,6 +737,7 @@ function Arrivals({
 /** Attendance: everyone here who hasn't paid in full, with what they owe. Loads again when the present count moves. */
 function StillOwing({ campId, version, onOpen }: { campId: string; version: number; onOpen: (id: string) => void }) {
   const [people, setPeople] = useState<Arrival[] | null>(null);
+  const hideMoney = useHideMoney();
   useEffect(() => {
     let stop = false;
     const t = setTimeout(() => {
@@ -752,9 +758,9 @@ function StillOwing({ campId, version, onOpen }: { campId: string; version: numb
         <span aria-hidden="true" className="h-2.5 w-2.5 flex-none rounded-full bg-st-part" />
         <span className="flex flex-1 flex-col">
           <span className="text-[15px] font-medium">
-            {people.length} arrived {people.length === 1 ? "owes" : "owe"} money
+            {people.length} arrived {hideMoney ? (people.length === 1 ? "isn't fully paid" : "aren't fully paid") : people.length === 1 ? "owes money" : "owe money"}
           </span>
-          <span className="text-[13px] text-warm-gray">{formatCedis(total)} outstanding in all · no room until paid</span>
+          <span className="text-[13px] text-warm-gray">{hideMoney ? "Not fully paid" : `${formatCedis(total)} outstanding in all`} · no room until paid</span>
         </span>
         <span className="text-sm text-warm-gray group-open:hidden">Show</span>
         <span className="hidden text-sm text-warm-gray group-open:inline">Hide</span>
@@ -769,7 +775,7 @@ function StillOwing({ campId, version, onOpen }: { campId: string; version: numb
                   {p.fellowship} · {p.checked_in_at ? "Checked in" : "Marked present, not checked in"}
                 </span>
               </span>
-              <span className="flex-none rounded-full bg-st-part/30 px-2 py-0.5 text-[12px] font-medium tabular-nums text-ink-black">Owes {formatCedis(owes(p))}</span>
+              <span className="flex-none rounded-full bg-st-part/30 px-2 py-0.5 text-[12px] font-medium tabular-nums text-ink-black">{hideMoney ? "Not fully paid" : `Owes ${formatCedis(owes(p))}`}</span>
             </button>
           </li>
         ))}
