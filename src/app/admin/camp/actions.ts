@@ -984,7 +984,7 @@ const scanModeFor = (staff: { role: string }, mode: unknown): ScanMode => {
   const m = modeOf(mode);
   if ((staff.role === "leader" || staff.role === "food") && m !== "food" && m !== "attendance")
     throw new CampError("This code scans for food and attendance. Key distributors check people in.");
-  if (m === "attendance" && staff.role !== "leader" && staff.role !== "food") throw new CampError("Check them in instead: that marks them present too.");
+  if (m === "attendance" && staff.role === "keys") throw new CampError("Check them in instead: that marks them present too.");
   if (m === "shirt" && staff.role === "keys") throw new CampError("T-shirts are handed out by the coordinators.");
   return m;
 };

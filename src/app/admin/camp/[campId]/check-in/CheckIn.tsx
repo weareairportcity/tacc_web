@@ -52,7 +52,7 @@ const WORDS = {
 /** Who's scanning: coordinators do everything; key distributors check in (and food); leaders only food. */
 export type ScanRole = "coordinator" | "keys" | "leader" | "food";
 // T-shirts are hidden for now: the scanner still knows how, if it's wanted back.
-const MODES_FOR: Record<ScanRole, ScanMode[]> = { coordinator: ["checkin", "food"], keys: ["checkin", "food"], leader: ["food", "attendance"], food: ["food", "attendance"] };
+const MODES_FOR: Record<ScanRole, ScanMode[]> = { coordinator: ["checkin", "food", "attendance"], keys: ["checkin", "food"], leader: ["food", "attendance"], food: ["food", "attendance"] };
 const TALLY = { checkin: "here", shirt: "shirts", food: "fed", attendance: "present" } as const;
 /** What they still owe (nothing once paid in full). */
 const owes = (p: Pick<Arrival, "status" | "price_pesewas" | "paid_pesewas">) => (p.status === "fully_paid" || p.status === "cancelled" ? 0 : Math.max(0, p.price_pesewas - p.paid_pesewas));

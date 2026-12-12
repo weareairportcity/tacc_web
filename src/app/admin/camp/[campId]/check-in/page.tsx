@@ -49,7 +49,7 @@ export default async function CheckInPage({
     marks ? none : arrivalLists(campId, "checkin", scope),
     role === "coordinator" ? arrivalLists(campId, "shirt", scope) : none,
     arrivalLists(campId, "food", scope),
-    marks ? arrivalLists(campId, "attendance", scope) : none,
+    marks || role === "coordinator" ? arrivalLists(campId, "attendance", scope) : none,
   ]);
   if (!camp) notFound();
   // A practice camp can be started over. Its starting point is kept the first time it's seen.
