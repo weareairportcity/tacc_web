@@ -48,6 +48,8 @@ export type Camp = {
   shirt_paid_only: number;
   /** 0: this camp has no camp T-shirt (Settings). */
   shirts_on: number;
+  /** 0: coordinators' scanners have no Food tab (Settings). */
+  coordinator_food: number;
   /** 233XXXXXXXXX, or empty: attendees' "Need help?" number. */
   help_phone: string;
   /** 1: attendees set up the app (Home Screen + notifications) before using their page (Settings). */
@@ -67,7 +69,7 @@ export const CAMP_PHOTOS = ["logo", "banner", "venue_photo"] as const;
 export type CampPhoto = (typeof CAMP_PHOTOS)[number];
 
 /** What a coordinator fills in; id, slug and created_at are set on save. */
-export type CampInput = Omit<Camp, "id" | "created_at" | "slug" | "shirt_paid_only" | "shirts_on" | "reporting" | "help_phone" | "app_required" | "leader_reminders" | "details_required" | "half_price_day" | "momo_fee_bps" | `${CampPhoto}_url` | `${CampPhoto}_credit`> & {
+export type CampInput = Omit<Camp, "id" | "created_at" | "slug" | "shirt_paid_only" | "shirts_on" | "coordinator_food" | "reporting" | "help_phone" | "app_required" | "leader_reminders" | "details_required" | "half_price_day" | "momo_fee_bps" | `${CampPhoto}_url` | `${CampPhoto}_credit`> & {
   /** Defaults to fee_bps. */
   momo_fee_bps?: number;
 };

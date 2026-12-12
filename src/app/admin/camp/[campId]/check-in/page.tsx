@@ -92,6 +92,7 @@ export default async function CheckInPage({
         initialMode={mode === "shirt" ? "shirt" : mode === "food" ? "food" : null}
         role={role}
         shirtPaidOnly={!!camp.shirt_paid_only}
+        coordinatorFood={camp.coordinator_food !== 0}
         tools={tools}
       />
     </>

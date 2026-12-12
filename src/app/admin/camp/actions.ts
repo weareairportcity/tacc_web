@@ -13,7 +13,7 @@ import { FOOD_SLOTS, leaderAccounts, newLeaderCode, turnOffLeaderCode } from "@/
 import { batch, query } from "@/lib/cf";
 import { auditStatement } from "@/lib/camp/audit";
 import { requireCampRole } from "@/lib/camp/auth";
-import { createCamp, getCamp, setAppSwitch, setCampPhoto, setRegistrationOpen, setShirtPaidOnly, setShirtsOn, updateCamp, setHelpPhone, type AppSwitch } from "@/lib/camp/camps";
+import { createCamp, getCamp, setAppSwitch, setCampPhoto, setRegistrationOpen, setShirtPaidOnly, setShirtsOn, setCoordinatorFood, updateCamp, setHelpPhone, type AppSwitch } from "@/lib/camp/camps";
 import { setReporting } from "@/lib/camp/complaints";
 import { placesState } from "@/components/camp/places";
 import { dismissDuplicates } from "@/lib/camp/duplicates";
@@ -215,6 +215,15 @@ export async function setAppSwitchAction(campId: string, which: AppSwitch, on: b
   return run(async () => {
     const staff = await requireCampRole("coordinator");
     await setAppSwitch(staff.email, String(campId), which, on === true);
+    return null;
+  });
+}
+
+export async function setCoordinatorFoodAction(campId: string, on: boolean) {
+  return run(async () => {
+    const staff = await requireCampRole("coordinator");
+    await setCoordinatorFood(staff.email, String(campId), on === true);
+    revalidatePath("/admin/camp", "layout");
     return null;
   });
 }
@@ -1015,6 +1024,9 @@ export async function scannerScanAction(campId: string, tokenOrId: string, mode:
     const scope = scopeFor(staff);
     const id = scanTarget(tokenOrId);
     const what = scanModeFor(staff, mode);
+    if (what === "food" && (staff.role === "coordinator" || staff.role === "admin") && (await getCamp(String(campId)))?.coordinator_food === 0) {
+      throw new CampError("Food scanning is off for coordinators (Settings). The food team scans food.");
+    }
     try {
       const scanned = await markScan(staff.email, String(campId), id, what, scope, null, teamOwner(staff));
       return { ...scanned, person: noHealth(scanned.person) };
