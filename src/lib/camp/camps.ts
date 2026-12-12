@@ -188,7 +188,7 @@ export async function setShirtPaidOnly(actor: string, id: string, on: boolean) {
   ]);
 }
 
-/** Settings: whether coordinators' scanners show the Food tab. Off: food is the food team's and leaders'. */
+/** Settings: food scanning on or off for everyone (the column is named from when it was coordinators only). */
 export async function setCoordinatorFood(actor: string, id: string, on: boolean) {
   const before = await getCamp(id);
   if (!before) throw new CampError("Unknown camp.");

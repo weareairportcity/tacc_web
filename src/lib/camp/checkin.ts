@@ -324,7 +324,13 @@ async function markFood(actor: string, campId: string, registrationId: string, s
   const fed = (p: Arrival, meal: { given_at: string; given_by: string }) => forViewer({ ...p, fed_at: meal.given_at, fed_by: meal.given_by }, scope);
   const before = await mealOf();
   if (before) return { person: fed(person, before), already: true, room: null, keyable: false, keyGiven: false };
-  const [camp] = await query<{ starts_on: string; half_price_day: string }>("app", "SELECT starts_on, half_price_day FROM camps WHERE id = ?", [campId]);
+  const [camp] = await query<{ starts_on: string; half_price_day: string; coordinator_food: number }>(
+    "app",
+    "SELECT starts_on, half_price_day, coordinator_food FROM camps WHERE id = ?",
+    [campId],
+  );
+  // Settings can turn food scanning off for everyone (the column's name is from when it was coordinators only).
+  if (camp?.coordinator_food === 0) throw new CampError("Food scanning is off for now. A coordinator can turn it back on in Settings.");
   if (camp && daysUntil(camp.starts_on) > 1) throw new CampError("Food scanning opens the night before camp.");
   // The food team (leader:food:…) sees everyone but checks nobody in: like a leader, they say where to go.
   const checksIn = !actor.startsWith("leader:food:") && (scope.kind === "all" || (scope.kind === "room_type" && inScope(person, scope)));

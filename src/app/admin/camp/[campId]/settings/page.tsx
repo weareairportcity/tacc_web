@@ -70,7 +70,7 @@ export default async function CampSettingsPage({ params }: { params: Promise<{ c
       <Section title="T-shirts" text="Whether they pick a size at registration, and who can collect one when their pass is scanned.">
         <ShirtRule campId={camp.id} askSize={camp.shirts_on !== 0} on={!!camp.shirt_paid_only} />
       </Section>
-      <Section title="Food" text="Who scans passes for food at camp.">
+      <Section title="Food" text="Whether passes are scanned for food at camp.">
         <FoodRule campId={camp.id} on={camp.coordinator_food !== 0} />
       </Section>
       <Section title="The Commune app" text="App notifications are free; every text costs credits. See what texts have cost on Texts.">

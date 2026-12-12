@@ -1028,9 +1028,6 @@ export async function scannerScanAction(campId: string, tokenOrId: string, mode:
     const scope = scopeFor(staff);
     const id = scanTarget(tokenOrId);
     const what = scanModeFor(staff, mode);
-    if (what === "food" && (staff.role === "coordinator" || staff.role === "admin") && (await getCamp(String(campId)))?.coordinator_food === 0) {
-      throw new CampError("Food scanning is off for coordinators (Settings). The food team scans food.");
-    }
     try {
       const scanned = await markScan(staff.email, String(campId), id, what, scope, null, teamOwner(staff));
       return { ...scanned, person: noHealth(scanned.person) };

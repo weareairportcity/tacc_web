@@ -173,3 +173,19 @@ describe("food", () => {
     expect(await foodDays(camp.id)).toEqual([t]);
   });
 });
+
+describe("food switched off in Settings", () => {
+  it("refuses every food scan, from anyone, until it's back on", async () => {
+    const { camp, hostel } = await setUp();
+    await checkInOpens(camp.id);
+    const ama = await paidUp(camp, hostel, { full_name: "Ama Mensah" });
+    const { setCoordinatorFood } = await import("@/lib/camp/camps");
+    await setCoordinatorFood(ACTOR, camp.id, false);
+    await expect(markScan(ACTOR, camp.id, ama.id, "food")).rejects.toThrow("Food scanning is off for now");
+    await expect(markScan(LEADER, camp.id, ama.id, "food", leaderScope)).rejects.toThrow("Food scanning is off for now");
+    await expect(markScan("leader:food:Efua", camp.id, ama.id, "food")).rejects.toThrow("Food scanning is off for now");
+    expect(await meals(ama.id)).toHaveLength(0);
+    await setCoordinatorFood(ACTOR, camp.id, true);
+    expect((await markScan(LEADER, camp.id, ama.id, "food", leaderScope)).already).toBe(false);
+  });
+});

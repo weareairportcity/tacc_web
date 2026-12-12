@@ -63,7 +63,7 @@ export function CheckIn({
   counts: initial,
   lists: initialLists,
   initialMode,
-  coordinatorFood = true,
+  foodOn = true,
   role,
   shirtPaidOnly,
   tools,
@@ -74,14 +74,14 @@ export function CheckIn({
   counts: ScanCounts;
   lists: Record<ScanMode, { here: Arrival[]; notYet: Arrival[] }>;
   initialMode: ScanMode | null;
-  /** Settings can take the Food tab off coordinators' scanners. */
-  coordinatorFood?: boolean;
+  /** Settings can turn food scanning off for everyone: no Food tab. */
+  foodOn?: boolean;
   role: ScanRole;
   /** For a key distributor on a phone, the camera is the whole screen. */
   tools?: Tools;
 }) {
   const toast = useToast();
-  const modes = role === "coordinator" && !coordinatorFood ? MODES_FOR.coordinator.filter((m) => m !== "food") : MODES_FOR[role];
+  const modes = foodOn ? MODES_FOR[role] : MODES_FOR[role].filter((m) => m !== "food");
   // Not a coordinator: no roommates or health on the card.
   const leader = role !== "coordinator";
   const [stored, setStored] = useState<ScanMode>(modes[0]);
