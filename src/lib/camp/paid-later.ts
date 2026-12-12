@@ -35,8 +35,8 @@ export async function placePaid(registrationId: string): Promise<string | null> 
 export async function placeAllPaid(limit = 25) {
   const rows = await query<{ id: string }>(
     "app",
-    `SELECT r.id FROM camp_registrations r
-     WHERE r.checked_in_at IS NOT NULL AND r.status = 'fully_paid'
+    `SELECT r.id FROM camp_registrations r JOIN camps c ON c.id = r.camp_id
+     WHERE c.status <> 'draft' AND r.checked_in_at IS NOT NULL AND r.status = 'fully_paid'
        AND NOT EXISTS (SELECT 1 FROM camp_room_assignments a WHERE a.registration_id = r.id)
      ORDER BY r.checked_in_at LIMIT ?`,
     [Math.max(1, Math.min(100, limit))],
@@ -54,7 +54,8 @@ async function tellPlaced(campId: string, registrationId: string, room: string) 
     getCamp(campId),
     query<{ full_name: string; phone: string }>("app", "SELECT full_name, phone FROM camp_registrations WHERE id = ?", [registrationId]).then((r) => r[0]),
   ]);
-  if (!camp || !person) return;
+  // A draft (practice) camp's people are never told anything.
+  if (!camp || !person || camp.status === "draft") return;
   const first = person.full_name.trim().split(/\s+/)[0];
   const { delivered, skipped } = await pushMany([
     {
