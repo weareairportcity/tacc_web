@@ -107,7 +107,9 @@ export default async function MoneyPage({ params }: { params: Promise<{ campId: 
 /** TEMPORARY (reopened.ts): money paid since 8 in a room reopened. It's already in the totals above. */
 function Reopened({ rows }: { rows: ReopenedRow[] }) {
   const total = rows.reduce((n, r) => n + r.since_pesewas, 0);
-  const waiting = rows.filter((r) => r.status === "fully_paid" && !r.room_label).length;
+  // Awaiting a bed: here (checked in or marked present), paid in full, no room. Those not here yet wait until they're marked present.
+  const awaiting = (r: ReopenedRow) => !!r.here && r.status === "fully_paid" && !r.room_label;
+  const waiting = rows.filter(awaiting).length;
   const since = new Date(REOPENED.since).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
   return (
     <section className="flex flex-col gap-2.5">
@@ -115,14 +117,15 @@ function Reopened({ rows }: { rows: ReopenedRow[] }) {
         <h2 className="text-sm font-semibold">Paid since {REOPENED.name} reopened · {since}</h2>
         <span className="text-[13px] text-warm-gray tabular-nums">
           {formatCedis(total)} from {rows.length} {rows.length === 1 ? "person" : "people"}
-          {waiting > 0 && ` · ${waiting} need a bed`}
+          {waiting > 0 && ` · ${waiting} awaiting a bed`}
         </span>
       </div>
       <ul className="overflow-hidden rounded-[10px] border border-stone-border bg-white shadow-seline-card">
         {rows.length === 0 && <li className="px-4 py-3.5 text-sm text-warm-gray">No payments yet. They count toward Collected above too.</li>}
         {rows.map((r) => {
           const owes = r.price_pesewas - r.paid_pesewas;
-          const bed = r.room_label ? `Room ${r.room_label}` : r.status !== "fully_paid" ? `Owes ${formatCedis(owes)}` : r.here ? "Here · needs a bed" : "Not here yet · needs a bed";
+          const owing = r.status !== "fully_paid" ? ` · owes ${formatCedis(owes)}` : "";
+          const bed = r.room_label ? `Room ${r.room_label}` : awaiting(r) ? "Awaiting a bed" : r.here ? `Here${owing}` : `Not here yet${owing}`;
           return (
             <li key={r.id} className="border-t border-stone-border first:border-t-0">
               <PersonLink id={r.id} className="cm-row flex min-h-[52px] items-center gap-3 px-4 py-2.5 text-sm">

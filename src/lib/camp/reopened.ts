@@ -3,9 +3,10 @@ import { REOPENED } from "./reopened-shared";
 
 /**
  * TEMPORARY (Dec 2026, Until the Spirit Be Poured): "8 in a room with fan" takes
- * payments again although it's full, for men and women. Full payments only. People
- * who finish paying after `since` wait unplaced (check-in and the paid-later run skip
- * them) until a coordinator places them or moves them to any room type. People can
+ * payments again although it's full, for men and women, part payments included. People
+ * who pay after `since` get no automatic bed (check-in and the paid-later run skip them).
+ * Once they're here (checked in or marked present) and paid in full they're awaiting a
+ * bed, until a coordinator places them or moves them to any room type. People can
  * switch into it too. Money page › "Paid since 8 in a room reopened" lists them.
  * To remove: delete this file and every import of it.
  */

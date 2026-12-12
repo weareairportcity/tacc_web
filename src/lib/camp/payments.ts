@@ -1,9 +1,8 @@
 import { post, query } from "@/lib/cf";
 import { checkId } from "./camps";
 import type { Payer } from "./momo";
-import { formatCedis, type PayMethod } from "./money";
+import type { PayMethod } from "./money";
 import { fullMessage, lastPlacesBeingPaid, roomFullness } from "./room-full";
-import { REOPENED, isReopened } from "./reopened-shared";
 import { CampError, type Gender, type PaymentStatus } from "./types";
 
 /**
@@ -59,9 +58,6 @@ async function assertRoomOpen(registrationId: string, amountPesewas = 0) {
     [checkId(registrationId, "registration")],
   );
   if (!reg) return;
-  if (isReopened(reg.room_type_id) && reg.status !== "fully_paid" && amountPesewas > 0 && amountPesewas < reg.price_pesewas - reg.paid_pesewas) {
-    throw new CampError(`${REOPENED.name} takes full payments only now. Pay the whole balance of ${formatCedis(reg.price_pesewas - reg.paid_pesewas)}.`);
-  }
   if ((await roomFullness(reg)).full) throw new CampError(`${fullMessage(reg.room_type_name, reg.gender)} Choose another room type first.`);
   if (amountPesewas > 0 && (await lastPlacesBeingPaid(reg, amountPesewas))) {
     throw new CampError(`The last places in ${reg.room_type_name} are being paid for right now. Please try again in a few minutes; if they don't go through, a place opens again.`);
@@ -101,12 +97,12 @@ export async function startPaymentFor(registrationId: string, amountPesewas: num
 export type BulkCheckout = Checkout & { people: number };
 
 /** A group payment (a coordinator or leader paying for several people) stops if anyone's room type is full. */
-async function assertRoomsOpen(registrationIds: string[], amounts?: Record<string, number>) {
+async function assertRoomsOpen(registrationIds: string[]) {
   const ids = registrationIds.map((id) => checkId(id, "registration"));
   if (!ids.length) return;
-  const rows = await query<{ id: string; full_name: string; camp_id: string; room_type_id: string; gender: Gender; status: string; room_type_name: string; price_pesewas: number; paid_pesewas: number }>(
+  const rows = await query<{ id: string; full_name: string; camp_id: string; room_type_id: string; gender: Gender; status: string; room_type_name: string }>(
     "app",
-    `SELECT r.id, r.full_name, r.camp_id, r.room_type_id, r.gender, r.status, t.name AS room_type_name, r.price_pesewas, r.paid_pesewas
+    `SELECT r.id, r.full_name, r.camp_id, r.room_type_id, r.gender, r.status, t.name AS room_type_name
      FROM camp_registrations r JOIN camp_room_types t ON t.id = r.room_type_id
      WHERE r.id IN (SELECT value FROM json_each(?))`,
     [JSON.stringify(ids)],
@@ -118,8 +114,6 @@ async function assertRoomsOpen(registrationIds: string[], amounts?: Record<strin
     if (!seen.has(key)) seen.set(key, (await roomFullness(r)).full);
     if (seen.get(key)) full.push(`${r.full_name} (${r.room_type_name}, ${r.gender === "male" ? "men" : "women"})`);
   }
-  const part = rows.filter((r) => isReopened(r.room_type_id) && amounts?.[r.id] != null && amounts[r.id] < r.price_pesewas - r.paid_pesewas).map((r) => r.full_name);
-  if (part.length) throw new CampError(`${REOPENED.name} takes full payments only now. Pay the whole balance for: ${part.slice(0, 6).join(", ")}${part.length > 6 ? ` and ${part.length - 6} more` : ""}.`);
   if (full.length) {
     throw new CampError(`${full.length === 1 ? "This room type is" : "These room types are"} full, so payment is closed for: ${full.slice(0, 6).join(", ")}${full.length > 6 ? ` and ${full.length - 6} more` : ""}. Take them off this payment and move them to another room type first.`);
   }
@@ -136,7 +130,7 @@ export async function startBulkPayment(input: {
   /** Part payments: pesewas per registration id; anyone left out pays their whole balance. */
   amounts?: Record<string, number>;
 }) {
-  await assertRoomsOpen(input.registrationIds, input.amounts);
+  await assertRoomsOpen(input.registrationIds);
   return worker<BulkCheckout>("/v1/admin/camp/bulk-init", {
     amounts: input.amounts,
     camp_id: input.campId,

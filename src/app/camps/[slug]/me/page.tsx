@@ -25,7 +25,6 @@ import { notifyPrefsAction, pushRemoveAction, pushSubscribeAction } from "../act
 import { PayForm } from "./PayForm";
 import { RoomFullCard } from "@/components/camp/RoomFullCard";
 import { roomFullness } from "@/lib/camp/room-full";
-import { isReopened } from "@/lib/camp/reopened-shared";
 import { PaymentsPaused } from "@/components/camp/PaymentsPaused";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
 import { ResumePayment } from "./ResumePayment";
@@ -246,7 +245,6 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
                   dueOn={formatDate(camp.payment_due_on)}
                   moolre={provider === "moolre"}
                   phone={me.phone}
-                  wholeOnly={isReopened(me.room_type_id)}
                 />
                 <SharePayLink slug={camp.slug} />
               </>

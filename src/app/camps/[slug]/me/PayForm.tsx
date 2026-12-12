@@ -16,24 +16,7 @@ import { useMomoFlow } from "@/components/camp/MomoSheet";
  * Pay all (the one big button), or "Pay part now" for an amount box. Most people never see
  * the box. They pick MoMo or card first, and see that way's exact fee before paying.
  */
-export function PayForm({
-  slug,
-  balance,
-  fees,
-  dueOn,
-  moolre = false,
-  phone = "",
-  wholeOnly = false,
-}: {
-  slug: string;
-  balance: number;
-  fees: Fees;
-  dueOn: string;
-  moolre?: boolean;
-  phone?: string;
-  /** TEMPORARY (reopened.ts): only the whole balance, no part payments. */
-  wholeOnly?: boolean;
-}) {
+export function PayForm({ slug, balance, fees, dueOn, moolre = false, phone = "" }: { slug: string; balance: number; fees: Fees; dueOn: string; moolre?: boolean; phone?: string }) {
   const how = useHowToPay(fees);
   const momo = useMomoFlow(phone);
   const feeBps = how.rate;
@@ -96,7 +79,7 @@ export function PayForm({
           {moolre ? "A MoMo prompt goes to your phone" : <PaidThrough state={how} />}.
         </p>
         <ErrorText>{error}</ErrorText>
-        {balance >= 200 && !wholeOnly && (
+        {balance >= 200 && (
           <button type="button" disabled={pending} onClick={() => setPart(true)} className={`${secondaryButtonClass} h-12 w-full text-[15px]`}>
             Pay part now, the rest later
           </button>
