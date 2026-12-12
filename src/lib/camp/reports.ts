@@ -260,6 +260,8 @@ export type LeaderRow = {
   paid_pesewas: number;
   roommate: RoommateStatus | null;
   has_room: boolean;
+  /** Checked in, or marked present at attendance. */
+  present: boolean;
   /** So leaders can follow up with people who haven't set up the app. */
   app: AppState;
 };
@@ -274,9 +276,10 @@ export type LeaderRow = {
 export async function listPeopleForLeader(staff: Staff, campId: string, filters: PeopleFilters): Promise<LeaderRow[]> {
   const scope = scopeSql(scopeFor(staff));
   const where = filterSql(filters, { phoneSearch: false });
-  const rows = await query<{ id: string; full_name: string; phone: string; fellowship: string; pfcc: string; status: RegistrationStatus; price_pesewas: number; paid_pesewas: number; has_room: number; last_paid_at: string | null; app: AppState } & GroupColumns>(
+  const rows = await query<{ id: string; full_name: string; phone: string; fellowship: string; pfcc: string; status: RegistrationStatus; price_pesewas: number; paid_pesewas: number; has_room: number; present: number; last_paid_at: string | null; app: AppState } & GroupColumns>(
     "app",
     `SELECT r.id, r.full_name, ${CONTACT_PHONE_SQL} AS phone, r.fellowship, r.pfcc, r.status, r.price_pesewas, r.paid_pesewas, a.room_id IS NOT NULL AS has_room,
+       (r.checked_in_at IS NOT NULL OR EXISTS (SELECT 1 FROM camp_attendance v WHERE v.registration_id = r.id)) AS present,
        g.code AS group_code, c.roommate_deadline_on AS deadline, ${LAST_PAID} AS last_paid_at, ${APP_STATE_SQL} AS app
      ${PEOPLE_FROM}
      WHERE r.camp_id = ?${scope.sql}${where.sql}
@@ -294,6 +297,7 @@ export async function listPeopleForLeader(staff: Staff, campId: string, filters:
     paid_pesewas: r.paid_pesewas,
     roommate: roommateStatus(r.status, r),
     has_room: Boolean(r.has_room),
+    present: Boolean(r.present),
     app: r.app,
   }));
 }

@@ -628,6 +628,18 @@ export async function arrivalCounts(campId: string, scope: Scope = ALL): Promise
   return { ...counts, sizes: sizes.sort((a, b) => order.indexOf(a.size) - order.indexOf(b.size)) };
 }
 
+/** Here (marked present or checked in) and not paid in full: the Attendance page's "still owing" list, A to Z. */
+export async function presentOwing(campId: string, scope: Scope = ALL) {
+  const s = scopeSql(scope);
+  const rows = await query<Arrival>(
+    "app",
+    `${SELECT} WHERE r.camp_id = ?${s.sql} AND (av.marked_at IS NOT NULL OR r.checked_in_at IS NOT NULL)
+       AND r.status IN ('registered', 'partially_paid') ORDER BY r.full_name LIMIT 500`,
+    [checkId(campId, "camp"), ...s.params],
+  );
+  return rows.map((p) => forViewer(p, scope));
+}
+
 export async function recentArrivals(campId: string, mode: ScanMode = "checkin", scope: Scope = ALL, limit = 12) {
   const s = scopeSql(scope);
   const at = AT[mode];

@@ -13,7 +13,7 @@ import { useToast } from "@/components/camp/toast";
 import { PersonCardSheet } from "@/components/camp/PersonCard";
 import { StackedBar, formatAccraClock, formatAccraDay, headlineClass, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
-import { arrivalsAction, findArrivalsAction, giveKeyAction, scannerScanAction, undoScanAction } from "../../actions";
+import { presentOwingAction, arrivalsAction, findArrivalsAction, giveKeyAction, scannerScanAction, undoScanAction } from "../../actions";
 import { useScanner } from "./camera";
 import { FIELD, idOf, useOfflineScans, type Problem } from "./offline";
 import { EDGES, ScanCard, toneOf, type Result } from "./ScanCard";
@@ -113,7 +113,8 @@ export function CheckIn({
     setStored(savedMode(MODES_FOR[role]));
     const camera = !!navigator.mediaDevices?.getUserMedia;
     setCanScan(camera);
-    if (camera && window.matchMedia("(pointer: coarse)").matches) setOpen(true);
+    // Key distributors' camera is their whole screen; everyone else sees the lists first and taps Scan.
+    if (camera && role === "keys" && window.matchMedia("(pointer: coarse)").matches) setOpen(true);
     setReady(true);
     window.addEventListener("pointerdown", unlockSound);
     return () => window.removeEventListener("pointerdown", unlockSound);
@@ -382,6 +383,8 @@ export function CheckIn({
   const arrivals = mode === "food" ? (
     <FoodLists campId={campId} version={foodVersion} onUndone={(d) => d === today() && bump("food", -1)} />
   ) : (
+    <>
+    {mode === "attendance" && <StillOwing campId={campId} version={counts.present} onOpen={setOpenedPerson} />}
     <Arrivals
       mode={mode}
       lists={lists[mode]}
@@ -393,6 +396,7 @@ export function CheckIn({
       onTab={setTab}
       onOpen={setOpenedPerson}
     />
+    </>
   );
   const strip = <OfflineStrip online={offline.online} waiting={offline.queue.length} sending={offline.sending} problems={offline.problems} onClear={offline.clearProblems} />;
   const close = () => {
@@ -513,7 +517,7 @@ export function CheckIn({
                   { key: "owing", value: Math.min(done, counts.owing), color: "bg-st-part", label: "Here, still owing (no room)" },
                 ]
               : [{ key: "done", value: done, color: "bg-st-paid", label: mode === "food" ? "Fed today" : "Given" }]),
-            { key: "not", value: Math.max(0, counts.expected - done), color: "bg-stone-border", label: "Not yet" },
+            { key: "not", value: Math.max(0, counts.expected - done), color: "bg-stone-border", label: mode === "checkin" || mode === "attendance" ? "Not arrived" : "Not yet" },
           ]}
         />
         {mode === "checkin" && counts.owing > 0 && (
@@ -632,11 +636,18 @@ function Arrivals({
   }
   const words =
     mode === "checkin"
-      ? { here: "Arrived", not: "Not here yet", n: "arrived" }
-      : mode === "food"
-        ? { here: "Had food", not: "Not yet today", n: "had food" }
-        : { here: "Collected", not: "Not yet", n: "collected" };
-  const by = (p: Arrival) => (mode === "checkin" ? p.checked_in_at && p.checked_in_by : mode === "food" ? p.fed_at && p.fed_by : p.shirt_given_at && p.shirt_given_by);
+      ? { here: "Arrived", not: "Not arrived", n: "arrived" }
+      : mode === "attendance"
+        ? { here: "Arrived", not: "Not arrived", n: "arrived" }
+        : mode === "food"
+          ? { here: "Had food", not: "Not yet today", n: "had food" }
+          : { here: "Collected", not: "Not yet", n: "collected" };
+  const by = (p: Arrival) =>
+    mode === "checkin"
+      ? p.checked_in_at && p.checked_in_by
+      : mode === "attendance"
+        ? p.attended_at ? p.attended_by : p.checked_in_at && p.checked_in_by
+        : mode === "food" ? p.fed_at && p.fed_by : p.shirt_given_at && p.shirt_given_by;
   const row = (p: Arrival, right: React.ReactNode) => (
     <li key={p.id} className="border-t border-stone-border first:border-t-0">
       <button type="button" onClick={() => onOpen(p.id)} className="cm-row flex min-h-14 w-full items-center gap-3 px-4 text-left">
@@ -658,7 +669,7 @@ function Arrivals({
           </span>
           {by(p) && (
             <span className="truncate text-[13px] text-warm-gray">
-              {mode === "checkin" ? "Checked in" : "Given"} by {scannedBy(by(p) || null)}
+              {mode === "checkin" || (mode === "attendance" && !p.attended_at) ? "Checked in" : mode === "attendance" ? "Marked present" : "Given"} by {scannedBy(by(p) || null)}
             </span>
           )}
         </span>
@@ -715,6 +726,55 @@ function Arrivals({
         </ListButton>
       )}
     </section>
+  );
+}
+
+/** Attendance: everyone here who hasn't paid in full, with what they owe. Loads again when the present count moves. */
+function StillOwing({ campId, version, onOpen }: { campId: string; version: number; onOpen: (id: string) => void }) {
+  const [people, setPeople] = useState<Arrival[] | null>(null);
+  useEffect(() => {
+    let stop = false;
+    const t = setTimeout(() => {
+      presentOwingAction(campId)
+        .then((r) => !stop && r.ok && setPeople(r.data))
+        .catch(() => {});
+    }, 0);
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  }, [campId, version]);
+  if (!people?.length) return null;
+  const total = people.reduce((sum, p) => sum + owes(p), 0);
+  return (
+    <details className="group overflow-hidden rounded-[12px] border border-st-part/60 bg-white">
+      <summary className="cm-press flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 [&::-webkit-details-marker]:hidden">
+        <span aria-hidden="true" className="h-2.5 w-2.5 flex-none rounded-full bg-st-part" />
+        <span className="flex flex-1 flex-col">
+          <span className="text-[15px] font-medium">
+            {people.length} arrived {people.length === 1 ? "owes" : "owe"} money
+          </span>
+          <span className="text-[13px] text-warm-gray">{formatCedis(total)} outstanding in all · no room until paid</span>
+        </span>
+        <span className="text-sm text-warm-gray group-open:hidden">Show</span>
+        <span className="hidden text-sm text-warm-gray group-open:inline">Hide</span>
+      </summary>
+      <ul className="border-t border-stone-border">
+        {people.map((p) => (
+          <li key={p.id} className="border-t border-stone-border first:border-t-0">
+            <button type="button" onClick={() => onOpen(p.id)} className="cm-row flex min-h-14 w-full items-center gap-3 px-4 text-left">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[15px] font-medium">{p.full_name}</span>
+                <span className="truncate text-[13px] text-warm-gray">
+                  {p.fellowship} · {p.checked_in_at ? "Checked in" : "Marked present, not checked in"}
+                </span>
+              </span>
+              <span className="flex-none rounded-full bg-st-part/30 px-2 py-0.5 text-[12px] font-medium tabular-nums text-ink-black">Owes {formatCedis(owes(p))}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

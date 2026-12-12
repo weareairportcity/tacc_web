@@ -44,6 +44,8 @@ export type PersonListRow = {
   price?: number;
   paid?: number;
   checked_in?: boolean;
+  /** Leaders: checked in or marked present (attendance). */
+  present?: boolean;
   last_paid?: number | null;
   registered?: string;
   /** Notifications on, the app without notifications, texts only, or not set up. */
@@ -321,6 +323,7 @@ export function PeopleView({
           </p>
           <StackedBar parts={statusParts(Object.fromEntries(["fully_paid", "partially_paid", "registered"].map((s) => [s, rows.filter((r) => r.status === s).length])), false)} />
           <Legend parts={statusParts(Object.fromEntries(["fully_paid", "partially_paid", "registered"].map((s) => [s, rows.filter((r) => r.status === s).length])), false)} />
+          <AttendanceStat rows={rows} />
           <p className="border-t border-stone-border pt-3 text-[13px] text-warm-gray">
             {rows.length} {rows.length === 1 ? "person" : "people"} · tap a name to see their details
           </p>
@@ -1118,5 +1121,35 @@ function RemindSheet({ open, onClose, campId, people }: { open: boolean; onClose
       )}
       <ErrorText>{error}</ErrorText>
     </Sheet>
+  );
+}
+
+/** Leaders: how many of their people have arrived (checked in or marked present), and how many of those still owe. */
+function AttendanceStat({ rows }: { rows: PersonListRow[] }) {
+  const live = rows.filter((r) => r.status !== "cancelled");
+  const here = live.filter((r) => r.present);
+  const owing = here.filter((r) => r.status !== "fully_paid").length;
+  return (
+    <div className="flex flex-col gap-2 border-t border-stone-border pt-3">
+      <p className="flex items-baseline justify-between text-[15px]">
+        <span className="font-medium">Attendance</span>
+        <span className="tabular-nums">
+          <strong className="font-semibold">{here.length}</strong> of {live.length} arrived
+        </span>
+      </p>
+      <StackedBar
+        parts={[
+          { key: "paid", value: here.length - owing, color: "bg-st-paid", label: "Arrived, paid" },
+          { key: "owing", value: owing, color: "bg-st-part", label: "Arrived, still owing" },
+          { key: "not", value: live.length - here.length, color: "bg-stone-border", label: "Not arrived" },
+        ]}
+      />
+      {owing > 0 && (
+        <p className="flex items-center gap-2 text-[13px]">
+          <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-st-part" />
+          {owing} of them still {owing === 1 ? "owes" : "owe"}: no room until paid
+        </p>
+      )}
+    </div>
   );
 }

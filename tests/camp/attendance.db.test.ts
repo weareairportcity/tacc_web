@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }), headers: async () => new Headers() }));
 
 const { query } = await import("@/lib/cf");
-const { arrivalCounts, arrivalPage, markScan, scanRoster, undoScan } = await import("@/lib/camp/checkin");
+const { arrivalCounts, arrivalPage, markScan, presentOwing, scanRoster, undoScan } = await import("@/lib/camp/checkin");
 const { newLeaderCode } = await import("@/lib/camp/leaders");
 const { createRooms } = await import("@/lib/camp/rooms");
 const { register } = await import("@/lib/camp/registrations");
@@ -58,6 +58,8 @@ describe("attendance", () => {
     // Someone still owing, marked present, gets food from a leader: present is enough.
     await markScan(LEADER, camp.id, owing, "attendance", leaderScope);
     expect((await markScan(LEADER, camp.id, owing, "food", leaderScope)).already).toBe(false);
+    // The Attendance page lists who's here and still owes.
+    expect((await presentOwing(camp.id, leaderScope)).map((p) => p.full_name)).toEqual(["Owes Money"]);
 
     // Only whoever marked them (or a coordinator) takes it back.
     await expect(undoScan(FOOD, camp.id, ama.id, "attendance", { kind: "all" }, null, false)).rejects.toThrow("Only whoever marked them");

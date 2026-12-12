@@ -114,7 +114,7 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
   if (staff.role === "medical") redirect(`/leaders/${campId}/medical`);
   if (staff.role === "keys" || staff.role === "food") redirect(`/leaders/${campId}/check-in`);
 
-  const [camp, d, t, requests, apps, credits, provider] = await Promise.all([
+  const [camp, d, t, requests, apps, credits, provider, [att]] = await Promise.all([
     getCamp(campId),
     getDashboard(campId),
     getTodayNumbers(campId),
@@ -126,6 +126,14 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
     query<{ app: AppState; n: number }>("app", `SELECT ${APP_STATE_SQL} AS app, COUNT(*) AS n FROM camp_registrations r WHERE r.camp_id = ? AND r.status <> 'cancelled' GROUP BY app`, [campId]),
     query<{ credits: number | null }>("app", "SELECT SUM(credits) AS credits FROM camp_sms_log WHERE camp_id = ?", [campId]),
     getPaymentProvider(),
+    // Attendance: here (checked in, or marked present by a leader or the food team), and of those, who still owes.
+    query<{ present: number; owing: number }>(
+      "app",
+      `SELECT COALESCE(SUM(here), 0) AS present, COALESCE(SUM(here AND status <> 'fully_paid'), 0) AS owing FROM (
+         SELECT r.status, (r.checked_in_at IS NOT NULL OR EXISTS (SELECT 1 FROM camp_attendance v WHERE v.registration_id = r.id)) AS here
+         FROM camp_registrations r WHERE r.camp_id = ? AND r.status <> 'cancelled')`,
+      [campId],
+    ),
   ]);
   if (!camp) notFound();
 
@@ -237,12 +245,21 @@ export default async function Today({ params }: { params: Promise<{ campId: stri
         ))}
       </section>
 
-      <section aria-label="Numbers" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section aria-label="Numbers" className={cn("grid grid-cols-2 gap-3", near ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
         <Tile href={people} label="People" big={String(live)} sub={t.newToday ? `+${t.newToday} today` : "none new today"} delay={0} />
         <Tile href={`${base}/money`} label="Collected" big={cedis(d.money.collected)} sub={t.moneyToday ? `+${cedis(t.moneyToday)} today` : `${d.money.expected ? Math.round((d.money.collected / d.money.expected) * 100) : 0}% of expected`} delay={50} lifted />
         <Tile href={`${people}?status=outstanding`} label="Still to pay" big={cedis(d.money.outstanding)} sub={`${t.outstandingPeople} ${t.outstandingPeople === 1 ? "person" : "people"}`} delay={100} />
         {near ? (
-          <Tile href={`${base}/check-in`} label="Arrived" big={String(t.arrived)} sub={`of ${live}`} delay={150} />
+          <>
+            <Tile href={`${base}/check-in`} label="Checked in" big={String(t.arrived)} sub={`of ${live}`} delay={150} />
+            <Tile
+              href={`${base}/check-in?mode=attendance`}
+              label="Attendance"
+              big={String(att?.present ?? 0)}
+              sub={`of ${live}${att?.owing ? ` · ${att.owing} still owe` : ""}`}
+              delay={200}
+            />
+          </>
         ) : (
           <Tile href={`${base}/rooms`} label="In rooms" big={String(d.allocation.placed)} sub={`of ${d.status.fully_paid} fully paid`} delay={150} />
         )}

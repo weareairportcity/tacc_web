@@ -45,6 +45,7 @@ export default async function PeoplePage({ params, searchParams }: { params: Pro
           paid: r.paid_pesewas,
           room: null,
           placed: r.has_room,
+          present: r.present,
           last: null,
           app: r.app,
         }))

@@ -290,7 +290,7 @@ export function FindList({ found, mode, pending, shirtPaidOnly, onPick, onDetail
               </span>
               <span className="flex items-center gap-1.5 text-[13px]">
                 <span aria-hidden="true" className={cn("h-2 w-2 flex-none rounded-full", !doneNow && owing > 0 ? "bg-st-part" : "bg-st-paid")} />
-                {doneNow ? `${mode === "checkin" ? "Here since" : mode === "food" ? "Had food at" : "Collected"} ${formatAccraClock(doneNow)}` : owing > 0 ? `${formatCedis(owing)} to pay${mode === "checkin" ? " · no room until paid" : ""}` : "Paid in full"}
+                {doneNow ? `${mode === "checkin" || mode === "attendance" ? "Arrived" : mode === "food" ? "Had food at" : "Collected"} ${formatAccraClock(doneNow)}` : owing > 0 ? `${formatCedis(owing)} to pay${mode === "checkin" ? " · no room until paid" : ""}` : "Paid in full"}
               </span>
             </span>
             {can ? (
