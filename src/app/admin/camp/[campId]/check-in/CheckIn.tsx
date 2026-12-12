@@ -550,7 +550,7 @@ export function CheckIn({
         </button>
       ) : (
         <p className="rounded-[10px] border border-stone-border bg-white p-4 text-sm">
-          Scan the pass with your phone&apos;s camera. It opens here and {mode === "checkin" ? "checks them in" : mode === "food" ? "records their food" : "marks their T-shirt given"}.
+          Scan the pass with your phone&apos;s camera. It opens here and {mode === "checkin" ? "checks them in" : mode === "food" ? "records their food" : mode === "attendance" ? "marks them present" : "marks their T-shirt given"}.
         </p>
       )}
 

@@ -297,7 +297,7 @@ export function FindList({ found, mode, pending, shirtPaidOnly, onPick, onDetail
             </span>
             {can ? (
               <button type="button" disabled={pending} onClick={() => onPick(p)} className="cm-press h-11 flex-none rounded-full bg-soot px-4 text-sm font-medium text-white">
-                {mode === "checkin" ? "Check in" : mode === "food" ? "Give food" : "Give T-shirt"}
+                {mode === "checkin" ? "Check in" : mode === "food" ? "Give food" : mode === "attendance" ? "Mark present" : "Give T-shirt"}
               </button>
             ) : (
               <button type="button" onClick={() => onDetails(p.id)} className="cm-press h-11 flex-none rounded-full border border-stone-border bg-white px-4 text-sm font-medium">
