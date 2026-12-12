@@ -40,8 +40,8 @@ export function scanWords(mode: Exclude<ScanMode, "food">, first: string, p: { r
  * often it's asked. Nothing is sent if the scan was undone.
  */
 export async function tellScan(campId: string, registrationId: string, mode: ScanMode, scope: Scope = { kind: "all" }): Promise<"app" | "text" | null> {
-  // Food isn't told: they're standing at the table.
-  if (mode === "food") return null;
+  // Food and attendance aren't told: they're standing right there.
+  if (mode === "food" || mode === "attendance") return null;
   const arrival = await getArrival(registrationId);
   if (!arrival || arrival.camp_id !== campId || arrival.status === "cancelled") return null;
   if (scope.kind !== "all" && !inScope(arrival, scope)) return null;

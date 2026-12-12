@@ -975,12 +975,16 @@ const scanTarget = (tokenOrId: string) => {
   if (!id) throw new CampError("That QR isn't a Commune pass.");
   return id;
 };
-const modeOf = (mode: unknown): ScanMode => (mode === "shirt" ? "shirt" : mode === "food" ? "food" : "checkin");
-/** Key distributors hand out keys, not T-shirts. Leaders only scan for food; the food team checks in too. */
+const modeOf = (mode: unknown): ScanMode => (mode === "shirt" ? "shirt" : mode === "food" ? "food" : mode === "attendance" ? "attendance" : "checkin");
+/**
+ * Only coordinators and key distributors check in (that gives the room). Leaders (their own
+ * people) and the food team scan food and mark attendance. Key distributors hand out keys, not T-shirts.
+ */
 const scanModeFor = (staff: { role: string }, mode: unknown): ScanMode => {
   const m = modeOf(mode);
-  if (staff.role === "leader" && m !== "food") throw new CampError("This code scans for food only. Key distributors check people in.");
-  if (staff.role === "food" && m === "shirt") throw new CampError("This code checks people in and scans for food.");
+  if ((staff.role === "leader" || staff.role === "food") && m !== "food" && m !== "attendance")
+    throw new CampError("This code scans for food and attendance. Key distributors check people in.");
+  if (m === "attendance" && staff.role !== "leader" && staff.role !== "food") throw new CampError("Check them in instead: that marks them present too.");
   if (m === "shirt" && staff.role === "keys") throw new CampError("T-shirts are handed out by the coordinators.");
   return m;
 };

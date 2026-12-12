@@ -42,18 +42,20 @@ export default async function CheckInPage({
   const { mode } = await searchParams;
   const role: ScanRole = staff.role === "keys" ? "keys" : staff.role === "leader" ? "leader" : staff.role === "food" ? "food" : "coordinator";
   const none = { here: [], notYet: [] };
-  const [camp, counts, arrivals, shirts, meals] = await Promise.all([
+  const marks = role === "leader" || role === "food";
+  const [camp, counts, arrivals, shirts, meals, present] = await Promise.all([
     getCamp(campId),
     arrivalCounts(campId, scope),
-    role === "leader" ? none : arrivalLists(campId, "checkin", scope),
+    marks ? none : arrivalLists(campId, "checkin", scope),
     role === "coordinator" ? arrivalLists(campId, "shirt", scope) : none,
     arrivalLists(campId, "food", scope),
+    marks ? arrivalLists(campId, "attendance", scope) : none,
   ]);
   if (!camp) notFound();
   // A practice camp can be started over. Its starting point is kept the first time it's seen.
   const practice = role === "coordinator" && camp.status === "draft" && (await isPracticeCamp(camp.id)) && (await savePracticeStart(camp.id));
   // The scanner never carries health notes.
-  for (const list of [arrivals.here, arrivals.notYet, shirts.here, shirts.notYet, meals.here, meals.notYet]) for (const p of list) p.health_notes = "";
+  for (const list of [arrivals.here, arrivals.notYet, shirts.here, shirts.notYet, meals.here, meals.notYet, present.here, present.notYet]) for (const p of list) p.health_notes = "";
   const closed = daysUntil(camp.starts_on) > 1;
   const opens = new Date(Date.parse(`${camp.starts_on}T00:00:00Z`) - 86_400_000)
     .toISOString()
@@ -76,7 +78,7 @@ export default async function CheckInPage({
           role="status"
           className="mb-4 rounded-[12px] border border-stone-border bg-white px-4 py-3 text-[14px] leading-relaxed"
         >
-          <strong className="font-medium">{role === "leader" || role === "food" ? "Food scanning isn\u2019t open yet." : "Check-in isn\u2019t open yet."}</strong>{" "}
+          <strong className="font-medium">{role === "leader" || role === "food" ? "Food and attendance aren\u2019t open yet." : "Check-in isn\u2019t open yet."}</strong>{" "}
           It opens the night before camp, {formatDay(opens)}.{role === "coordinator" && " T-shirts can be handed out any time."}
         </p>
       )}
@@ -88,8 +90,8 @@ export default async function CheckInPage({
       <CheckIn
         campId={camp.id}
         counts={counts}
-        lists={{ checkin: arrivals, shirt: shirts, food: meals }}
-        initialMode={mode === "shirt" ? "shirt" : mode === "food" ? "food" : null}
+        lists={{ checkin: arrivals, shirt: shirts, food: meals, attendance: present }}
+        initialMode={mode === "shirt" ? "shirt" : mode === "food" ? "food" : mode === "attendance" ? "attendance" : null}
         role={role}
         shirtPaidOnly={!!camp.shirt_paid_only}
         coordinatorFood={camp.coordinator_food !== 0}

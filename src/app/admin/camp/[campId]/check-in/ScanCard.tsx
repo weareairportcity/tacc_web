@@ -182,6 +182,7 @@ export function ScanCard({
   const Icon = ICONS[tone];
   const shirt = result.mode === "shirt";
   const food = result.mode === "food";
+  const present = result.mode === "attendance";
   const warn = (text: string | null | undefined) => text && <p className="rounded-[12px] bg-st-part/20 p-3 text-sm leading-snug">{text}</p>;
 
   // Leaves the way it came, then the camera reads again.
@@ -256,6 +257,20 @@ export function ScanCard({
       body = <p className="text-base leading-normal">{noPass ? "Ask for their camp pass in the Commune app, or find them by name." : result.error}</p>;
       second = byName;
     }
+  } else if ("kept" in result && present) {
+    const p = result.person;
+    verdict = result.already ? "Already here" : "Saved on this phone. Marked present.";
+    name = p?.full_name ?? "Pass kept";
+    sub = result.already ? "From this phone's list." : "No signal. It sends by itself later.";
+    body = p ? (
+      <>
+        <Line label="Fellowship">{p.fellowship}</Line>
+        {!p.checked_in_at && <Line label="Room">Not checked in. Send them to the key distributors.</Line>}
+      </>
+    ) : (
+      <p className="text-base leading-normal">Not on this phone&apos;s list yet. It&apos;s checked when there&apos;s signal.</p>
+    );
+    second = !result.already && result.key ? undoButton({ id: p?.id ?? "", full_name: p?.full_name ?? "Pass" }, result.key) : byName;
   } else if ("kept" in result) {
     const p = result.person;
     const owing = p && !shirt && !food ? owes(p) : 0;
@@ -286,6 +301,28 @@ export function ScanCard({
       </>
     );
     second = !result.already && result.key ? undoButton({ id: p?.id ?? "", full_name: p?.full_name ?? "Pass" }, result.key) : byName;
+  } else if (present) {
+    // Attendance: here at camp. It gives no room; check-in at the key distributors does.
+    const p = result.person;
+    name = p.full_name;
+    const inAt = p.checked_in_at;
+    const by = scannedBy((inAt ? p.checked_in_by : p.attended_by) ?? null);
+    const at = inAt ?? p.attended_at ?? null;
+    verdict = result.already ? (inAt ? "Already checked in" : "Already marked present") : "Marked present";
+    sub = result.already && at ? `${when(at)}${by ? ` · by ${by}` : ""}` : p.fellowship;
+    body = (
+      <>
+        {!inAt && (
+          <p className="rounded-[12px] bg-st-part/25 p-3 text-[15px] leading-snug">
+            <strong className="font-semibold">Not checked in: no room yet.</strong>{" "}
+            {result.warning ?? "Send them to the key distributors to check in and get their room."}
+          </p>
+        )}
+        {inAt && p.room_label && <Line label="Room">{p.room_label}</Line>}
+        {owes(p) > 0 && <Line label="Not fully paid">{formatCedis(owes(p))} still to pay.</Line>}
+      </>
+    );
+    second = result.already ? byName : undoButton(p);
   } else if (food) {
     const p = result.person;
     name = p.full_name;

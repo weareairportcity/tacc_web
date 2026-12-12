@@ -17,11 +17,12 @@ export type Queued = { key: string; target: string; id: string | null; mode: Sca
 export type Problem = { key: string; name: string | null; mode: ScanMode; error: string };
 
 /** Where each job is marked done on the phone's copy of the list. */
-export const FIELD = { checkin: "checked_in_at", shirt: "shirt_given_at", food: "fed_at" } as const satisfies Record<ScanMode, keyof RosterPerson>;
+export const FIELD = { checkin: "checked_in_at", shirt: "shirt_given_at", food: "fed_at", attendance: "attended_at" } as const satisfies Record<ScanMode, keyof RosterPerson>;
 const today = () => new Date().toISOString().slice(0, 10);
 /** Done already: food only counts today's. */
 export const doneAt = (p: RosterPerson, mode: ScanMode) => {
-  const at = p[FIELD[mode]];
+  // Checked in is present too.
+  const at = mode === "attendance" ? (p.attended_at ?? p.checked_in_at) : p[FIELD[mode]];
   return at && (mode !== "food" || at.slice(0, 10) === today()) ? at : null;
 };
 
@@ -130,6 +131,7 @@ export function useOfflineScans(campId: string, onSynced: (counts: ScanCounts, r
             checked_in_at: p.checked_in_at ?? mine.find((q) => q.mode === "checkin")?.at ?? null,
             shirt_given_at: p.shirt_given_at ?? mine.find((q) => q.mode === "shirt")?.at ?? null,
             fed_at: p.fed_at ?? mine.find((q) => q.mode === "food" && q.at.slice(0, 10) === today())?.at ?? null,
+            attended_at: p.attended_at ?? mine.find((q) => q.mode === "attendance")?.at ?? null,
           };
         }),
       );

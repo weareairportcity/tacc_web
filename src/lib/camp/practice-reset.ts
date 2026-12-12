@@ -63,6 +63,7 @@ export async function resetPractice(actor: string, campId: string) {
     { sql: `INSERT INTO camp_key_rooms (room_id, holder_name, updated_by) SELECT ${field("room")}, ${field("name")}, ${field("by")} FROM json_each(?)`, params: [j("owners")] },
     { sql: `DELETE FROM camp_room_sms WHERE registration_id IN (${IN_CAMP})`, params: [campId] },
     { sql: "DELETE FROM camp_meals WHERE camp_id = ?", params: [campId] },
+    { sql: "DELETE FROM camp_attendance WHERE camp_id = ?", params: [campId] },
     { sql: "DELETE FROM camp_meal_counts WHERE camp_id = ?", params: [campId] },
     {
       sql: `INSERT INTO camp_scan_counts (camp_id, here, shirts) VALUES (?, ?, ?) ON CONFLICT (camp_id) DO UPDATE SET here = excluded.here, shirts = excluded.shirts`,

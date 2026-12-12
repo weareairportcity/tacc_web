@@ -46,13 +46,14 @@ const WORDS = {
   checkin: { title: "Check-in", undo: "is no longer checked in" },
   shirt: { title: "T-shirts", undo: "T-shirt taken back" },
   food: { title: "Food", undo: "food taken back" },
+  attendance: { title: "Attendance", undo: "is no longer marked present" },
 } as const;
 
 /** Who's scanning: coordinators do everything; key distributors check in (and food); leaders only food. */
 export type ScanRole = "coordinator" | "keys" | "leader" | "food";
 // T-shirts are hidden for now: the scanner still knows how, if it's wanted back.
-const MODES_FOR: Record<ScanRole, ScanMode[]> = { coordinator: ["checkin", "food"], keys: ["checkin", "food"], leader: ["food"], food: ["food", "checkin"] };
-const TALLY = { checkin: "here", shirt: "shirts", food: "fed" } as const;
+const MODES_FOR: Record<ScanRole, ScanMode[]> = { coordinator: ["checkin", "food"], keys: ["checkin", "food"], leader: ["food", "attendance"], food: ["food", "attendance"] };
+const TALLY = { checkin: "here", shirt: "shirts", food: "fed", attendance: "present" } as const;
 /** What they still owe (nothing once paid in full). */
 const owes = (p: Pick<Arrival, "status" | "price_pesewas" | "paid_pesewas">) => (p.status === "fully_paid" || p.status === "cancelled" ? 0 : Math.max(0, p.price_pesewas - p.paid_pesewas));
 const today = () => new Date().toISOString().slice(0, 10);
@@ -202,6 +203,11 @@ export function CheckIn({
       const owing = shown && shown.status !== "fully_paid" ? shown.price_pesewas - shown.paid_pesewas : 0;
       // Anyone checks in, paid or not (no room until paid). Food needs them checked in, or checked in by this scan.
       const refuse = shown && !k.already && owing > 0 && (m === "shirt" ? shirtPaidOnly : m === "food" ? !shown.checked_in_at && !checksIn : false);
+      // A leader marks only their own people present.
+      if (m === "attendance" && shown && shown.mine === 0) {
+        if (k.key) offline.drop(k.key);
+        return show({ error: `${shown.full_name} isn't one of your people.`, mode: m, person: null });
+      }
       if (refuse) {
         if (k.key) offline.drop(k.key);
         return show({ error: (m === "food" ? foodRefusal : shirtRefusal)(shown.full_name, owing), mode: m, person: { ...shown, early_pesewas: 0 } });
@@ -637,6 +643,9 @@ function Arrivals({
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate text-[15px] font-medium">{p.full_name}</span>
+            {mode === "checkin" && !p.checked_in_at && p.attended_at && (
+              <span className="flex-none rounded-full bg-sky-wash px-2 py-0.5 text-[12px] font-medium text-ink-black">Marked present</span>
+            )}
             {mode === "checkin" && p.checked_in_at && owes(p) > 0 && (
               <span className="flex-none rounded-full bg-st-part/30 px-2 py-0.5 text-[12px] font-medium text-ink-black">Owes {formatCedis(owes(p))}</span>
             )}

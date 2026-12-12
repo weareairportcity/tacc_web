@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Bell, Camera, Check, ChevronUp, CloudOff, Flashlight, KeyRound, ScanLine, Search, Shirt, UtensilsCrossed, X } from "lucide-react";
+import { Bell, Camera, Check, ChevronUp, CloudOff, Flashlight, KeyRound, ScanLine, Search, Shirt, UserCheck, UtensilsCrossed, X } from "lucide-react";
 import type { Arrival, ScanMode } from "@/lib/camp/checkin";
 import { Busy } from "@/components/camp/brand";
 import { formatCedis } from "@/lib/camp/money";
@@ -18,10 +18,11 @@ export const MODES: Record<ScanMode, { label: string; icon: typeof ScanLine; don
   checkin: { label: "Check-in", icon: ScanLine, done: "here", point: "Point at the QR on their pass" },
   shirt: { label: "T-shirts", icon: Shirt, done: "given", point: "Point at their QR for a T-shirt" },
   food: { label: "Food", icon: UtensilsCrossed, done: "fed today", point: "Point at their QR for food" },
+  attendance: { label: "Attendance", icon: UserCheck, done: "present", point: "Point at their QR to mark them present" },
 };
 /** When the job was done for them, on the lists: for food, today's. */
-export const doneOf = (p: Pick<Arrival, "checked_in_at" | "shirt_given_at" | "fed_at">, mode: ScanMode) =>
-  (mode === "checkin" ? p.checked_in_at : mode === "shirt" ? p.shirt_given_at : p.fed_at) ?? null;
+export const doneOf = (p: Pick<Arrival, "checked_in_at" | "shirt_given_at" | "fed_at" | "attended_at">, mode: ScanMode) =>
+  (mode === "checkin" ? p.checked_in_at : mode === "shirt" ? p.shirt_given_at : mode === "attendance" ? (p.attended_at ?? p.checked_in_at) : p.fed_at) ?? null;
 
 const round = "cm-press flex flex-none items-center justify-center rounded-full border border-white/15 bg-ink-black/65 text-white";
 

@@ -58,7 +58,7 @@ describe("scans kept on a phone with no signal", () => {
       ["Ama Qadash", 1],
       ["Esi Chosen", 0],
     ]);
-    expect(Object.keys(list[0]).sort()).toEqual(["checked_in_at", "early_pesewas", "fed_at", "fellowship", "full_name", "half_price_day", "id", "mine", "paid_pesewas", "price_pesewas", "room_label", "shirt_given_at", "shirt_size", "status"]);
+    expect(Object.keys(list[0]).sort()).toEqual(["attended_at", "checked_in_at", "early_pesewas", "fed_at", "fellowship", "full_name", "half_price_day", "id", "mine", "paid_pesewas", "price_pesewas", "room_label", "shirt_given_at", "shirt_size", "status"]);
     expect((await scanRoster(camp.id)).length).toBe(2);
   });
 });

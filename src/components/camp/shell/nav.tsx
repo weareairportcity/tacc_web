@@ -37,10 +37,10 @@ export const NAV: Item[] = [
 ];
 // Wide screens: these five always show; the rest sit under More.
 const MAIN = ["", "/people", "/rooms", "/check-in", "/money"];
-// Leaders scan only for food: check-in is for coordinators and key distributors.
+// Leaders scan for food and mark their people present: check-in is for coordinators and key distributors.
 const LEADER_NAV: Item[] = [
   { path: "/people", label: "People", icon: Users },
-  { path: "/check-in", label: "Food", icon: UtensilsCrossed },
+  { path: "/check-in", label: "Food & attendance", icon: UtensilsCrossed },
   { path: "/complaints", label: "Complaints", icon: Megaphone },
 ];
 // Key distributors: check people of their room type in, and hand out its keys.
@@ -49,8 +49,8 @@ const KEYS_NAV: Item[] = [
   { path: "/keys", label: "Keys", icon: KeyRound },
   { path: "/notifications", label: "Notifications", icon: Bell },
 ];
-// The food team: check-in and food scans (tabs on the one page), nothing else.
-const FOOD_NAV: Item[] = [{ path: "/check-in", label: "Food & check-in", icon: UtensilsCrossed }];
+// The food team: food scans and attendance (tabs on the one page), nothing else.
+const FOOD_NAV: Item[] = [{ path: "/check-in", label: "Food & attendance", icon: UtensilsCrossed }];
 // The Pastor oversees the camp: the report, and paying for people. Nothing else.
 const PASTOR_NAV: Item[] = [
   { path: "/report", label: "Report", icon: ChartColumn },

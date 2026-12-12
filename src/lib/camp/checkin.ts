@@ -24,7 +24,8 @@ import { CampError, type RegistrationStatus } from "./types";
  * their own room type; a leader's or the food team's scan only says where to send them.
  */
 
-export type ScanMode = "checkin" | "shirt" | "food";
+/** attendance: marked present by a leader or the food team. No room: only check-in gives one. */
+export type ScanMode = "checkin" | "shirt" | "food" | "attendance";
 
 export type Arrival = {
   /** The key distributor their room was given to, if one. */
@@ -58,6 +59,9 @@ export type Arrival = {
   /** Today's food scan, if they've had it. */
   fed_at?: string | null;
   fed_by?: string | null;
+  /** Marked present (attendance), which isn't checking in. */
+  attended_at?: string | null;
+  attended_by?: string | null;
 };
 
 const SELECT = `SELECT r.id, r.camp_id, r.full_name, r.fellowship, r.pfcc, r.status, r.price_pesewas, r.paid_pesewas, r.room_type_id, r.gender, t.name AS room_type_name,
@@ -68,13 +72,14 @@ const SELECT = `SELECT r.id, r.camp_id, r.full_name, r.fellowship, r.pfcc, r.sta
     a.room_id,
     (SELECT kb.bearer_id FROM camp_room_keys kb WHERE kb.room_id = a.room_id) AS key_bearer_id,
     (SELECT o.full_name FROM camp_room_keys kb JOIN camp_registrations o ON o.id = kb.bearer_id WHERE kb.room_id = a.room_id) AS key_bearer_name,
-    fm.given_at AS fed_at, fm.given_by AS fed_by
+    fm.given_at AS fed_at, fm.given_by AS fed_by, av.marked_at AS attended_at, av.marked_by AS attended_by
   FROM camp_registrations r
   JOIN camp_room_types t ON t.id = r.room_type_id
   LEFT JOIN camp_room_assignments a ON a.registration_id = r.id
   LEFT JOIN camp_rooms x ON x.id = a.room_id
   LEFT JOIN camp_room_blocks bl ON bl.id = x.block_id
-  LEFT JOIN camp_meals fm ON fm.registration_id = r.id AND fm.day = strftime('%Y-%m-%d', 'now')`;
+  LEFT JOIN camp_meals fm ON fm.registration_id = r.id AND fm.day = strftime('%Y-%m-%d', 'now')
+  LEFT JOIN camp_attendance av ON av.registration_id = r.id`;
 
 const ALL: Scope = { kind: "all" };
 
@@ -198,7 +203,7 @@ export async function arrivalLists(campId: string, mode: ScanMode = "checkin", s
 
 const COLUMNS = { checkin: ["checked_in_at", "checked_in_by"], shirt: ["shirt_given_at", "shirt_given_by"] } as const;
 /** When it was done, for the lists: for food, today's scan. */
-const AT = { checkin: "r.checked_in_at", shirt: "r.shirt_given_at", food: "fm.given_at" } as const;
+const AT = { checkin: "r.checked_in_at", shirt: "r.shirt_given_at", food: "fm.given_at", attendance: "COALESCE(av.marked_at, r.checked_in_at)" } as const;
 const TALLY = { checkin: "here", shirt: "shirts" } as const;
 const ACTIONS = { checkin: "registration.check_in", shirt: "registration.shirt_given" } as const;
 
@@ -221,6 +226,7 @@ export async function refusedPerson(campId: string, registrationId: string, scop
 /** Checks someone in, or marks their T-shirt given. `already` when it was done before. `at`: when, for a scan sent late. */
 export async function markScan(actor: string, campId: string, registrationId: string, mode: ScanMode, scope: Scope = ALL, at: string | null = null, owner: string | null = null): Promise<Scanned> {
   if (mode === "food") return markFood(actor, campId, registrationId, scope, at, owner);
+  if (mode === "attendance") return markAttendance(actor, campId, registrationId, scope, at);
   let person = await personFor(campId, registrationId, scope);
   if (person.status === "cancelled") throw new CampError(`${person.full_name}'s registration is cancelled.`);
   const done = mode === "checkin" ? person.checked_in_at : person.shirt_given_at;
@@ -320,8 +326,8 @@ async function markFood(actor: string, campId: string, registrationId: string, s
   if (camp && daysUntil(camp.starts_on) > 1) throw new CampError("Food scanning opens the night before camp.");
   // The food team (leader:food:…) sees everyone but checks nobody in: like a leader, they say where to go.
   const checksIn = !actor.startsWith("leader:food:") && (scope.kind === "all" || (scope.kind === "room_type" && inScope(person, scope)));
-  // Checked in is enough for food, paid or not. Someone not checked in who still owes can only have it once they are.
-  if (!person.checked_in_at && !checksIn && person.status !== "fully_paid") throw new CampError(foodRefusal(person.full_name, person.price_pesewas - person.paid_pesewas));
+  // Checked in, or marked present, is enough for food, paid or not. Anyone else who still owes waits till they are.
+  if (!person.checked_in_at && !person.attended_at && !checksIn && person.status !== "fully_paid") throw new CampError(foodRefusal(person.full_name, person.price_pesewas - person.paid_pesewas));
 
   // Here but not checked in: whoever can, checks them in now.
   let checked: Scanned | null = null;
@@ -365,6 +371,51 @@ async function markFood(actor: string, campId: string, registrationId: string, s
     checkedIn: Boolean(checked && !checked.already),
     warning: warning ?? checked?.room?.warning ?? null,
   };
+}
+
+/**
+ * Attendance: a leader (their own people) or the food team marks someone as here. Once per
+ * person. It gives no room and doesn't check them in: they're told to go to the key
+ * distributors for that. Someone already checked in is already present.
+ */
+async function markAttendance(actor: string, campId: string, registrationId: string, scope: Scope, at: string | null): Promise<Scanned> {
+  const person = await personFor(campId, registrationId, scope);
+  if (person.status === "cancelled") throw new CampError(`${person.full_name}'s registration is cancelled.`);
+  const none = { room: null, keyable: false, keyGiven: false };
+  if (person.checked_in_at || person.attended_at) return { person: forViewer(person, scope), already: true, ...none };
+  const [camp] = await query<{ starts_on: string }>("app", "SELECT starts_on FROM camps WHERE id = ?", [campId]);
+  if (camp && daysUntil(camp.starts_on) > 1) throw new CampError("Attendance opens the night before camp.");
+  await batch("app", [
+    {
+      sql: `INSERT INTO camp_attendance (registration_id, camp_id, marked_at, marked_by) VALUES (?, ?, COALESCE(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), ?)
+            ON CONFLICT (registration_id) DO NOTHING`,
+      params: [person.id, campId, at, actor],
+    },
+    auditStatement({
+      actor,
+      campId,
+      action: "registration.attendance",
+      entity: "registration",
+      entityId: person.id,
+      after: at ? { scanned_at: at, sent_late: true } : {},
+      ifChanged: true,
+    }),
+  ]);
+  const after = (await getArrival(person.id)) ?? person;
+  if (after.attended_by !== actor) return { person: forViewer(after, scope), already: true, ...none };
+  const first = after.full_name.trim().split(/\s+/)[0];
+  const who = after.key_owner ? [after.key_owner] : await distributorsFor(after);
+  const to = who.length ? `the key distributors (${orList(who)})` : "the key distributors";
+  return { person: forViewer(after, scope), already: false, ...none, warning: `Not checked in yet. Send ${first} to ${to} to check in and get their room.` };
+}
+
+async function undoAttendance(actor: string, campId: string, registrationId: string, scope: Scope, anyone: boolean) {
+  const person = await personFor(campId, registrationId, scope);
+  if (person.attended_by && !anyone && person.attended_by !== actor) throw new CampError("Only whoever marked them, or a coordinator, can take that back.");
+  await batch("app", [
+    { sql: "DELETE FROM camp_attendance WHERE registration_id = ?", params: [person.id] },
+    auditStatement({ actor, campId, action: "registration.attendance_undo", entity: "registration", entityId: person.id, ifChanged: true }),
+  ]);
 }
 
 /** No key holder yet, and nobody else in the room has checked in: they're the first in. */
@@ -416,6 +467,7 @@ async function chargeEarly(actor: string, campId: string, person: Arrival, camp:
 
 export async function undoScan(actor: string, campId: string, registrationId: string, mode: ScanMode, scope: Scope = ALL, day: string | null = null, anyone = scope.kind === "all") {
   if (mode === "food") return undoFood(actor, campId, registrationId, day, anyone);
+  if (mode === "attendance") return undoAttendance(actor, campId, registrationId, scope, anyone);
   const person = await personFor(campId, registrationId, scope);
   const [at, by] = COLUMNS[mode];
   await batch("app", [
@@ -511,6 +563,8 @@ export type ScanCounts = {
   fed: number;
   /** Checked in but not paid in full: here, with no room yet. */
   owing: number;
+  /** Checked in or marked present. */
+  present: number;
   /** Per T-shirt size: how many given, of how many asked for. "" is no size given. */
   sizes: { size: string; given: number; total: number }[];
 };
@@ -528,11 +582,12 @@ export async function arrivalCounts(campId: string, scope: Scope = ALL): Promise
   // A leader's or distributor's own people are few: today's food is counted along with the rest.
   const fedSql = all ? "0" : "COALESCE(SUM(EXISTS (SELECT 1 FROM camp_meals m WHERE m.registration_id = r.id AND m.day = strftime('%Y-%m-%d', 'now'))), 0)";
   const [[row], [tally], [meals], sizes] = await Promise.all([
-    querySoon<{ here: number; expected: number; shirts: number; fed: number; owing: number }>(
+    querySoon<{ here: number; expected: number; shirts: number; fed: number; owing: number; present: number }>(
       "app",
       `SELECT COALESCE(SUM(r.checked_in_at IS NOT NULL), 0) AS here, COALESCE(SUM(r.status <> 'cancelled'), 0) AS expected,
               COALESCE(SUM(r.shirt_given_at IS NOT NULL), 0) AS shirts, ${fedSql} AS fed,
-              COALESCE(SUM(r.checked_in_at IS NOT NULL AND r.status <> 'fully_paid' AND r.status <> 'cancelled'), 0) AS owing
+              COALESCE(SUM(r.checked_in_at IS NOT NULL AND r.status <> 'fully_paid' AND r.status <> 'cancelled'), 0) AS owing,
+              COALESCE(SUM(r.status <> 'cancelled' AND (r.checked_in_at IS NOT NULL OR EXISTS (SELECT 1 FROM camp_attendance v WHERE v.registration_id = r.id))), 0) AS present
        FROM camp_registrations r WHERE r.camp_id = ?${s.sql}`,
       [id, ...s.params],
       all ? 300 : 5,
@@ -552,7 +607,7 @@ export async function arrivalCounts(campId: string, scope: Scope = ALL): Promise
     ),
   ]);
   const order = ["S", "M", "L", "XL", "2XL", "3XL", "4XL", ""];
-  const counts = { ...(row ?? { here: 0, expected: 0, shirts: 0, fed: 0, owing: 0 }), ...(tally ?? {}), ...(all ? { fed: meals?.fed ?? 0 } : {}) };
+  const counts = { ...(row ?? { here: 0, expected: 0, shirts: 0, fed: 0, owing: 0, present: 0 }), ...(tally ?? {}), ...(all ? { fed: meals?.fed ?? 0 } : {}) };
   return { ...counts, sizes: sizes.sort((a, b) => order.indexOf(a.size) - order.indexOf(b.size)) };
 }
 
@@ -594,6 +649,8 @@ export type RosterPerson = {
   shirt_given_at: string | null;
   /** Today's food scan, if any. */
   fed_at: string | null;
+  /** Marked present (attendance). */
+  attended_at: string | null;
   /** Someone this phone checks in (a distributor's room type). Food is for anyone. */
   mine: number;
   /** Took the half price: what they'd still owe if they came before `half_price_day`. */
@@ -607,7 +664,7 @@ export async function scanRoster(campId: string, scope: Scope = ALL) {
   return query<RosterPerson>(
     "app",
     `SELECT r.id, r.full_name, r.fellowship, r.status, r.price_pesewas, r.paid_pesewas, x.label AS room_label, r.shirt_size, r.checked_in_at, r.shirt_given_at,
-       fm.given_at AS fed_at, (1${s.sql}) AS mine,
+       fm.given_at AS fed_at, (SELECT v.marked_at FROM camp_attendance v WHERE v.registration_id = r.id) AS attended_at, (1${s.sql}) AS mine,
        CASE WHEN r.arrival_day = c.half_price_day THEN MAX(0, r.full_price_pesewas - r.paid_pesewas) ELSE 0 END AS early_pesewas, c.half_price_day
      FROM camp_registrations r
      JOIN camps c ON c.id = r.camp_id
