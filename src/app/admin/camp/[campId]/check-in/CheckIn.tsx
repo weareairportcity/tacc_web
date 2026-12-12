@@ -591,21 +591,32 @@ export function CheckIn({
         personId={personId}
         onClose={() => setOpenedPerson(null)}
         leader={leader}
-        actions={(p) =>
-          doneOf(p, mode) && (
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => {
-                setOpenedPerson(null);
-                undo(p, mode);
-              }}
-              className="cm-press inline-flex h-11 items-center rounded-full border border-stone-border bg-white px-5 text-sm font-medium"
-            >
-              {mode === "checkin" ? "Undo check-in" : "Take T-shirt back"}
-            </button>
-          )
-        }
+        actions={(p) => {
+          const btn = "cm-press inline-flex h-11 items-center rounded-full border border-stone-border bg-white px-5 text-sm font-medium";
+          const close = () => setOpenedPerson(null);
+          // Attendance: Mark present if they aren't; take back only a mark (a check-in is undone on Check-in).
+          if (mode === "attendance") {
+            if (p.attended_at)
+              return (
+                <button type="button" disabled={pending} onClick={() => (close(), undo(p, mode))} className={btn}>
+                  Take back present
+                </button>
+              );
+            if (p.checked_in_at) return null;
+            return (
+              <button type="button" disabled={pending} onClick={() => (close(), next(), scan(p.id, "attendance"))} className={cn(btn, "border-soot bg-soot text-white")}>
+                Mark present
+              </button>
+            );
+          }
+          return (
+            doneOf(p, mode) && (
+              <button type="button" disabled={pending} onClick={() => (close(), undo(p, mode))} className={btn}>
+                {mode === "checkin" ? "Undo check-in" : "Take T-shirt back"}
+              </button>
+            )
+          );
+        }}
       />
       )}
     </div>
