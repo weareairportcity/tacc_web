@@ -4,7 +4,7 @@ import { useHideMoney } from "./hide-money";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Bell, Camera, Check, ChevronUp, CloudOff, Flashlight, KeyRound, ScanLine, Search, Shirt, UserCheck, UtensilsCrossed, X } from "lucide-react";
+import { Bell, Camera, Check, ChevronRight, ChevronUp, CloudOff, Flashlight, KeyRound, ScanLine, Search, Shirt, UserCheck, UtensilsCrossed, X } from "lucide-react";
 import type { Arrival, ScanMode } from "@/lib/camp/checkin";
 import { Busy } from "@/components/camp/brand";
 import { formatCedis } from "@/lib/camp/money";
@@ -284,8 +284,9 @@ export function FindList({ found, mode, pending, shirtPaidOnly, onPick, onDetail
         // Check-in takes anyone (no room until paid); food: the scan itself says if they still owe.
         const can = !doneNow && (owing <= 0 || mode !== "shirt" || !shirtPaidOnly);
         return (
-          <li key={p.id} className="flex items-center gap-3 border-b border-stone-border py-3">
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <li key={p.id} className="flex items-center gap-3 border-b border-stone-border">
+            {/* The whole card opens their details. */}
+            <button type="button" onClick={() => onDetails(p.id)} className="cm-row flex min-w-0 flex-1 flex-col gap-0.5 py-3 text-left">
               <span className="text-base font-medium">{p.full_name}</span>
               <span className="text-[13px] text-warm-gray">
                 {p.fellowship} · {mode === "shirt" ? p.shirt_size || "No size" : (p.room_label ?? "No room")}
@@ -294,15 +295,13 @@ export function FindList({ found, mode, pending, shirtPaidOnly, onPick, onDetail
                 <span aria-hidden="true" className={cn("h-2 w-2 flex-none rounded-full", !doneNow && owing > 0 ? "bg-st-part" : "bg-st-paid")} />
                 {doneNow ? `${mode === "checkin" || mode === "attendance" ? "Arrived" : mode === "food" ? "Had food at" : "Collected"} ${formatAccraClock(doneNow)}` : owing > 0 ? `${hideMoney ? "Not fully paid" : `${formatCedis(owing)} to pay`}${mode === "checkin" ? " · no room until paid" : ""}` : "Paid in full"}
               </span>
-            </span>
+            </button>
             {can ? (
               <button type="button" disabled={pending} onClick={() => onPick(p)} className="cm-press h-11 flex-none rounded-full bg-soot px-4 text-sm font-medium text-white">
                 {mode === "checkin" ? "Check in" : mode === "food" ? "Give food" : mode === "attendance" ? "Mark present" : "Give T-shirt"}
               </button>
             ) : (
-              <button type="button" onClick={() => onDetails(p.id)} className="cm-press h-11 flex-none rounded-full border border-stone-border bg-white px-4 text-sm font-medium">
-                Details
-              </button>
+              <ChevronRight className="h-4 w-4 flex-none text-ash-gray" strokeWidth={1.8} aria-hidden="true" />
             )}
           </li>
         );

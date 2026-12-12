@@ -396,6 +396,15 @@ export function CheckIn({
       tab={tab}
       onTab={setTab}
       onOpen={setOpenedPerson}
+      onMark={
+        mode === "attendance"
+          ? (p) => {
+              next();
+              scan(p.id, "attendance");
+            }
+          : undefined
+      }
+      marking={pending}
     />
     </>
   );
@@ -618,7 +627,12 @@ function Arrivals({
   tab,
   onTab,
   onOpen,
+  onMark,
+  marking = false,
 }: {
+  /** Attendance: mark someone present straight from Not arrived. */
+  onMark?: (p: Arrival) => void;
+  marking?: boolean;
   mode: ScanMode;
   lists: { here: Arrival[]; notYet: Arrival[] };
   /** The real totals (the lists hold only what's loaded). */
@@ -653,9 +667,10 @@ function Arrivals({
       : mode === "attendance"
         ? p.attended_at ? p.attended_by : p.checked_in_at && p.checked_in_by
         : mode === "food" ? p.fed_at && p.fed_by : p.shirt_given_at && p.shirt_given_by;
-  const row = (p: Arrival, right: React.ReactNode) => (
-    <li key={p.id} className="border-t border-stone-border first:border-t-0">
-      <button type="button" onClick={() => onOpen(p.id)} className="cm-row flex min-h-14 w-full items-center gap-3 px-4 text-left">
+  // The whole card opens their details; Not arrived on Attendance also has Present beside the name.
+  const row = (p: Arrival, right: React.ReactNode, mark = false) => (
+    <li key={p.id} className="flex items-center border-t border-stone-border first:border-t-0">
+      <button type="button" onClick={() => onOpen(p.id)} className="cm-row flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 text-left">
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate text-[15px] font-medium">{p.full_name}</span>
@@ -679,8 +694,18 @@ function Arrivals({
           )}
         </span>
         {right}
-        <ChevronRight className="h-4 w-4 flex-none text-ash-gray" strokeWidth={1.8} aria-hidden="true" />
+        {!mark && <ChevronRight className="h-4 w-4 flex-none text-ash-gray" strokeWidth={1.8} aria-hidden="true" />}
       </button>
+      {mark && onMark && (
+        <button
+          type="button"
+          disabled={marking}
+          onClick={() => onMark(p)}
+          className="cm-press mr-3 h-10 flex-none rounded-full bg-soot px-4 text-sm font-medium text-white disabled:opacity-60"
+        >
+          Present
+        </button>
+      )}
     </li>
   );
   return (
@@ -723,7 +748,7 @@ function Arrivals({
       ) : lists.notYet.length === 0 ? (
         <p className="rounded-[12px] border border-stone-border bg-white px-4 py-3.5 text-sm text-warm-gray">{mode === "food" ? "Everyone has had food today." : "Everyone\u2019s here."}</p>
       ) : (
-        <ul className="overflow-hidden rounded-[12px] border border-stone-border bg-white">{lists.notYet.map((p) => row(p, null))}</ul>
+        <ul className="overflow-hidden rounded-[12px] border border-stone-border bg-white">{lists.notYet.map((p) => row(p, null, mode === "attendance"))}</ul>
       )}
       {!ended[tab] && lists[tab].length > 0 && (
         <ListButton onClick={() => onMore(tab)} wide>
