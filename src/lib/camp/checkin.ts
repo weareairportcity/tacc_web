@@ -628,6 +628,21 @@ export async function arrivalCounts(campId: string, scope: Scope = ALL): Promise
   return { ...counts, sizes: sizes.sort((a, b) => order.indexOf(a.size) - order.indexOf(b.size)) };
 }
 
+export type FellowshipAttendance = { fellowship: string; pfcc: string; total: number; present: number };
+
+/** Coordinators: every fellowship ranked by the share of its people who've arrived (checked in or marked present). */
+export async function attendanceByFellowship(campId: string) {
+  return query<FellowshipAttendance>(
+    "app",
+    `SELECT r.fellowship, MAX(r.pfcc) AS pfcc, COUNT(*) AS total,
+       SUM(r.checked_in_at IS NOT NULL OR EXISTS (SELECT 1 FROM camp_attendance v WHERE v.registration_id = r.id)) AS present
+     FROM camp_registrations r WHERE r.camp_id = ? AND r.status <> 'cancelled' AND r.fellowship <> ''
+     GROUP BY r.fellowship
+     ORDER BY CAST(present AS REAL) / total DESC, present DESC, r.fellowship`,
+    [checkId(campId, "camp")],
+  );
+}
+
 /** Here (marked present or checked in) and not paid in full: the Attendance page's "still owing" list, A to Z. */
 export async function presentOwing(campId: string, scope: Scope = ALL) {
   const s = scopeSql(scope);

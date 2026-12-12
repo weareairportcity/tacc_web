@@ -1,6 +1,7 @@
 "use client";
 
 import { HideMoney, useHideMoney } from "./hide-money";
+import type { FellowshipAttendance } from "@/lib/camp/checkin";
 import { scannedBy } from "@/lib/camp/scanned-by";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOneAtATime } from "@/components/camp/useOneAtATime";
@@ -14,7 +15,7 @@ import { useToast } from "@/components/camp/toast";
 import { PersonCardSheet } from "@/components/camp/PersonCard";
 import { StackedBar, formatAccraClock, formatAccraDay, headlineClass, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
-import { presentOwingAction, arrivalsAction, findArrivalsAction, giveKeyAction, scannerScanAction, undoScanAction } from "../../actions";
+import { fellowshipAttendanceAction, presentOwingAction, arrivalsAction, findArrivalsAction, giveKeyAction, scannerScanAction, undoScanAction } from "../../actions";
 import { useScanner } from "./camera";
 import { FIELD, idOf, useOfflineScans, type Problem } from "./offline";
 import { EDGES, ScanCard, toneOf, type Result } from "./ScanCard";
@@ -405,6 +406,8 @@ export function CheckIn({
           : undefined
       }
       marking={pending}
+      campId={campId}
+      ranks={mode === "attendance" && role === "coordinator"}
     />
     </>
   );
@@ -640,7 +643,12 @@ function Arrivals({
   onOpen,
   onMark,
   marking = false,
+  campId,
+  ranks = false,
 }: {
+  campId?: string;
+  /** Coordinators on Attendance: a Fellowships tab ranking them. */
+  ranks?: boolean;
   /** Attendance: mark someone present straight from Not arrived. */
   onMark?: (p: Arrival) => void;
   marking?: boolean;
@@ -657,6 +665,7 @@ function Arrivals({
 }) {
   const atOf = (p: Arrival) => doneOf(p, mode);
   const hideMoney = useHideMoney();
+  const [ranking, setRanking] = useState(false);
   const days: [string, Arrival[]][] = [];
   for (const p of lists.here) {
     const d = dayOf(atOf(p)!);
@@ -721,20 +730,29 @@ function Arrivals({
   );
   return (
     <section className="flex flex-col gap-3">
-      <div role="tablist" aria-label="Who" className="grid grid-cols-2 gap-1 rounded-full border border-stone-border bg-white p-[3px]">
+      <div role="tablist" aria-label="Who" className={cn("grid gap-1 rounded-full border border-stone-border bg-white p-[3px]", ranks ? "grid-cols-3" : "grid-cols-2")}>
         {(["here", "notYet"] as const).map((t) => (
           <button
             key={t}
             type="button"
             role="tab"
-            aria-selected={tab === t}
-            onClick={() => onTab(t)}
-            className={cn("cm-press h-10 rounded-full text-sm font-medium", tab === t && "bg-soot text-white")}
+            aria-selected={!ranking && tab === t}
+            onClick={() => (setRanking(false), onTab(t))}
+            className={cn("cm-press h-10 rounded-full text-sm font-medium", !ranking && tab === t && "bg-soot text-white")}
           >
             {t === "here" ? words.here : words.not} ({t === "here" ? totals.here : totals.notYet})
           </button>
         ))}
+        {ranks && (
+          <button type="button" role="tab" aria-selected={ranking} onClick={() => setRanking(true)} className={cn("cm-press h-10 rounded-full text-sm font-medium", ranking && "bg-soot text-white")}>
+            Fellowships
+          </button>
+        )}
       </div>
+      {ranking && campId ? (
+        <FellowshipRanks campId={campId} />
+      ) : (
+      <>
       <div className="flex justify-end px-1">
         <ListButton onClick={onReload}>Refresh list</ListButton>
       </div>
@@ -766,7 +784,57 @@ function Arrivals({
           Show 50 more
         </ListButton>
       )}
+      </>
+      )}
     </section>
+  );
+}
+
+/** Coordinators: fellowships ranked by the share of their people who've arrived. */
+function FellowshipRanks({ campId }: { campId: string }) {
+  const [rows, setRows] = useState<FellowshipAttendance[] | null>(null);
+  useEffect(() => {
+    let stop = false;
+    const t = setTimeout(() => {
+      fellowshipAttendanceAction(campId)
+        .then((r) => !stop && setRows(r.ok ? r.data : []))
+        .catch(() => !stop && setRows([]));
+    }, 0);
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  }, [campId]);
+  if (!rows) return <p className="px-1 text-sm text-warm-gray">Loading…</p>;
+  if (!rows.length) return <p className="rounded-[12px] border border-stone-border bg-white px-4 py-3.5 text-sm text-warm-gray">No fellowships yet.</p>;
+  return (
+    <ol className="overflow-hidden rounded-[12px] border border-stone-border bg-white">
+      {rows.map((f, i) => {
+        const share = f.total ? Math.round((f.present / f.total) * 100) : 0;
+        return (
+          <li key={f.fellowship} className="flex items-center gap-3 border-t border-stone-border px-4 py-3 first:border-t-0">
+            <span className="w-6 flex-none text-right text-[15px] tabular-nums text-warm-gray">{i + 1}</span>
+            <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <span className="flex items-baseline justify-between gap-3">
+                <span className="truncate text-[15px] font-medium">
+                  {f.fellowship}
+                  {f.pfcc && <span className="font-normal text-warm-gray"> · {f.pfcc}</span>}
+                </span>
+                <span className="flex-none text-[13px] tabular-nums">
+                  <strong className="font-semibold">{f.present}</strong> of {f.total} · {share}%
+                </span>
+              </span>
+              <StackedBar
+                parts={[
+                  { key: "here", value: f.present, color: "bg-st-paid", label: "Arrived" },
+                  { key: "not", value: f.total - f.present, color: "bg-stone-border", label: "Not arrived" },
+                ]}
+              />
+            </span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

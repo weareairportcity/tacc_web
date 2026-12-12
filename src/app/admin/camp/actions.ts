@@ -64,7 +64,7 @@ import { heldAfterRefund, listPartMoves, listRefunds, placement } from "@/lib/ca
 import { checkPayout, refundName, refundOptions, releasePayout, sendPayout } from "@/lib/camp/payouts";
 import type { Channel } from "@/lib/camp/momo";
 import { giveKey, keepRoomReps, keyHistory, takeKey } from "@/lib/camp/room-keys";
-import { presentOwing, arrivalCounts, arrivalPage, findArrivals, foodDays, foodHistory, foodOn, getArrival, markScan, personCard, refusedPerson, scanRoster, syncScans, undoScan, type ArrivalTab, type ScanMode, type SyncedScan } from "@/lib/camp/checkin";
+import { attendanceByFellowship, presentOwing, arrivalCounts, arrivalPage, findArrivals, foodDays, foodHistory, foodOn, getArrival, markScan, personCard, refusedPerson, scanRoster, syncScans, undoScan, type ArrivalTab, type ScanMode, type SyncedScan } from "@/lib/camp/checkin";
 import { getGroupFor } from "@/lib/camp/groups";
 import { cancelPayment, checkBulkPayment, listOpenPaymentsByReference, listOpenPaymentsFor, sendPaymentCode, startBulkPayment } from "@/lib/camp/payments";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
@@ -1063,6 +1063,14 @@ export async function arrivalsAction(campId: string, mode: ScanMode, tab: Arriva
   return look(async () => {
     const staff = await requireCampRole(...SCANNERS);
     return (await arrivalPage(String(campId), scanModeFor(staff, mode), tab === "notYet" ? "notYet" : "here", scopeFor(staff), Number(offset) || 0)).map(noHealth);
+  });
+}
+
+/** Attendance: fellowships ranked by how many have arrived. Coordinators only. */
+export async function fellowshipAttendanceAction(campId: string) {
+  return look(async () => {
+    await requireCampRole("coordinator");
+    return attendanceByFellowship(String(campId));
   });
 }
 
