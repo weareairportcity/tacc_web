@@ -61,7 +61,8 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
     listPayments(me.id),
     listPartMoves(me.id),
     fullyPaid ? getGroupFor(me.id) : null,
-    fullyPaid ? getMyRoom(me.id) : null,
+    // The room number shows only once they've checked in: rooms keep changing until then.
+    fullyPaid && me.checked_in_at ? getMyRoom(me.id) : null,
     getPrivateDetails(me.id),
     listMyRequests(me),
     passOpen ? passQrSvg(camp.id, me.id) : null,

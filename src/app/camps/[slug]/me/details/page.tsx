@@ -20,7 +20,7 @@ export default async function DetailsPage({ params }: { params: Promise<{ slug: 
   const { camp, me } = await campAndAttendee(slug);
   if (!camp) notFound();
   if (!me) redirect(`/camps/${camp.slug}`);
-  const [details, group, room] = await Promise.all([getPrivateDetails(me.id), getGroupFor(me.id), getMyRoom(me.id)]);
+  const [details, group, room] = await Promise.all([getPrivateDetails(me.id), getGroupFor(me.id), me.checked_in_at ? getMyRoom(me.id) : null]);
   const balance = me.price_pesewas - me.paid_pesewas;
   return (
     <div className="flex flex-col gap-6">
