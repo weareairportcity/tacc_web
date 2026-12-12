@@ -11,7 +11,24 @@ import { ErrorText, Field, inputClass, primaryButtonClass } from "@/components/c
 import { payViaLinkAction, payViaLinkOtpAction } from "../../actions";
 import { useMomoFlow } from "@/components/camp/MomoSheet";
 
-export function PayForSomeone({ slug, token, balance, fees, dueOn, moolre = false }: { slug: string; token: string; balance: number; fees: Fees; dueOn: string; moolre?: boolean }) {
+export function PayForSomeone({
+  slug,
+  token,
+  balance,
+  fees,
+  dueOn,
+  moolre = false,
+  wholeOnly = false,
+}: {
+  slug: string;
+  token: string;
+  balance: number;
+  fees: Fees;
+  dueOn: string;
+  moolre?: boolean;
+  /** TEMPORARY (reopened.ts): only the whole balance, no part payments. */
+  wholeOnly?: boolean;
+}) {
   const how = useHowToPay(fees);
   const momo = useMomoFlow();
   const feeBps = how.rate;
@@ -53,7 +70,7 @@ export function PayForSomeone({ slug, token, balance, fees, dueOn, moolre = fals
       {!moolre && <HowToPayPicker state={how} disabled={pending} />}
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">How much will you pay?</legend>
-        {([false, true] as const).map((isPart) => {
+        {(wholeOnly ? ([false] as const) : ([false, true] as const)).map((isPart) => {
           const picked = part === isPart;
           return (
             <label

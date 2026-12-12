@@ -8,6 +8,7 @@ import { refundRequestStatement } from "./profile";
 import { REFUNDS_CLOSED_WORDS } from "./refund-window";
 import { getRegistration } from "./registrations";
 import { getRoomType, placesFor } from "./rooms";
+import { isReopened } from "./reopened-shared";
 import { CampError, type CampRequest, type Gender, type Registration, type RequestStatus } from "./types";
 
 /**
@@ -77,7 +78,7 @@ export async function askForRoomChange(me: Registration, roomTypeId: string, rea
   const type = await getRoomType(checkId(roomTypeId, "room type"));
   if (!type || type.camp_id !== me.camp_id) throw new CampError("Choose a room type from this camp.");
   if (type.id === me.room_type_id) throw new CampError(`You're already in ${type.name}.`);
-  if (placesFor(type, me.gender) === 0) throw new CampError(`${type.name} is full.`);
+  if (placesFor(type, me.gender) === 0 && !isReopened(type.id)) throw new CampError(`${type.name} is full.`);
   const results = await batch("app", [
     {
       sql: `INSERT INTO camp_requests (id, camp_id, registration_id, kind, to_room_type_id, reason, requested_by)
@@ -212,7 +213,7 @@ export async function assertCanMove(requestId: string) {
   if (request.kind !== "room_change") return;
   const [type, registration] = await Promise.all([getRoomType(request.to_room_type_id!), getRegistration(request.registration_id)]);
   if (!registration || registration.status === "cancelled") throw new CampError("This registration is cancelled.");
-  if (!type || placesFor(type, registration.gender) === 0) throw new CampError(`${request.to_room_type_name} is full, so don't send the money yet.`);
+  if (!type || (placesFor(type, registration.gender) === 0 && !isReopened(type.id))) throw new CampError(`${request.to_room_type_name} is full, so don't send the money yet.`);
 }
 
 /** True when a transfer for this request is in one of these states. */

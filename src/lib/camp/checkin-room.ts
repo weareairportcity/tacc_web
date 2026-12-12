@@ -2,6 +2,8 @@ import { query } from "@/lib/cf";
 import { assignPerson } from "./assignments";
 import { getRegistration } from "./registrations";
 import { fillOrder } from "./room-order";
+import { REOPENED } from "./reopened-shared";
+import { paidSinceReopening } from "./reopened";
 
 /**
  * Checking someone in gives them a bed. Someone already in a room (they made
@@ -89,6 +91,9 @@ export async function roomOnCheckIn(actor: string, registrationId: string): Prom
     const already = await placedRoom(person.id);
     if (already) return { label: already, placed: false, warning: null };
     if (person.status !== "fully_paid") return { label: null, placed: false, warning: null };
+    if (await paidSinceReopening(person.id)) {
+      return { label: null, placed: false, warning: `Paid after ${REOPENED.name} reopened, so no bed yet. A coordinator will place them.` };
+    }
 
     for (let attempt = 0; attempt < 3; attempt++) {
       const group = await groupOf(person.id);

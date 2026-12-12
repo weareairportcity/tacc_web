@@ -2,6 +2,7 @@ import { placesState, remainingBeds, placesLeft } from "@/components/camp/places
 import { query } from "@/lib/cf";
 import { listRoomTypes } from "./rooms";
 import type { Gender, RoomType } from "./types";
+import { isReopened } from "./reopened-shared";
 
 /**
  * A room type with a total is full once fully paid people fill it. From then
@@ -14,7 +15,7 @@ export type RoomFullness = { full: boolean; options: RoomType[] };
 type Who = { camp_id: string; room_type_id: string; gender: Gender; status: string };
 
 export async function roomFullness(who: Who): Promise<RoomFullness> {
-  if (who.status === "fully_paid" || who.status === "cancelled") return { full: false, options: [] };
+  if (who.status === "fully_paid" || who.status === "cancelled" || isReopened(who.room_type_id)) return { full: false, options: [] };
   const types = await listRoomTypes(who.camp_id);
   const mine = types.find((t) => t.id === who.room_type_id);
   if (!mine) return { full: false, options: [] };
@@ -35,7 +36,7 @@ export const fullMessage = (typeName: string, gender: Gender) =>
  * those in progress are counted.
  */
 export async function lastPlacesBeingPaid(who: Who & { id: string; price_pesewas: number; paid_pesewas: number }, amountPesewas: number): Promise<boolean> {
-  if (who.status === "fully_paid" || amountPesewas < who.price_pesewas - who.paid_pesewas) return false;
+  if (who.status === "fully_paid" || amountPesewas < who.price_pesewas - who.paid_pesewas || isReopened(who.room_type_id)) return false;
   const types = await listRoomTypes(who.camp_id);
   const mine = types.find((t) => t.id === who.room_type_id);
   if (!mine) return false;

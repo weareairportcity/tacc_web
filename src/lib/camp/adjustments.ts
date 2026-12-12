@@ -8,6 +8,8 @@ import { paymentMoved } from "./notify";
 import { getRegistration, isFull } from "./registrations";
 import { listRoomTypes, placesFor } from "./rooms";
 import { fullMessage, roomFullness } from "./room-full";
+import { isReopened } from "./reopened-shared";
+import { paidSinceReopening } from "./reopened";
 import { CampError, type Gender, type Registration, type RoomType } from "./types";
 
 /**
@@ -360,7 +362,7 @@ export async function changeRoomType(actor: string, registrationId: string, room
   const type = (await listRoomTypes(before.camp_id)).find((t) => t.id === checkId(roomTypeId, "room type"));
   if (!type) throw new CampError("Choose a room type from this camp.");
   if (type.id === before.room_type_id) throw new CampError(`${before.full_name} is already in ${type.name}.`);
-  if (placesFor(type, before.gender) === 0) {
+  if (placesFor(type, before.gender) === 0 && !isReopened(type.id) && !(await paidSinceReopening(before.id))) {
     throw new CampError(`${type.name} is full for ${before.gender === "male" ? "men" : "women"}. Raise its places left on Rooms first if the venue has more.`);
   }
   if (before.paid_pesewas > type.price_pesewas) {

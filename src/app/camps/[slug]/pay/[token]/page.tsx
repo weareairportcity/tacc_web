@@ -9,6 +9,7 @@ import { formatDate, headlineClass } from "@/components/camp/ui";
 import { PayForSomeone } from "./PayForSomeone";
 import { RoomFullCard } from "@/components/camp/RoomFullCard";
 import { roomFullness } from "@/lib/camp/room-full";
+import { isReopened } from "@/lib/camp/reopened-shared";
 import { PaymentsPaused } from "@/components/camp/PaymentsPaused";
 import { getPaymentProvider } from "@/lib/camp/payment-switch";
 
@@ -58,7 +59,7 @@ export default async function PayLinkPage({ params }: { params: Promise<{ slug: 
                 <dd>{formatCedis(balance)}</dd>
               </div>
             </dl>
-            {provider === "off" ? <PaymentsPaused /> : full.full ? <RoomFullCard slug={camp.slug} typeName={reg.room_type_name} price={reg.price_pesewas} gender={reg.gender} options={[]} forSomeone={first} /> : <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={camp} dueOn={formatDate(camp.payment_due_on)} moolre={provider === "moolre"} />}
+            {provider === "off" ? <PaymentsPaused /> : full.full ? <RoomFullCard slug={camp.slug} typeName={reg.room_type_name} price={reg.price_pesewas} gender={reg.gender} options={[]} forSomeone={first} /> : <PayForSomeone slug={camp.slug} token={token} balance={balance} fees={camp} dueOn={formatDate(camp.payment_due_on)} moolre={provider === "moolre"} wholeOnly={isReopened(reg.room_type_id)} />}
           </>
         )}
       </div>

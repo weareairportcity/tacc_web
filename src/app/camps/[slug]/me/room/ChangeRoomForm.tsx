@@ -7,6 +7,7 @@ import { Clock, Info, RotateCcw } from "lucide-react";
 import { formatCedis } from "@/lib/camp/money";
 import type { Gender, RoomType } from "@/lib/camp/types";
 import { placesState } from "@/components/camp/places";
+import { isReopened } from "@/lib/camp/reopened-shared";
 import { Note } from "@/components/camp/subpage";
 import { ErrorText, Field, inputClass, primaryButtonClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
@@ -67,7 +68,7 @@ export function ChangeRoomForm({
         {types.map((t) => {
           const state = placesState(t, gender);
           const mine = t.id === current;
-          const full = state === "full" && !mine;
+          const full = state === "full" && !mine && !isReopened(t.id);
           const diff = t.price_pesewas - now.price_pesewas;
           return (
             <label
