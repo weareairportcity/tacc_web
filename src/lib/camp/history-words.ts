@@ -34,6 +34,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "registration.meal_undo": "took back food given to",
   "registration.attendance": "marked present",
   "registration.attendance_undo": "took back marking present",
+  "registration.attendance_again": "scanned again for attendance (flagged)",
   "registration.fully_paid_sms": "texted them their room is fully paid for",
   "medical.view": "looked at their health details",
   "medical.search": "searched for",

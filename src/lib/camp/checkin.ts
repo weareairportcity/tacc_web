@@ -62,6 +62,8 @@ export type Arrival = {
   /** Marked present (attendance), which isn't checking in. */
   attended_at?: string | null;
   attended_by?: string | null;
+  /** Extra attendance scans of the same pass: a flag (someone else may be holding it). */
+  attended_repeats?: number | null;
 };
 
 const SELECT = `SELECT r.id, r.camp_id, r.full_name, r.fellowship, r.pfcc, r.status, r.price_pesewas, r.paid_pesewas, r.room_type_id, r.gender, t.name AS room_type_name,
@@ -72,7 +74,7 @@ const SELECT = `SELECT r.id, r.camp_id, r.full_name, r.fellowship, r.pfcc, r.sta
     a.room_id,
     (SELECT kb.bearer_id FROM camp_room_keys kb WHERE kb.room_id = a.room_id) AS key_bearer_id,
     (SELECT o.full_name FROM camp_room_keys kb JOIN camp_registrations o ON o.id = kb.bearer_id WHERE kb.room_id = a.room_id) AS key_bearer_name,
-    fm.given_at AS fed_at, fm.given_by AS fed_by, av.marked_at AS attended_at, av.marked_by AS attended_by
+    fm.given_at AS fed_at, fm.given_by AS fed_by, av.marked_at AS attended_at, av.marked_by AS attended_by, av.repeats AS attended_repeats
   FROM camp_registrations r
   JOIN camp_room_types t ON t.id = r.room_type_id
   LEFT JOIN camp_room_assignments a ON a.registration_id = r.id
@@ -382,7 +384,16 @@ async function markAttendance(actor: string, campId: string, registrationId: str
   const person = await personFor(campId, registrationId, scope);
   if (person.status === "cancelled") throw new CampError(`${person.full_name}'s registration is cancelled.`);
   const none = { room: null, keyable: false, keyGiven: false };
-  if (person.checked_in_at || person.attended_at) return { person: forViewer(person, scope), already: true, ...none };
+  if (person.attended_at) {
+    // Scanned twice: flagged, and kept in History, since someone else may be holding the pass.
+    await batch("app", [
+      { sql: "UPDATE camp_attendance SET repeats = repeats + 1 WHERE registration_id = ?", params: [person.id] },
+      auditStatement({ actor, campId, action: "registration.attendance_again", entity: "registration", entityId: person.id, after: at ? { scanned_at: at, sent_late: true } : {} }),
+    ]);
+    const again = (await getArrival(person.id)) ?? person;
+    return { person: forViewer(again, scope), already: true, ...none, warning: "Scanned twice: this pass was already marked present." };
+  }
+  if (person.checked_in_at) return { person: forViewer(person, scope), already: true, ...none };
   const [camp] = await query<{ starts_on: string }>("app", "SELECT starts_on FROM camps WHERE id = ?", [campId]);
   if (camp && daysUntil(camp.starts_on) > 1) throw new CampError("Attendance opens the night before camp.");
   await batch("app", [

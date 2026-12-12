@@ -38,8 +38,11 @@ describe("attendance", () => {
     expect(r.person.room_label).toBeNull();
     // Nobody is told.
     expect(await tellScan(camp.id, ama.id, "attendance")).toBeNull();
-    // Once.
-    expect((await markScan(FOOD, camp.id, ama.id, "attendance")).already).toBe(true);
+    // Once. Scanned again: flagged, counted and kept in History.
+    const twice = await markScan(FOOD, camp.id, ama.id, "attendance");
+    expect(twice).toMatchObject({ already: true, warning: "Scanned twice: this pass was already marked present." });
+    expect(twice.person.attended_repeats).toBe(1);
+    expect(twice.person.attended_by).toBe(LEADER);
     // Only their own people.
     await expect(markScan(LEADER, camp.id, elsewhere.id, "attendance", leaderScope)).rejects.toThrow("isn't in Qadash");
     // The food team marks anyone.
@@ -66,6 +69,6 @@ describe("attendance", () => {
     expect(checked.person.room_label).toBe("D2-470");
     expect((await markScan(LEADER, camp.id, ama.id, "attendance", leaderScope)).already).toBe(true);
     const log = await query<{ action: string }>("app", "SELECT action FROM camp_audit_log WHERE entity_id = ? AND action LIKE 'registration.attendance%' ORDER BY id", [ama.id]);
-    expect(log.map((l) => l.action)).toEqual(["registration.attendance", "registration.attendance_undo"]);
+    expect(log.map((l) => l.action)).toEqual(["registration.attendance", "registration.attendance_again", "registration.attendance_undo"]);
   });
 });

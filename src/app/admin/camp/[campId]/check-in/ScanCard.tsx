@@ -20,6 +20,8 @@ export const toneOf = (r: Result): Tone => {
   if ("error" in r) return moneyOwed(r) ? "pay" : "stop";
   // Food twice in a day is a no.
   if (r.already && r.mode === "food") return "stop";
+  // Attendance scanned twice is flagged.
+  if (r.already && r.mode === "attendance" && !("kept" in r) && r.person?.attended_at) return "stop";
   // Checked in but not paid in full: in, with no room. Amber, so it's plain at a glance.
   if (r.mode === "checkin" && r.person && owes(r.person) > 0) return "pay";
   if (r.already) return "seen";
@@ -308,11 +310,18 @@ export function ScanCard({
     const inAt = p.checked_in_at;
     const by = scannedBy((inAt ? p.checked_in_by : p.attended_by) ?? null);
     const at = inAt ?? p.attended_at ?? null;
-    verdict = result.already ? (inAt ? "Already checked in" : "Already marked present") : "Marked present";
+    const twice = result.already && !!p.attended_at;
+    verdict = twice ? "Scanned twice" : result.already ? "Already checked in" : "Marked present";
     sub = result.already && at ? `${when(at)}${by ? ` · by ${by}` : ""}` : p.fellowship;
     body = (
       <>
-        {!inAt && (
+        {twice && (
+          <p className="text-base leading-normal">
+            Already marked present{p.attended_repeats ? `; this pass has now been scanned ${p.attended_repeats + 1} times` : ""}. It&apos;s flagged for the coordinators. If
+            someone else is holding this pass, ask for their name and search.
+          </p>
+        )}
+        {!inAt && !twice && (
           <p className="rounded-[12px] bg-st-part/25 p-3 text-[15px] leading-snug">
             <strong className="font-semibold">Not checked in: no room yet.</strong>{" "}
             {result.warning ?? "Send them to the key distributors to check in and get their room."}

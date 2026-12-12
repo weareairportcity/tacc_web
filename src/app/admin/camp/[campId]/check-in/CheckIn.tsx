@@ -643,6 +643,9 @@ function Arrivals({
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate text-[15px] font-medium">{p.full_name}</span>
+            {(p.attended_repeats ?? 0) > 0 && (
+              <span className="flex-none rounded-full bg-st-none/25 px-2 py-0.5 text-[12px] font-medium text-ink-black">Scanned {(p.attended_repeats ?? 0) + 1}×</span>
+            )}
             {mode === "checkin" && !p.checked_in_at && p.attended_at && (
               <span className="flex-none rounded-full bg-sky-wash px-2 py-0.5 text-[12px] font-medium text-ink-black">Marked present</span>
             )}
