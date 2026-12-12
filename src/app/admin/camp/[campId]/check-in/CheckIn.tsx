@@ -48,7 +48,7 @@ const WORDS = {
   checkin: { title: "Check-in", undo: "is no longer checked in" },
   shirt: { title: "T-shirts", undo: "T-shirt taken back" },
   food: { title: "Food", undo: "food taken back" },
-  attendance: { title: "Attendance", undo: "is no longer marked present" },
+  attendance: { title: "Attendance", undo: "marked absent" },
 } as const;
 
 /** Who's scanning: coordinators do everything; key distributors check in (and food); leaders only food. */
@@ -602,7 +602,7 @@ export function CheckIn({
             if (p.attended_at)
               return (
                 <button type="button" disabled={pending} onClick={() => (close(), undo(p, mode))} className={btn}>
-                  Take back present
+                  Mark absent
                 </button>
               );
             if (p.checked_in_at) return null;
