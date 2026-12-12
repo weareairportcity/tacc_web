@@ -45,7 +45,7 @@ export default async function CheckInPage({
   const [camp, counts, arrivals, shirts, meals] = await Promise.all([
     getCamp(campId),
     arrivalCounts(campId, scope),
-    role === "leader" || role === "food" ? none : arrivalLists(campId, "checkin", scope),
+    role === "leader" ? none : arrivalLists(campId, "checkin", scope),
     role === "coordinator" ? arrivalLists(campId, "shirt", scope) : none,
     arrivalLists(campId, "food", scope),
   ]);

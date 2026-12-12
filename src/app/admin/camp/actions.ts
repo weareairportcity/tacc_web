@@ -967,10 +967,11 @@ const scanTarget = (tokenOrId: string) => {
   return id;
 };
 const modeOf = (mode: unknown): ScanMode => (mode === "shirt" ? "shirt" : mode === "food" ? "food" : "checkin");
-/** Key distributors hand out keys, not T-shirts. Leaders only scan for food. */
+/** Key distributors hand out keys, not T-shirts. Leaders only scan for food; the food team checks in too. */
 const scanModeFor = (staff: { role: string }, mode: unknown): ScanMode => {
   const m = modeOf(mode);
-  if ((staff.role === "leader" || staff.role === "food") && m !== "food") throw new CampError("This code scans for food only. Key distributors check people in.");
+  if (staff.role === "leader" && m !== "food") throw new CampError("This code scans for food only. Key distributors check people in.");
+  if (staff.role === "food" && m === "shirt") throw new CampError("This code checks people in and scans for food.");
   if (m === "shirt" && staff.role === "keys") throw new CampError("T-shirts are handed out by the coordinators.");
   return m;
 };
@@ -1058,7 +1059,13 @@ export async function undoScanAction(campId: string, registrationId: string, mod
     const scope = scopeFor(staff);
     // Coordinators can take back anyone's food scan; everyone else only their own.
     const anyone = staff.role === "admin" || staff.role === "coordinator";
-    await undoScan(staff.email, String(campId), String(registrationId), scanModeFor(staff, mode), scope, day ? String(day) : null, anyone);
+    const what = scanModeFor(staff, mode);
+    // The food team sees everyone, so it can only take back check-ins it made itself.
+    if (staff.role === "food" && what === "checkin") {
+      const p = await getArrival(String(registrationId));
+      if (p?.checked_in_at && p.checked_in_by !== staff.email) throw new CampError("Only whoever checked them in, or a coordinator, can take that back.");
+    }
+    await undoScan(staff.email, String(campId), String(registrationId), what, scope, day ? String(day) : null, anyone);
     return null;
   }, { quiet: true });
 }

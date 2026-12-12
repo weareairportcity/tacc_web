@@ -51,7 +51,7 @@ const WORDS = {
 /** Who's scanning: coordinators do everything; key distributors check in (and food); leaders only food. */
 export type ScanRole = "coordinator" | "keys" | "leader" | "food";
 // T-shirts are hidden for now: the scanner still knows how, if it's wanted back.
-const MODES_FOR: Record<ScanRole, ScanMode[]> = { coordinator: ["checkin", "food"], keys: ["checkin", "food"], leader: ["food"], food: ["food"] };
+const MODES_FOR: Record<ScanRole, ScanMode[]> = { coordinator: ["checkin", "food"], keys: ["checkin", "food"], leader: ["food"], food: ["food", "checkin"] };
 const TALLY = { checkin: "here", shirt: "shirts", food: "fed" } as const;
 /** What they still owe (nothing once paid in full). */
 const owes = (p: Pick<Arrival, "status" | "price_pesewas" | "paid_pesewas">) => (p.status === "fully_paid" || p.status === "cancelled" ? 0 : Math.max(0, p.price_pesewas - p.paid_pesewas));
@@ -352,7 +352,8 @@ export function CheckIn({
       onNext={next}
       onUndo={undo}
       onDetails={setOpenedPerson}
-      onGiveKey={async (p) => {
+      // Keys are handed over by coordinators and key distributors, not the food team.
+      onGiveKey={role === "food" ? undefined : async (p) => {
         if (!p.room_id) return "They don't have a room yet.";
         try {
           const r = await giveKeyAction(campId, p.room_id, p.id);

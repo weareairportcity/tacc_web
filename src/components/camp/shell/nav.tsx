@@ -49,8 +49,8 @@ const KEYS_NAV: Item[] = [
   { path: "/keys", label: "Keys", icon: KeyRound },
   { path: "/notifications", label: "Notifications", icon: Bell },
 ];
-// The food team: food scans, nothing else.
-const FOOD_NAV: Item[] = [{ path: "/check-in", label: "Food", icon: UtensilsCrossed }];
+// The food team: check-in and food scans (tabs on the one page), nothing else.
+const FOOD_NAV: Item[] = [{ path: "/check-in", label: "Food & check-in", icon: UtensilsCrossed }];
 // The Pastor oversees the camp: the report, and paying for people. Nothing else.
 const PASTOR_NAV: Item[] = [
   { path: "/report", label: "Report", icon: ChartColumn },
