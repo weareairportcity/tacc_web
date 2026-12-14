@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { listMyRequests } from "@/lib/camp/requests";
 import { listRoomTypes } from "@/lib/camp/rooms";
+import { campClosed } from "@/lib/camp/types";
 import { campAndAttendee } from "@/lib/camp/session";
 import { Intro } from "@/components/camp/subpage";
 import { ChangeRoomForm } from "./ChangeRoomForm";
@@ -11,7 +12,7 @@ export default async function ChangeRoomPage({ params }: { params: Promise<{ slu
   const { camp, me } = await campAndAttendee(slug);
   if (!camp) notFound();
   if (!me) redirect(`/camps/${camp.slug}`);
-  if (me.status === "cancelled") redirect(`/camps/${camp.slug}/me`);
+  if (me.status === "cancelled" || campClosed(camp)) redirect(`/camps/${camp.slug}/me`);
   const [types, requests] = await Promise.all([listRoomTypes(camp.id), listMyRequests(me)]);
   const waiting = requests.find((r) => r.kind === "room_change" && r.status === "pending");
   return (

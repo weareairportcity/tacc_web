@@ -35,7 +35,7 @@ const DATE_FIELDS: { key: keyof CampInput; label: string; hint?: string }[] = [
 const STATUS_HINTS: Record<string, string> = {
   draft: "Draft: only coordinators can see it.",
   open: "Open: shown on /camps. Takes registrations between the dates above.",
-  closed: "Closed: no new registrations. People can still pay and sign in.",
+  closed: "Closed: camp is over. Attendees can give feedback and look, but not pay or change anything.",
   archived: "Archived: off the all-camps list. Direct links still work.",
 };
 

@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { Check, Link2, Lock, Plus } from "lucide-react";
 import { getGroupFor, getOthersInRoom } from "@/lib/camp/groups";
 import { campOrigin } from "@/lib/camp/origin";
+import { campClosed } from "@/lib/camp/types";
 import { todayInGhana } from "@/lib/camp/registrations";
 import { listRoomTypes } from "@/lib/camp/rooms";
 import { getPrivateDetails, mustGiveDetails } from "@/lib/camp/profile";
@@ -35,7 +36,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
   if (!camp) notFound();
   if (!me) redirect(`/camps/${camp.slug}`);
   if (me.status !== "fully_paid") redirect(`/camps/${camp.slug}/me`);
-  if (mustGiveDetails(camp, me, await getPrivateDetails(me.id))) redirect(`/camps/${camp.slug}/me`);
+  if (!campClosed(camp) && mustGiveDetails(camp, me, await getPrivateDetails(me.id))) redirect(`/camps/${camp.slug}/me`);
 
   const [group, origin, types] = await Promise.all([getGroupFor(me.id), campOrigin(), listRoomTypes(camp.id)]);
   const deadline = formatDay(camp.roommate_deadline_on);
@@ -58,7 +59,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
     ));
 
   if (!group) {
-    const closed = todayInGhana() > camp.roommate_deadline_on;
+    const closed = campClosed(camp) || todayInGhana() > camp.roommate_deadline_on;
     return (
       <div className="flex flex-col gap-3.5">
         <Intro
@@ -72,7 +73,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
           {others.length > 0 ? (
             "These are the people in your room."
           ) : closed ? (
-            "Choosing roommates has closed. You get your room when you check in."
+            campClosed(camp) ? "Camp is closed." : "Choosing roommates has closed. You get your room when you check in."
           ) : (
             <>
               {sleeps ? `${me.room_type_name} rooms have ${sleeps} ${gender} in each. ` : ""}Choose your roommates by{" "}
@@ -124,7 +125,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
   }
 
   const isOwner = group.owner_registration_id === me.id;
-  const open = group.state === "open";
+  const open = !campClosed(camp) && group.state === "open";
   // Only the people really sharing their room: a group member with a bed elsewhere isn't one.
   const myRoom = group.members.find((m) => m.registration_id === me.id)?.room_id;
   const roomId = myRoom ?? group.members.find((m) => m.room_id)?.room_id;
@@ -186,7 +187,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
         ) : (
           <p className="flex items-start gap-2 text-sm leading-relaxed">
             <Lock className="mt-0.5 h-4 w-4 flex-none" strokeWidth={1.7} aria-hidden="true" />
-            Choosing roommates has closed. Anyone without a bed gets one when they check in.
+            {campClosed(camp) ? "Camp is closed. This is your group as it was." : "Choosing roommates has closed. Anyone without a bed gets one when they check in."}
           </p>
         )}
       </section>
@@ -225,7 +226,7 @@ export default async function RoommatesPage({ params }: { params: Promise<{ slug
           <LeaveGroup slug={camp.slug} isOwner={isOwner} />
         </section>
       )}
-      <AttendeeBar slug={camp.slug} roommates unread={unread} />
+      <AttendeeBar slug={camp.slug} roommates unread={unread} closed={campClosed(camp)} />
     </div>
   );
 }

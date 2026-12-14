@@ -24,8 +24,8 @@ export const MAX_PER_SEND = 250;
 const PARALLEL = 5;
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
-/** Feedback opens on the camp's last day. */
-export const feedbackOpen = (camp: Pick<Camp, "ends_on">, today = todayInGhana()) => today >= camp.ends_on;
+/** Feedback opens on the camp's last day, or as soon as the camp is closed. */
+export const feedbackOpen = (camp: Pick<Camp, "ends_on"> & Partial<Pick<Camp, "status">>, today = todayInGhana()) => camp.status === "closed" || today >= camp.ends_on;
 
 export const feedbackLink = (origin: string, camp: Pick<Camp, "slug">, registrationId: string) =>
   `${origin}/camps/${camp.slug}/feedback/${makeToken("feedback", registrationId)}`;
@@ -108,17 +108,18 @@ export async function sendThanks(actor: string, camp: Camp, origin: string, send
 export async function feedbackPerson(camp: Camp, token: string) {
   const id = readToken("feedback", token);
   if (!id) return null;
-  const [row] = await query<{ id: string; full_name: string; camp_id: string; status: string; checked_in_at: string | null; answered: number | null }>(
+  const [row] = await query<{ id: string; full_name: string; camp_id: string; status: string; answered: number | null }>(
     "app",
-    `SELECT r.id, r.full_name, r.camp_id, r.status, r.checked_in_at, i.answered FROM camp_registrations r
+    `SELECT r.id, r.full_name, r.camp_id, r.status, i.answered FROM camp_registrations r
      LEFT JOIN camp_feedback_invites i ON i.registration_id = r.id AND i.camp_id = r.camp_id WHERE r.id = ?`,
     [id],
   );
-  if (!row || row.camp_id !== camp.id || row.status === "cancelled" || !row.checked_in_at) return null;
+  if (!row || row.camp_id !== camp.id || row.status === "cancelled") return null;
   return { id: row.id, firstName: row.full_name.split(" ")[0], answered: row.answered === 1 };
 }
 
-export type FeedbackInput = { rating: number; best: string; change: string };
+/** rating: camp. appRating: the Commune app. */
+export type FeedbackInput = { rating: number; appRating?: number; best: string; change: string };
 
 const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 1000);
 
@@ -130,6 +131,8 @@ export async function submitFeedback(camp: Camp, token: string, input: FeedbackI
   if (person.answered) throw new CampError("You've already told us. Thank you!");
   const rating = Math.round(Number(input.rating));
   if (!(rating >= 1 && rating <= 5)) throw new CampError("Choose how camp was, from 1 to 5.");
+  const appRating = input.appRating === undefined ? null : Math.round(Number(input.appRating));
+  if (appRating !== null && !(appRating >= 1 && appRating <= 5)) throw new CampError("Choose how Commune was, from 1 to 5.");
   await batch("app", [
     {
       sql: `INSERT INTO camp_feedback_invites (camp_id, registration_id, answered) VALUES (?, ?, 1)
@@ -137,16 +140,18 @@ export async function submitFeedback(camp: Camp, token: string, input: FeedbackI
       params: [camp.id, person.id],
     },
     // Only if the line above marked them answered just now.
-    { sql: "INSERT INTO camp_feedback (id, camp_id, rating, best, change) SELECT ?, ?, ?, ?, ? WHERE changes() > 0", params: [randomUUID(), camp.id, rating, clean(input.best), clean(input.change)] },
+    { sql: "INSERT INTO camp_feedback (id, camp_id, rating, app_rating, best, change) SELECT ?, ?, ?, ?, ?, ? WHERE changes() > 0", params: [randomUUID(), camp.id, rating, appRating, clean(input.best), clean(input.change)] },
   ]);
 }
 
-export type FeedbackAnswer = { id: string; created_on: string; rating: number; best: string; change: string };
+export type FeedbackAnswer = { id: string; created_on: string; rating: number; app_rating: number | null; best: string; change: string };
 export type FeedbackSummary = {
   answers: number;
   average: number | null;
   /** How many gave each rating, 1 to 5. */
   ratings: number[];
+  /** The Commune app's ratings (older answers have none). */
+  app: { answers: number; average: number | null; ratings: number[] };
   texted: number;
   arrived: number;
   pending: number;
@@ -154,8 +159,9 @@ export type FeedbackSummary = {
 
 export async function feedbackSummary(campId: string): Promise<FeedbackSummary> {
   checkId(campId, "camp");
-  const [ratings, [counts], pending] = await Promise.all([
+  const [ratings, appRatings, [counts], pending] = await Promise.all([
     query<{ rating: number; n: number }>("app", "SELECT rating, COUNT(*) AS n FROM camp_feedback WHERE camp_id = ? GROUP BY rating", [campId]),
+    query<{ rating: number; n: number }>("app", "SELECT app_rating AS rating, COUNT(*) AS n FROM camp_feedback WHERE camp_id = ? AND app_rating IS NOT NULL GROUP BY app_rating", [campId]),
     query<{ texted: number; arrived: number }>(
       "app",
       `SELECT (SELECT COUNT(*) FROM camp_feedback_invites WHERE camp_id = ? AND texted_at IS NOT NULL) AS texted,
@@ -164,12 +170,14 @@ export async function feedbackSummary(campId: string): Promise<FeedbackSummary> 
     ),
     listThanksPending(campId),
   ]);
-  const by = [1, 2, 3, 4, 5].map((n) => ratings.find((r) => r.rating === n)?.n ?? 0);
-  const answers = by.reduce((a, b) => a + b, 0);
+  const tally = (rows: { rating: number; n: number }[]) => {
+    const by = [1, 2, 3, 4, 5].map((n) => rows.find((r) => r.rating === n)?.n ?? 0);
+    const answers = by.reduce((a, b) => a + b, 0);
+    return { answers, average: answers ? by.reduce((sum, n, i) => sum + n * (i + 1), 0) / answers : null, ratings: by };
+  };
   return {
-    answers,
-    average: answers ? by.reduce((sum, n, i) => sum + n * (i + 1), 0) / answers : null,
-    ratings: by,
+    ...tally(ratings),
+    app: tally(appRatings),
     texted: counts?.texted ?? 0,
     arrived: counts?.arrived ?? 0,
     pending: pending.length,
@@ -180,7 +188,7 @@ export async function feedbackSummary(campId: string): Promise<FeedbackSummary> 
 export function listFeedback(campId: string, limit = 500) {
   return query<FeedbackAnswer>(
     "app",
-    "SELECT id, created_on, rating, best, change FROM camp_feedback WHERE camp_id = ? AND (best <> '' OR change <> '') ORDER BY created_on DESC, rowid DESC LIMIT ?",
+    "SELECT id, created_on, rating, app_rating, best, change FROM camp_feedback WHERE camp_id = ? AND (best <> '' OR change <> '') ORDER BY created_on DESC, rowid DESC LIMIT ?",
     [checkId(campId, "camp"), limit],
   );
 }

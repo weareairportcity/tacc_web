@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { campDays } from "@/lib/camp/arrival";
 import { registrationOpen } from "@/lib/camp/registrations";
 import { listRoomTypes } from "@/lib/camp/rooms";
+import { campClosed } from "@/lib/camp/types";
 import { campAndAttendee } from "@/lib/camp/session";
 import { CHURCHES, PFCC_GROUPS } from "@/lib/fellowships";
 import { CampBackLink } from "@/components/camp/photos";
@@ -19,6 +20,7 @@ export default async function RegisterPage({ params, searchParams }: { params: P
   // No redirect when signed in: registering sets the session cookie, which
   // re-renders this page, and the form must stay put to show the new code.
   const signedIn = Boolean(me) && !another;
+  if (campClosed(camp)) redirect(`/camps/${camp.slug}`);
   if (!signedIn && !registrationOpen(camp)) redirect(`/camps/${camp.slug}`);
 
   return (

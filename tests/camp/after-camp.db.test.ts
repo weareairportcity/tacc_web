@@ -125,21 +125,23 @@ describe("after camp", () => {
     await expect(submitFeedback(camp, makeToken("feedback", ama.id), { rating: 5, best: "", change: "" })).rejects.toThrow("last day");
   });
 
-  it("feedback is anonymous, once per person, and only from people who arrived", async () => {
+  it("feedback is anonymous, once per person, from anyone registered", async () => {
     const { camp, came, alsoCame, stayedHome } = await endedCamp();
     const token = makeToken("feedback", came.id);
     expect(await feedbackPerson(camp, token)).toEqual({ id: came.id, firstName: "Ama", answered: false });
-    expect(await feedbackPerson(camp, makeToken("feedback", stayedHome.id))).toBeNull();
+    // Registered but never arrived: they can still say how Commune was.
+    expect(await feedbackPerson(camp, makeToken("feedback", stayedHome.id))).toMatchObject({ answered: false });
     expect(await feedbackPerson(camp, makeToken("pay", came.id))).toBeNull();
 
     await submitFeedback(camp, token, { rating: 5, best: "  The   worship nights ", change: "More water" });
     await expect(submitFeedback(camp, token, { rating: 1, best: "", change: "" })).rejects.toThrow("already");
     await expect(submitFeedback(camp, makeToken("feedback", alsoCame.id), { rating: 9, best: "", change: "" })).rejects.toThrow("1 to 5");
-    await submitFeedback(camp, makeToken("feedback", alsoCame.id), { rating: 3, best: "", change: "" });
+    await submitFeedback(camp, makeToken("feedback", alsoCame.id), { rating: 3, appRating: 4, best: "", change: "" });
 
     expect(await hasAnswered(camp.id, came.id)).toBe(true);
     const summary = await feedbackSummary(camp.id);
     expect(summary).toMatchObject({ answers: 2, average: 4, ratings: [0, 0, 1, 0, 1], arrived: 2 });
+    expect(summary.app).toEqual({ answers: 1, average: 4, ratings: [0, 0, 0, 1, 0] });
     // Answered people aren't texted afterwards.
     expect(summary.pending).toBe(0);
     const written = await listFeedback(camp.id);
@@ -147,7 +149,7 @@ describe("after camp", () => {
     // Nothing in an answer says whose it is.
     const [row] = await query<Record<string, unknown>>("app", "SELECT * FROM camp_feedback WHERE camp_id = ? AND rating = 5", [camp.id]);
     expect(JSON.stringify(row)).not.toContain(came.id);
-    expect(Object.keys(row).sort()).toEqual(["best", "camp_id", "change", "created_on", "id", "rating"]);
+    expect(Object.keys(row).sort()).toEqual(["app_rating", "best", "camp_id", "change", "created_on", "id", "rating"]);
     expect((await arrivalCounts(camp.id)).here).toBe(2);
   });
 });

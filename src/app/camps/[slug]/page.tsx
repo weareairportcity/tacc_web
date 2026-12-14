@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, CalendarDays, Church, Clock, CreditCard, MapPin, Phone, Users } from "lucide-react";
+import { ArrowLeft, CalendarDays, Church, Clock, CreditCard, Lock, MapPin, Phone, Users } from "lucide-react";
 import { formatCedis } from "@/lib/camp/money";
 import { remainingBeds } from "@/components/camp/places";
 import { daysUntil, registrationPhase } from "@/lib/camp/registrations";
 import { listRoomTypes } from "@/lib/camp/rooms";
 import { campAndAttendee } from "@/lib/camp/session";
-import type { Camp, RoomType } from "@/lib/camp/types";
+import { campClosed, type Camp, type RoomType } from "@/lib/camp/types";
+import { hasAnswered } from "@/lib/camp/feedback";
+import { ClosedScreen } from "@/components/camp/ClosedScreen";
 import { CampBanner, CampLogo, VenuePhoto } from "@/components/camp/photos";
 import { Card, StatusLine, formatDate, formatWeekday, headlineClass, primaryButtonClass, secondaryButtonClass, titleClass } from "@/components/camp/ui";
 import { cn } from "@/lib/utils";
@@ -17,14 +19,28 @@ import { cn } from "@/lib/utils";
  * its own screen. The facts as tiles, each room type with how many share a
  * room as a number, and four numbered steps.
  */
-export default async function CampLanding({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ next?: string }> }) {
+export default async function CampLanding({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ next?: string; details?: string }> }) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
   const { camp, me } = await campAndAttendee(slug);
   if (!camp) notFound();
   const next = query.next?.startsWith(`/camps/${slug}/`) ? query.next : undefined;
-  if (me) redirect(next ?? `/camps/${camp.slug}/me`);
+  const closed = campClosed(camp);
+  if (me && (next || !closed)) redirect(next ?? `/camps/${camp.slug}/me`);
   // Old links to the bottom sign-in box (…?next=…#sign-in) go to the sign-in screen.
   if (next) redirect(`/camps/${camp.slug}/sign-in?next=${encodeURIComponent(next)}`);
+
+  if (closed && (me || query.details !== "1")) {
+    const cancelled = me?.status === "cancelled";
+    return (
+      <ClosedScreen
+        camp={camp}
+        firstName={me?.full_name.split(" ")[0]}
+        answered={me ? await hasAnswered(camp.id, me.id) : false}
+        feedback={cancelled ? null : `/camps/${camp.slug}/feedback`}
+        details={me ? `/camps/${camp.slug}/me` : `/camps/${camp.slug}?details=1`}
+      />
+    );
+  }
 
   const phase = registrationPhase(camp);
   const roomTypes = phase === "upcoming" ? [] : await listRoomTypes(camp.id);
@@ -88,7 +104,24 @@ export default async function CampLanding({ params, searchParams }: { params: Pr
 
       {phase === "upcoming" && <Upcoming opensOn={camp.registration_opens_on} name={camp.name} slug={camp.slug} />}
 
-      {phase === "closed" && (
+      {closed && (
+        <div className="flex flex-col gap-3">
+          <p className="rounded-2xl border border-stone-border bg-white p-5 text-[15px] leading-relaxed text-warm-gray">
+            Camp is closed. This is what was here while it was open.
+          </p>
+          <button type="button" disabled className={`${primaryButtonClass} h-14 w-full text-[17px] opacity-50`}>
+            <Lock className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" /> Registration closed
+          </button>
+          <Link prefetch={false} href={`${signIn}?next=${encodeURIComponent(`/camps/${camp.slug}/me`)}`} className={`${secondaryButtonClass} h-[52px] w-full`}>
+            Sign in to see your registration
+          </Link>
+          <Link prefetch={false} href={`/camps/${camp.slug}`} className="min-h-11 py-2 text-center text-sm underline decoration-stone-muted underline-offset-[3px]">
+            Back
+          </Link>
+        </div>
+      )}
+
+      {!closed && phase === "closed" && (
         <div className="flex flex-col gap-3">
           <p className="rounded-2xl border border-stone-border bg-white p-5 text-[15px] leading-relaxed text-warm-gray">
             This camp isn&apos;t taking new registrations. If you&apos;ve registered, sign in to pay or see your room.

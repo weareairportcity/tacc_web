@@ -26,7 +26,7 @@ import { campOrigin as origin } from "@/lib/camp/origin";
 import { campAndAttendee, currentAttendee, endAttendeeSession, signedInRegistration, startAttendeeSession } from "@/lib/camp/session";
 import { markAllRead } from "@/lib/camp/inbox";
 import { noteAccess } from "@/lib/camp/logs";
-import { CampError, type PaymentStatus, type Gender, type ProfileInput, type Registration, type RegistrationInput } from "@/lib/camp/types";
+import { CampError, campClosed, type Camp, type PaymentStatus, type Gender, type ProfileInput, type Registration, type RegistrationInput } from "@/lib/camp/types";
 import { sendCampText } from "@/lib/camp/sms-log";
 import { markInstalled, setTextsOnly } from "@/lib/camp/app-first";
 import { firstName, SIGN_OFF } from "@/lib/camp/sms";
@@ -58,6 +58,10 @@ async function campFor(slug: string) {
   const camp = await getCampBySlug(String(slug));
   if (!camp) throw new CampError("This camp isn't available.");
   return camp;
+}
+
+function assertCampOpen(camp: Camp) {
+  if (campClosed(camp)) throw new CampError("Camp is closed, so this can't be changed.");
 }
 
 const TOO_MANY = "Too many attempts. Please wait a few minutes and try again.";
@@ -99,6 +103,7 @@ async function humanOrLimited(human: unknown, name: string, perPhone: number, pe
 export async function registerAction(slug: string, input: RegistrationInput, human?: string) {
   return run<{ code: string } | { registered: true }>(async () => {
     const camp = await campFor(slug);
+    assertCampOpen(camp);
     await humanOrLimited(human, "register", 4, 60, 60 * MINUTE);
     await limitVisitor("register", 10, 500, 60 * MINUTE);
     let created;
@@ -159,6 +164,7 @@ const readMethod = (raw: unknown): PayMethod => (raw === "momo" ? "momo" : "card
 export async function payAction(slug: string, amountCedis: string, method: PayMethod, payer?: Payer) {
   return run(async () => {
     const camp = await campFor(slug);
+    assertCampOpen(camp);
     const me = await currentAttendee(camp.id);
     if (!me) throw new CampError("Please sign in again.");
     if (me.status === "cancelled") throw new CampError("This registration has been cancelled.");
@@ -179,6 +185,7 @@ export async function payAction(slug: string, amountCedis: string, method: PayMe
 export async function payOtpAction(slug: string, reference: string, otp: string, payer: Payer) {
   return run(async () => {
     const camp = await campFor(slug);
+    assertCampOpen(camp);
     const me = await currentAttendee(camp.id);
     if (!me) throw new CampError("Please sign in again.");
     await limitVisitor("payotp", 10, 300, 15 * MINUTE);
@@ -251,6 +258,7 @@ async function signedIn(slug: string) {
 function groupAction<T>(slug: string, fn: (me: Registration, camp: Awaited<ReturnType<typeof campFor>>) => Promise<T>) {
   return run(async () => {
     const { camp, me } = await signedIn(slug);
+    assertCampOpen(camp);
     const result = await fn(me, camp);
     revalidatePath(`/camps/${camp.slug}`, "layout");
     return result;
@@ -308,6 +316,7 @@ export async function removeMemberAction(slug: string, registrationId: string) {
 function mine<T>(slug: string, fn: (me: Registration, camp: Awaited<ReturnType<typeof campFor>>) => Promise<T>) {
   return run(async () => {
     const { camp, me } = await signedIn(slug);
+    assertCampOpen(camp);
     const result = await fn(me, camp);
     revalidatePath(`/camps/${camp.slug}`, "layout");
     return result;
@@ -353,6 +362,7 @@ export async function setAnyRoomAction(slug: string, anyRoom: boolean) {
 export async function cancelMineAction(slug: string, reason: string, deleteDetails: boolean) {
   return run(async () => {
     const { camp, me } = await signedIn(slug);
+    assertCampOpen(camp);
     const result = await cancelMine(me, String(reason ?? ""), deleteDetails === true, refundsClosed(camp));
     if (deleteDetails === true) await endAttendeeSession();
     revalidatePath(`/camps/${camp.slug}`, "layout");
@@ -397,6 +407,8 @@ export async function myPayLinkAction(slug: string) {
 export async function payViaLinkAction(slug: string, token: string, amountCedis: string, payerName: string, method: PayMethod, payer?: Payer) {
   return run(async () => {
     const camp = await campFor(slug);
+    assertCampOpen(camp);
+    assertCampOpen(camp);
     await limitVisitor("paylink", 20, 300, 60 * MINUTE);
     const id = readToken("pay", String(token));
     const reg = id ? await getRegistration(id) : null;
@@ -419,6 +431,7 @@ export async function payViaLinkAction(slug: string, token: string, amountCedis:
 export async function payViaLinkOtpAction(slug: string, token: string, reference: string, otp: string, payer: Payer) {
   return run(async () => {
     const camp = await campFor(slug);
+    assertCampOpen(camp);
     await limitVisitor("payotp", 10, 300, 15 * MINUTE);
     const id = readToken("pay", String(token));
     const reg = id ? await getRegistration(id) : null;
@@ -446,6 +459,7 @@ export async function submitFeedbackAction(slug: string, token: string, input: F
     await limitVisitor("feedback", 30, 500, 60 * MINUTE);
     await submitFeedback(camp, String(token), {
       rating: Number(input?.rating),
+      appRating: Number(input?.appRating),
       best: String(input?.best ?? ""),
       change: String(input?.change ?? ""),
     });

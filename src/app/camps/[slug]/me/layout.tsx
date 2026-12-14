@@ -7,6 +7,7 @@ import { campDays, mustGiveArrival } from "@/lib/camp/arrival";
 import { getPrivateDetails, mustGiveDetails } from "@/lib/camp/profile";
 import { DetailsGate } from "./DetailsGate";
 import type { Metadata } from "next";
+import { campClosed } from "@/lib/camp/types";
 import { appPass, campAndAttendee } from "@/lib/camp/session";
 import { AppGate, AppTracker } from "@/components/camp/notifications/AppGate";
 import { AttendeeBar } from "@/components/camp/shell/AttendeeBar";
@@ -37,6 +38,8 @@ export default async function MeLayout({ children, params }: { children: React.R
   // On an iPhone the Home Screen app has its own sign-in: its first visit lands here signed out.
   if (!me) redirect(`/camps/${camp.slug}/sign-in?next=${encodeURIComponent(`/camps/${camp.slug}/me`)}`);
   const [info, h] = await Promise.all([appInfo(me.id), headers()]);
+  // A closed camp is view only: no set-up steps, no questions first.
+  const closed = campClosed(camp);
   const installed = appInstalledAction.bind(null, camp.slug);
   const tracker = (
     <>
@@ -49,12 +52,12 @@ export default async function MeLayout({ children, params }: { children: React.R
   const agent = agentFor(h.get("user-agent") ?? "", (await cookies()).get(IPAD_COOKIE)?.value);
 
   // Registered with one name, before full names were required: ask for the rest first.
-  const askName = me.status !== "cancelled" && !isFullName(me.full_name) ? <FullNameStep slug={camp.slug} name={me.full_name} /> : null;
+  const askName = !closed && me.status !== "cancelled" && !isFullName(me.full_name) ? <FullNameStep slug={camp.slug} name={me.full_name} /> : null;
   const details = await getPrivateDetails(me.id);
   const needDetails = mustGiveDetails(camp, me, details);
   const needArrival = mustGiveArrival(camp, me);
   const askDetails =
-    !askName && (needDetails || needArrival) ? (
+    !closed && !askName && (needDetails || needArrival) ? (
       <DetailsGate
         askDetails={needDetails}
         askArrival={needArrival}
@@ -70,7 +73,7 @@ export default async function MeLayout({ children, params }: { children: React.R
         healthAgreed={!!details.health_consent_at}
       />
     ) : null;
-  if (!mustSetUpApp(camp, me, info, agent)) {
+  if (closed || !mustSetUpApp(camp, me, info, agent)) {
     const unread = await unreadCount(`attendee:${me.id}`);
     return (
       <>
@@ -78,7 +81,7 @@ export default async function MeLayout({ children, params }: { children: React.R
         {children}
         {askName}
         {askDetails}
-        {!askName && !askDetails && me.status !== "cancelled" && <AttendeeBar slug={camp.slug} roommates={me.status === "fully_paid"} unread={unread} />}
+        {!askName && !askDetails && me.status !== "cancelled" && <AttendeeBar slug={camp.slug} roommates={me.status === "fully_paid"} unread={unread} closed={closed} />}
       </>
     );
   }

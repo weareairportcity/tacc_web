@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { listInbox } from "@/lib/camp/inbox";
+import { campClosed } from "@/lib/camp/types";
 import { campAndAttendee } from "@/lib/camp/session";
 import { Intro } from "@/components/camp/subpage";
 import { InboxList } from "@/components/camp/inbox/InboxList";
@@ -22,7 +23,7 @@ export default async function MyNotificationsPage({ params, searchParams }: { pa
   const balance = me.price_pesewas - me.paid_pesewas;
   return (
     <div className="flex flex-col gap-6">
-      <PayBalance slug={camp.slug} balance={balance} cancelled={me.status === "cancelled"} />
+      <PayBalance slug={camp.slug} balance={balance} cancelled={me.status === "cancelled" || campClosed(camp)} />
       <Intro
         slug={camp.slug}
         title="Inbox"

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Check, ChevronDown, Clock, Lock } from "lucide-react";
 import { listMyComplaints, reportingOpen } from "@/lib/camp/complaints";
+import { campClosed } from "@/lib/camp/types";
 import { campAndAttendee } from "@/lib/camp/session";
 import { todayInGhana } from "@/lib/camp/registrations";
 import { Intro } from "@/components/camp/subpage";
@@ -20,13 +21,13 @@ export default async function ReportPage({ params }: { params: Promise<{ slug: s
   if (!camp) notFound();
   if (!me) redirect(`/camps/${camp.slug}`);
   const mine = await listMyComplaints(me.id);
-  const open = reportingOpen(camp);
+  const open = !campClosed(camp) && reportingOpen(camp);
   // Before camp, with nobody having touched the switch, say when it opens.
   const waiting = camp.reporting === null && todayInGhana() < camp.starts_on;
   const balance = me.price_pesewas - me.paid_pesewas;
   return (
     <div className="flex flex-col gap-6">
-      <PayBalance slug={camp.slug} balance={balance} cancelled={me.status === "cancelled"} />
+      <PayBalance slug={camp.slug} balance={balance} cancelled={me.status === "cancelled" || campClosed(camp)} />
       <Intro
         slug={camp.slug}
         title={

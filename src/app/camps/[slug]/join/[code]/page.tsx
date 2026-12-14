@@ -5,6 +5,7 @@ import { getCampBySlug } from "@/lib/camp/camps";
 import { getGroupByCode, getGroupFor } from "@/lib/camp/groups";
 import { formatCedis } from "@/lib/camp/money";
 import { listRoomTypes } from "@/lib/camp/rooms";
+import { campClosed } from "@/lib/camp/types";
 import { currentAttendee } from "@/lib/camp/session";
 import { CampBackLink } from "@/components/camp/photos";
 import { formatDay, headlineClass, primaryButtonClass, secondaryButtonClass, titleClass } from "@/components/camp/ui";
@@ -29,6 +30,7 @@ export default async function JoinPage({ params }: { params: Promise<{ slug: str
   const { slug, code } = await params;
   const camp = await getCampBySlug(slug);
   if (!camp) notFound();
+  if (campClosed(camp)) redirect(`/camps/${camp.slug}`);
   const [me, group] = await Promise.all([currentAttendee(camp.id), getGroupByCode(camp.id, code)]);
   const owner = group?.members.find((m) => m.registration_id === group.owner_registration_id) ?? group?.members[0];
   const ownerName = owner ? first(owner.full_name) : "Your friend";

@@ -8,7 +8,10 @@ import { getPrivateDetails } from "@/lib/camp/profile";
 import { todayInGhana } from "@/lib/camp/registrations";
 import { campAndAttendee } from "@/lib/camp/session";
 import { Intro } from "@/components/camp/subpage";
-import { campDays } from "@/lib/camp/arrival";
+import { arrivalLine, campDays } from "@/lib/camp/arrival";
+import { formatCedis } from "@/lib/camp/money";
+import { campClosed } from "@/lib/camp/types";
+import { DeleteMe } from "../DeleteMe";
 import { PFCC_GROUPS } from "@/lib/fellowships";
 import { PayBalance } from "@/components/camp/PayBalance";
 import { DetailsForm } from "./DetailsForm";
@@ -22,6 +25,37 @@ export default async function DetailsPage({ params }: { params: Promise<{ slug: 
   if (!me) redirect(`/camps/${camp.slug}`);
   const [details, group, room] = await Promise.all([getPrivateDetails(me.id), getGroupFor(me.id), me.checked_in_at ? getMyRoom(me.id) : null]);
   const balance = me.price_pesewas - me.paid_pesewas;
+  if (campClosed(camp)) {
+    const local = (n: string) => (n ? `0${n.slice(3)}` : "");
+    const rows = [
+      ["Name", me.full_name],
+      ["Phone number", local(me.phone)],
+      ["Fellowship", me.fellowship],
+      ["Emergency contact", [details.emergency_name, local(details.emergency_phone)].filter(Boolean).join(" · ")],
+      ["Health", details.health_none ? "No health conditions" : details.health_notes],
+      ["Arrival", arrivalLine(me)],
+      ["Room type", `${me.room_type_name} · ${formatCedis(me.price_pesewas)}`],
+      ["Paid", formatCedis(me.paid_pesewas)],
+      ...(balance > 0 && me.status !== "cancelled" ? [["Not paid", formatCedis(balance)]] : []),
+    ];
+    return (
+      <div className="flex flex-col gap-6">
+        <Intro slug={camp.slug} title={<>Your <span className="text-cyan-edge">details</span></>}>
+          Camp is closed, so these can&apos;t be changed.
+        </Intro>
+        <dl className="flex flex-col rounded-2xl border border-stone-border bg-white px-5">
+          {rows.map(([k, v]) => (
+            <div key={k} className="flex flex-col gap-0.5 border-t border-stone-border py-3.5 first:border-t-0">
+              <dt className="text-[13px] text-warm-gray">{k}</dt>
+              <dd className="text-[15px] break-words">{v || "Not given"}</dd>
+            </div>
+          ))}
+        </dl>
+        {/* Removing their data stays possible whatever the camp's state. */}
+        <DeleteMe slug={camp.slug} cancelled={me.status === "cancelled"} paid={me.paid_pesewas} />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-6">
       <PayBalance slug={camp.slug} balance={balance} cancelled={me.status === "cancelled"} />

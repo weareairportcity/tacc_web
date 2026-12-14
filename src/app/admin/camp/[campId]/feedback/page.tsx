@@ -87,10 +87,18 @@ export default async function FeedbackPage({ params }: { params: Promise<{ campI
 
       <section className="flex flex-col gap-5 rounded-[10px] border border-stone-border bg-white p-5 shadow-seline-card">
         <div className="flex flex-col gap-1">
-          <h2 className="text-[15px] font-semibold">After camp</h2>
-          <p className="text-[13px] text-warm-gray">Answers are anonymous. Only people who arrived can give this.</p>
+          <h2 className="text-[15px] font-semibold">The camp</h2>
+          <p className="text-[13px] text-warm-gray">Answers are anonymous. Anyone registered can give this.</p>
         </div>
         <RatingBlock average={summary.average} answers={summary.answers} ratings={summary.ratings} extra={summary.texted > 0 ? ` from ${summary.texted} texted` : ""} />
+      </section>
+
+      <section className="flex flex-col gap-5 rounded-[10px] border border-stone-border bg-white p-5 shadow-seline-card">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-[15px] font-semibold">The Commune app</h2>
+          <p className="text-[13px] text-warm-gray">Asked after camp, with the camp rating.</p>
+        </div>
+        <RatingBlock average={summary.app.average} answers={summary.app.answers} ratings={summary.app.ratings} />
       </section>
 
       <section className="flex flex-col gap-2">
@@ -103,7 +111,7 @@ export default async function FeedbackPage({ params }: { params: Promise<{ campI
               <li key={a.id} className="flex flex-col gap-2 border-t border-stone-border px-4 py-3.5 first:border-t-0">
                 <span className="flex items-center gap-2 text-[13px] text-warm-gray">
                   <Star className="h-3.5 w-3.5 fill-current text-ink-black" strokeWidth={1.6} aria-hidden="true" />
-                  <span className="font-medium text-ink-black tabular-nums">{a.rating}</span> {WORDS[a.rating - 1]} · {formatDate(a.created_on)}
+                  <span className="font-medium text-ink-black tabular-nums">{a.rating}</span> {WORDS[a.rating - 1]}{a.app_rating ? ` · app ${a.app_rating}` : ""} · {formatDate(a.created_on)}
                 </span>
                 {a.best && (
                   <p className="text-[15px] leading-relaxed">

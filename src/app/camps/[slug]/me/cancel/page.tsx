@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { listMyRequests } from "@/lib/camp/requests";
+import { campClosed } from "@/lib/camp/types";
 import { campAndAttendee } from "@/lib/camp/session";
 import { Intro } from "@/components/camp/subpage";
 import { PayBalance } from "@/components/camp/PayBalance";
@@ -15,6 +16,7 @@ export default async function CancelPage({ params }: { params: Promise<{ slug: s
   const { camp, me } = await campAndAttendee(slug);
   if (!camp) notFound();
   if (!me) redirect(`/camps/${camp.slug}`);
+  if (campClosed(camp)) redirect(`/camps/${camp.slug}/me`);
   const waiting = (await listMyRequests(me)).find((r) => r.kind === "refund" && r.status === "pending");
   const cancelled = me.status === "cancelled";
   const balance = me.price_pesewas - me.paid_pesewas;

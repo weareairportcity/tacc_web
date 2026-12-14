@@ -12,6 +12,7 @@ import { passQrSvg } from "@/lib/camp/pass";
 import { makeToken } from "@/lib/camp/tokens";
 import { detailsComplete, getPrivateDetails } from "@/lib/camp/profile";
 import { listPartMoves } from "@/lib/camp/adjustments";
+import { campClosed } from "@/lib/camp/types";
 import { daysUntil, listPayments, todayInGhana } from "@/lib/camp/registrations";
 import { listMyRequests } from "@/lib/camp/requests";
 import { listRoomTypes } from "@/lib/camp/rooms";
@@ -45,18 +46,22 @@ const PAYMENT_LABELS = { pending: "Processing", success: "Paid", failed: "Not co
  * with its QR, then a "Before camp" checklist whose next step carries its own
  * button, then the same four actions as tiles that look like buttons.
  */
-export default async function MyRegistration({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
+export default async function MyRegistration({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ app?: string }> }) {
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
   const { camp, me } = await campAndAttendee(slug);
   if (!camp) notFound();
   if (!me) redirect(`/camps/${camp.slug}/sign-in?next=${encodeURIComponent(`/camps/${camp.slug}/me`)}`);
 
+  const closed = campClosed(camp);
+  // The Home Screen app starts here: once camp is closed it starts on the closed screen.
+  if (closed && query.app) redirect(`/camps/${camp.slug}`);
+
   const fullyPaid = me.status === "fully_paid";
   const cancelled = me.status === "cancelled";
   // From the night before camp (when check-in opens) everyone gets the QR, paid or not: they check in, and get a room once paid.
-  const passOpen = !cancelled && (fullyPaid || daysUntil(camp.starts_on) <= 1);
+  const passOpen = !closed && !cancelled && (fullyPaid || daysUntil(camp.starts_on) <= 1);
   // After camp, people who arrived are asked how it went.
-  const askFeedback = !cancelled && !!me.checked_in_at && feedbackOpen(camp);
+  const askFeedback = !cancelled && (closed || !!me.checked_in_at) && feedbackOpen(camp);
   const [payments, moves, group, room, details, requests, qr, answered, roomTypes, unread, provider] = await Promise.all([
     listPayments(me.id),
     listPartMoves(me.id),
@@ -100,7 +105,11 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
         Camp is <span className="text-cyan-edge">here</span>
       </>
     );
-  const headline = cancelled ? (
+  const headline = closed ? (
+    <>
+      Camp is <span className="text-cyan-edge">closed</span>
+    </>
+  ) : cancelled ? (
     <>
       Registration <span className="text-cyan-edge">cancelled</span>
     </>
@@ -118,7 +127,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
     countdown
   );
 
-  const roommatesSub = group
+  const roommatesSub = closed && !group && !room ? "See who was with you" : group
     ? `${together} of ${group.capacity} in your ${room ? "room" : "group"}`
     : room
       ? `Placed in ${room.label}`
@@ -149,6 +158,16 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
         <h1 className={`cm-rise ${headlineClass}`}>{headline}</h1>
       </div>
 
+      {closed && (
+        <p className="flex items-start gap-2.5 rounded-[10px] border border-stone-border bg-white p-4 text-sm leading-relaxed">
+          <Lock className="mt-0.5 h-[18px] w-[18px] flex-none" strokeWidth={1.6} aria-hidden="true" />
+          <span>
+            You can look at your registration, but nothing can be changed.
+            {room ? <> Your room was <strong className="font-semibold">{room.label}</strong>.</> : null}
+          </span>
+        </p>
+      )}
+
       {!answered && (
         <Link prefetch={false}
           href={`/camps/${camp.slug}/feedback/${makeToken("feedback", me.id)}`}
@@ -156,14 +175,14 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
         >
           <MessageSquareHeart className="h-6 w-6 flex-none text-cyan-deep" strokeWidth={1.5} aria-hidden="true" />
           <span className="flex flex-1 flex-col">
-            <span className="text-[17px] font-medium">How was camp?</span>
+            <span className="text-[17px] font-medium">{closed ? "Give feedback on Commune and camp" : "How was camp?"}</span>
             <span className="text-sm text-warm-gray">Two minutes, and no name needed.</span>
           </span>
           <ChevronRight className="h-5 w-5 text-ash-gray" strokeWidth={1.8} aria-hidden="true" />
         </Link>
       )}
 
-      {fullyPaid && choosing && !group && <PendingJoin slug={camp.slug} />}
+      {!closed && fullyPaid && choosing && !group && <PendingJoin slug={camp.slug} />}
 
       {cancelled && (
         <p className="flex items-start gap-2.5 rounded-[10px] border border-stone-border bg-white p-5 text-[15px] leading-relaxed">
@@ -172,7 +191,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
         </p>
       )}
 
-      {!cancelled && camp.half_price_day && me.arrival_day === camp.half_price_day && (me.full_price_pesewas ?? 0) > me.paid_pesewas && (
+      {!closed && !cancelled && camp.half_price_day && me.arrival_day === camp.half_price_day && (me.full_price_pesewas ?? 0) > me.paid_pesewas && (
         <p className="flex items-start gap-2.5 rounded-[10px] border border-stone-border bg-white p-4 text-sm leading-relaxed">
           <CalendarDays className="mt-0.5 h-[18px] w-[18px] flex-none text-cyan-deep" strokeWidth={1.6} aria-hidden="true" />
           <span>
@@ -192,7 +211,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
         </p>
       )}
 
-      {pending && !cancelled && (
+      {pending && !cancelled && !closed && (
         <ResumePayment
           slug={camp.slug}
           payment={{
@@ -209,7 +228,8 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
         />
       )}
 
-      {!cancelled && !fullyPaid && (
+      {/* Closed: what's owed is under Your details, not here. */}
+      {!closed && !cancelled && !fullyPaid && (
         <>
           <Steps current={1} />
           <section id="pay" aria-label="Your payment" className="cm-rise scroll-mt-20 flex flex-col gap-4 rounded-2xl border border-stone-border bg-white p-5 shadow-seline-card sm:p-6" style={{ animationDelay: "60ms" }}>
@@ -254,7 +274,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
         </>
       )}
 
-      {fullyPaid && (
+      {fullyPaid && !closed && (
         // Folded until camp: the pass is one line. From the first day of camp it opens by itself, ready to scan.
         <details
           open={todayInGhana() >= camp.starts_on}
@@ -290,7 +310,7 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
         </details>
       )}
 
-      {fullyPaid && (
+      {fullyPaid && !closed && (
         <BeforeCamp
           items={[
             { done: true, title: "Registered", sub: `${formatDay(me.created_at)} · ${me.room_type_name}` },
@@ -356,12 +376,12 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
           <span className="flex-1">
             {r.kind === "refund" ? `Refund of ${formatCedis(r.amount_pesewas ?? 0)} asked` : `Move to ${r.to_room_type_name} asked`} · waiting
           </span>
-          <WithdrawRequest slug={camp.slug} requestId={r.id} />
+          {!closed && <WithdrawRequest slug={camp.slug} requestId={r.id} />}
         </p>
       ))}
 
       {/* Add to Home Screen and turn on notifications: every visit until both are done. Their full name comes first (layout). */}
-      {!cancelled && isFullName(me.full_name) && (
+      {!closed && !cancelled && isFullName(me.full_name) && (
         <NotifyPrompt who="attendee" actions={{ save: pushSubscribeAction.bind(null, camp.slug), remove: pushRemoveAction, prefs: notifyPrefsAction.bind(null, camp.slug) }} />
       )}
 
@@ -370,28 +390,30 @@ export default async function MyRegistration({ params }: { params: Promise<{ slu
         <nav aria-label="Your registration" className="grid grid-cols-2 gap-2.5">
           {!cancelled &&
             (fullyPaid ? (
-              <Tile href={`/camps/${camp.slug}/roommates`} icon={Users} label="Roommates" sub={roommatesSub} state={roommatesDone ? "done" : "todo"} />
+              <Tile href={`/camps/${camp.slug}/roommates`} icon={Users} label="Roommates" sub={roommatesSub} state={closed ? undefined : roommatesDone ? "done" : "todo"} />
             ) : (
-              <Tile icon={Users} label="Roommates" sub="After full payment" state="locked" />
+              <Tile icon={Users} label="Roommates" sub={closed ? "Camp is closed" : "After full payment"} state="locked" />
             ))}
           <Tile
             href={`/camps/${camp.slug}/me/details`}
             icon={UserRound}
             label="Your details"
-            sub={detailsDone ? (camp.details_required ? "Emergency and health added" : "Emergency contact added") : camp.details_required ? "Add emergency contact and health" : "Add an emergency contact"}
-            state={detailsDone ? "done" : "todo"}
+            sub={closed ? "See what you gave us" : detailsDone ? (camp.details_required ? "Emergency and health added" : "Emergency contact added") : camp.details_required ? "Add emergency contact and health" : "Add an emergency contact"}
+            state={closed ? undefined : detailsDone ? "done" : "todo"}
           />
           {!cancelled && (
-            <Tile href={`/camps/${camp.slug}/me/room`} icon={ArrowLeftRight} label="Your room type" sub={`${me.room_type_name} · ${formatCedis(me.price_pesewas)}`} />
+            <Tile href={closed ? undefined : `/camps/${camp.slug}/me/room`} state={closed ? "locked" : undefined} icon={ArrowLeftRight} label="Your room type" sub={`${me.room_type_name} · ${formatCedis(me.price_pesewas)}`} />
           )}
           {!cancelled &&
-            (reportingOpen(camp) ? (
+            (!closed && reportingOpen(camp) ? (
               <Tile href={`/camps/${camp.slug}/me/report`} icon={Megaphone} label="Report a problem" sub="Tell the coordinators and your leaders" />
             ) : (
-              <Tile icon={Megaphone} label="Report a problem" sub={camp.reporting === null ? `Opens ${formatDay(camp.starts_on)}` : "Closed for now"} state="locked" />
+              <Tile icon={Megaphone} label="Report a problem" sub={closed ? "Camp is closed" : camp.reporting === null ? `Opens ${formatDay(camp.starts_on)}` : "Closed for now"} state="locked" />
             ))}
           {(!cancelled || me.paid_pesewas > 0) && (
-            refundsClosed(camp) ? (
+            closed ? (
+              <Tile icon={RotateCcw} label="Cancel or refund" sub="Camp is closed" state="locked" />
+            ) : refundsClosed(camp) ? (
               <Tile href={`/camps/${camp.slug}/me/cancel`} icon={RotateCcw} label={cancelled ? "Refunds" : "Can't stay?"} sub="Refunds have closed. Speak to a coordinator" />
             ) : (
               <Tile href={`/camps/${camp.slug}/me/cancel`} icon={RotateCcw} label={cancelled ? "Ask for a refund" : "Cancel or refund"} sub="Ask for money back" />

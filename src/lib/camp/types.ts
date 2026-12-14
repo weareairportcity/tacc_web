@@ -3,6 +3,9 @@
 export const CAMP_STATUSES = ["draft", "open", "closed", "archived"] as const;
 export type CampStatus = (typeof CAMP_STATUSES)[number];
 
+/** Status "closed": the camp is over. Attendees can look and give feedback, nothing else. */
+export const campClosed = (camp: { status: CampStatus }) => camp.status === "closed";
+
 export const GENDERS = ["male", "female"] as const;
 export type Gender = (typeof GENDERS)[number];
 

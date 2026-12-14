@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getCampBySlug } from "@/lib/camp/camps";
 import { formatCedis } from "@/lib/camp/money";
 import { getRegistration } from "@/lib/camp/registrations";
+import { campClosed } from "@/lib/camp/types";
 import { readToken } from "@/lib/camp/tokens";
 import { CampBackLink, CampBanner } from "@/components/camp/photos";
 import { formatDate, headlineClass } from "@/components/camp/ui";
@@ -38,7 +39,9 @@ export default async function PayLinkPage({ params }: { params: Promise<{ slug: 
         <h1 className={`${headlineClass} text-[32px]`}>
           Pay for <span className="text-cyan-edge">{first}</span>
         </h1>
-        {reg.status === "cancelled" ? (
+        {campClosed(camp) ? (
+          <p className="text-[15px]">Camp is closed, so payments are off.</p>
+        ) : reg.status === "cancelled" ? (
           <p className="text-[15px]">This registration is cancelled.</p>
         ) : balance <= 0 ? (
           <p className="text-[15px]">{first} is already fully paid. Thank you.</p>
