@@ -70,7 +70,8 @@ async function deliver(actor: string, camp: Camp, people: Recipient[], text: str
   // and the long address is left out of what the notification says.
   const feedback = `/camps/${camp.slug}/feedback`;
   const asksFeedback = !rich && text.includes(`/${camp.slug}/feedback`);
-  const shown = asksFeedback ? text.replace(/:?\s*(https?:\/\/)?\S+\/feedback\S*/g, ".").replace(/\.{2,}/g, ".") : text;
+  const short = text.replace(/:?\s*(https?:\/\/)?\S+\/feedback\S*/g, "").trim();
+  const shown = asksFeedback ? (/[.?!]$/.test(short) ? short : `${short}.`) : text;
   const { delivered } =
     how === "text"
       ? { delivered: new Set<string>() }
