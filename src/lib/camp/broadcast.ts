@@ -66,6 +66,11 @@ async function deliver(actor: string, camp: Camp, people: Recipient[], text: str
       { sql: "INSERT INTO camp_posts (id, camp_id, body, photos_json, created_by) VALUES (?, ?, ?, ?, ?)", params: [postId, camp.id, text, JSON.stringify(photos), actor] },
     ]);
   }
+  // A message with the camp's feedback link: tapping the notification opens feedback,
+  // and the long address is left out of what the notification says.
+  const feedback = `/camps/${camp.slug}/feedback`;
+  const asksFeedback = !rich && text.includes(`/${camp.slug}/feedback`);
+  const shown = asksFeedback ? text.replace(/:?\s*(https?:\/\/)?\S+\/feedback\S*/g, ".").replace(/\.{2,}/g, ".") : text;
   const { delivered } =
     how === "text"
       ? { delivered: new Set<string>() }
@@ -76,8 +81,8 @@ async function deliver(actor: string, camp: Camp, people: Recipient[], text: str
               registration_id: p.id,
               kind: "messages" as const,
               title: camp.name,
-              body: `Hi ${firstName(p.full_name)}, ${rich ? opening(text, 120) : text}`,
-              url: postId ? `/camps/${camp.slug}/me/notifications?open=${postId}` : `/camps/${camp.slug}/me`,
+              body: `Hi ${firstName(p.full_name)}, ${rich ? opening(text, 120) : shown}`,
+              url: postId ? `/camps/${camp.slug}/me/notifications?open=${postId}` : asksFeedback ? feedback : `/camps/${camp.slug}/me`,
             })),
         );
 
