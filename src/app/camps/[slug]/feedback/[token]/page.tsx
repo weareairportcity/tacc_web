@@ -34,7 +34,7 @@ export default async function FeedbackPage({ params }: { params: Promise<{ slug:
           </h1>
         )}
         {person.answered ? (
-          <p className="text-[15px]">We have your feedback. It helps us plan the next camp.</p>
+          <p data-feedback-done className="text-[15px]">We have your feedback. It helps us plan the next camp.</p>
         ) : !feedbackOpen(camp) ? (
           <p className="text-[15px]">This opens on the last day of camp, {formatDate(camp.ends_on)}.</p>
         ) : (

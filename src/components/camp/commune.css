@@ -217,3 +217,8 @@ html:has(.cm-root), html:has(.cm-root) body {
 @keyframes cm-badge-pop { 0% { opacity: 0; transform: scale(0.8); } 60% { opacity: 1; transform: scale(1.08); } 100% { transform: none; } }
 .cm-badge-pop { animation: cm-badge-pop 420ms cubic-bezier(0.23, 1, 0.32, 1) both; }
 @media (prefers-reduced-motion: reduce) { .cm-badge-pop { animation: none; } }
+
+/* Feedback is in: no "Need help? Call a coordinator" under the thank-you. */
+.cm-root:has([data-feedback-done]) aside[aria-label="Help"] {
+  display: none;
+}

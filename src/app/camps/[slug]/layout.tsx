@@ -2,6 +2,9 @@ import { Suspense } from "react";
 import { MessageCircle, Phone } from "lucide-react";
 import type { Metadata } from "next";
 import { getCampBySlug } from "@/lib/camp/camps";
+import { hasAnswered } from "@/lib/camp/feedback";
+import { signedInRegistration } from "@/lib/camp/session";
+import { campClosed } from "@/lib/camp/types";
 
 /** Added to the Home Screen from a camp's pages, Commune opens on that camp (see manifest.webmanifest). */
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
@@ -30,6 +33,11 @@ async function HelpLine({ params }: { params: Promise<{ slug: string }> }) {
   const camp = await getCampBySlug(slug);
   const phone = camp?.help_phone ?? "";
   if (!phone) return null;
+  // Camp over and their feedback is in: nothing left to ask a coordinator for.
+  if (camp && campClosed(camp)) {
+    const me = await signedInRegistration();
+    if (me && me.camp_id === camp.id && (await hasAnswered(camp.id, me.id))) return null;
+  }
   return (
     <aside aria-label="Help" className="mt-10 flex flex-wrap items-center gap-3 rounded-2xl bg-stone-rail p-4">
       <span className="flex min-w-[180px] flex-1 flex-col">

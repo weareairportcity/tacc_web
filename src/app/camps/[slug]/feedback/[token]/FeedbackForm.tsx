@@ -21,7 +21,7 @@ export function FeedbackForm({ slug, token }: { slug: string; token: string }) {
 
   if (done) {
     return (
-      <p role="status" className="cm-rise text-[17px]">
+      <p role="status" data-feedback-done className="cm-rise text-[17px]">
         Thank you. Your answers help us plan the next camp.
       </p>
     );

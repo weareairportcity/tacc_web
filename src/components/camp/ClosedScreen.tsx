@@ -29,7 +29,7 @@ export function ClosedScreen({ camp, firstName, answered, details, feedback }: {
 
       <div className="cm-rise flex flex-col gap-3" style={{ animationDelay: "80ms" }}>
         {answered ? (
-          <p role="status" className="flex items-center gap-2.5 rounded-2xl border border-stone-border bg-white p-5 text-[15px]">
+          <p role="status" data-feedback-done className="flex items-center gap-2.5 rounded-2xl border border-stone-border bg-white p-5 text-[15px]">
             <Check className="h-5 w-5 flex-none text-st-paid" strokeWidth={2.4} aria-hidden="true" /> We have your feedback. Thank you.
           </p>
         ) : (
